@@ -36,9 +36,10 @@ interface UnifiedDetailProps {
   onPrev?: () => void;
   hasNext?: boolean;
   hasPrev?: boolean;
+  onTaskClick?: (task: Task) => void;  // Callback to open task detail
 }
 
-export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, onNext, onPrev, hasNext = false, hasPrev = false }: UnifiedDetailProps) {
+export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, onNext, onPrev, hasNext = false, hasPrev = false, onTaskClick }: UnifiedDetailProps) {
   const [relatedScreenshot, setRelatedScreenshot] = useState<Screenshot | null>(null);
   const [relatedTasks, setRelatedTasks] = useState<Task[]>(tasks);
   const [loading, setLoading] = useState(false);
@@ -720,7 +721,13 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, o
                     {displayTasks.map((t) => (
                       <div
                         key={t.id}
-                        className="bg-bg-tertiary rounded-lg p-3 border border-border-subtle"
+                        onClick={() => onTaskClick?.(t)}
+                        className={`group bg-bg-tertiary rounded-lg p-3 border border-border-subtle transition-all ${
+                          onTaskClick
+                            ? 'cursor-pointer hover:bg-bg-elevated hover:border-accent hover:shadow-lg'
+                            : ''
+                        }`}
+                        title={onTaskClick ? "Click to view task details" : undefined}
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex-1">
@@ -728,7 +735,7 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, o
                               {t.title}
                             </p>
                             {t.description && (
-                              <p className="text-xs text-text-secondary mt-1">
+                              <p className="text-xs text-text-secondary mt-1 line-clamp-2">
                                 {t.description}
                               </p>
                             )}
@@ -743,19 +750,26 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, o
                             </span>
                           )}
                         </div>
-                        <div className="flex items-center gap-2 mt-2">
-                          <span
-                            className={`px-2 py-0.5 text-xs rounded font-medium ${
-                              t.status === "done"
-                                ? "badge-success"
-                                : "badge-warning"
-                            }`}
-                          >
-                            {t.status}
-                          </span>
-                          {t.ai_confidence && (
-                            <span className="text-xs text-text-tertiary">
-                              {(t.ai_confidence * 100).toFixed(0)}% confidence
+                        <div className="flex items-center justify-between gap-2 mt-2">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`px-2 py-0.5 text-xs rounded font-medium ${
+                                t.status === "done"
+                                  ? "badge-success"
+                                  : "badge-warning"
+                              }`}
+                            >
+                              {t.status}
+                            </span>
+                            {t.ai_confidence && (
+                              <span className="text-xs text-text-tertiary">
+                                {(t.ai_confidence * 100).toFixed(0)}% confidence
+                              </span>
+                            )}
+                          </div>
+                          {onTaskClick && (
+                            <span className="text-xs text-accent opacity-0 group-hover:opacity-100 transition-opacity">
+                              View Details →
                             </span>
                           )}
                         </div>

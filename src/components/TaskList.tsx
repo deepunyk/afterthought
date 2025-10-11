@@ -29,7 +29,7 @@ export default function TaskList() {
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalTasks, setTotalTasks] = useState(0);
-  const tasksPerPage = 10;
+  const tasksPerPage = 5;
   const [showTasksTooltip, setShowTasksTooltip] = useState(false);
   const [showTaskForm, setShowTaskForm] = useState(false);
 
@@ -76,6 +76,25 @@ export default function TaskList() {
     // Reset to page 1 when filter changes
     setCurrentPage(1);
   }, [filter]);
+
+  // Keyboard shortcut for creating new task
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      // Don't trigger if user is typing in an input/textarea
+      const isTyping = (e.target as HTMLElement)?.tagName === 'INPUT' ||
+                       (e.target as HTMLElement)?.tagName === 'TEXTAREA' ||
+                       (e.target as HTMLElement)?.tagName === 'SELECT';
+
+      // Press 'n' to create new task
+      if (!isTyping && e.key === 'n' && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        setShowTaskForm(true);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   useEffect(() => {
     console.log("TaskList: Setting up event listeners...");
@@ -208,9 +227,9 @@ export default function TaskList() {
   const totalPages = Math.ceil(totalTasks / tasksPerPage);
 
   return (
-    <div className="card">
-      {/* Header */}
-      <div className="pb-4 mb-4 border-b border-border-subtle">
+    <div className="card flex flex-col h-[calc(100vh-12rem)] overflow-hidden">
+      {/* Header - Sticky */}
+      <div className="flex-shrink-0 pb-4 mb-4 border-b border-border-subtle">
         <div className="flex items-center justify-between">
           <div>
             <div className="flex items-center gap-2">
@@ -250,7 +269,7 @@ export default function TaskList() {
             <button
               onClick={() => setShowTaskForm(true)}
               className="p-2 text-accent hover:text-accent-hover hover:bg-accent/10 rounded-lg transition-all"
-              title="Create new task"
+              title="Create new task (press 'n')"
             >
               <svg
                 className="w-5 h-5"
@@ -339,8 +358,8 @@ export default function TaskList() {
         </div>
       </div>
 
-      {/* Task List */}
-      <div>
+      {/* Task List - Scrollable */}
+      <div className="flex-1 overflow-y-auto">
         {loading ? (
           <div className="empty-state">
             <div className="animate-pulse">Loading tasks...</div>
@@ -355,6 +374,19 @@ export default function TaskList() {
                 ? "No completed tasks yet"
                 : "No tasks in the system"}
             </p>
+            <div className="mt-4 text-xs text-text-tertiary space-y-3">
+              <p className="mb-2">Quick tip:</p>
+              <div className="flex items-center justify-center gap-2">
+                <kbd className="px-2 py-1 bg-bg-tertiary rounded border border-border-subtle font-mono">N</kbd>
+                <span>Create new task</span>
+              </div>
+              <div className="flex items-center justify-center gap-2">
+                <kbd className="px-2 py-1 bg-bg-tertiary rounded border border-border-subtle font-mono">Ctrl</kbd>
+                <span>+</span>
+                <kbd className="px-2 py-1 bg-bg-tertiary rounded border border-border-subtle font-mono">K</kbd>
+                <span>Search screenshots</span>
+              </div>
+            </div>
           </div>
         ) : (
           <div className="space-y-3">
@@ -463,10 +495,11 @@ export default function TaskList() {
             ))}
           </div>
         )}
+      </div>
 
-        {/* Pagination Controls */}
-        {!loading && tasks.length > 0 && totalPages > 1 && (
-          <div className="flex items-center justify-between mt-4 pt-4 border-t border-border-subtle">
+      {/* Pagination Controls - Sticky */}
+      {!loading && tasks.length > 0 && totalPages > 1 && (
+        <div className="flex-shrink-0 flex items-center justify-between mt-4 pt-4 border-t border-border-subtle">
             <button
               onClick={() => setCurrentPage(Math.max(1, currentPage - 1))}
               disabled={currentPage === 1}
@@ -484,9 +517,8 @@ export default function TaskList() {
             >
               Next →
             </button>
-          </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Unified Detail Modal - with inline editing */}
       {selectedTask && (

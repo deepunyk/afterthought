@@ -42,7 +42,7 @@ function Search({ onClose, onSelectScreenshot }: SearchProps) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [isSearching, setIsSearching] = useState(false);
-  const [useSemantic, setUseSemantic] = useState(true);
+  const [useSemantic, setUseSemantic] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 

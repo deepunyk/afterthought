@@ -7,6 +7,7 @@ import UnifiedDetail from "./components/UnifiedDetail";
 import NotificationContainer from "./components/NotificationContainer";
 import { NotificationData } from "./components/Notification";
 import Search from "./components/Search";
+import KeyboardShortcuts from "./components/KeyboardShortcuts";
 
 interface Screenshot {
   id: string;
@@ -65,6 +66,7 @@ function App() {
   const [processingResult, setProcessingResult] = useState<AnalysisResult | null>(null);
   const [selectedScreenshot, setSelectedScreenshot] = useState<Screenshot | null>(null);
   const [selectedScreenshotTasks, setSelectedScreenshotTasks] = useState<Task[]>([]);
+  const [selectedTask, setSelectedTask] = useState<Task | null>(null);
   const [selectedScreenshots, setSelectedScreenshots] = useState<Set<string>>(new Set());
   const [bulkSelectMode, setBulkSelectMode] = useState(false);
   const [screenshotsPage, setScreenshotsPage] = useState(1);
@@ -73,6 +75,7 @@ function App() {
   const [notifications, setNotifications] = useState<NotificationData[]>([]);
   const [showVaultTooltip, setShowVaultTooltip] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
+  const [showKeyboardShortcuts, setShowKeyboardShortcuts] = useState(false);
 
   const addNotification = (notification: Omit<NotificationData, "id" | "timestamp">) => {
     const newNotification: NotificationData = {
@@ -92,11 +95,23 @@ function App() {
     loadScreenshots();
     loadCategories();
 
-    // Keyboard shortcut for search (Ctrl+K or Cmd+K)
+    // Keyboard shortcuts
     const handleKeyDown = (e: KeyboardEvent) => {
+      // Don't trigger if user is typing in an input/textarea
+      const isTyping = (e.target as HTMLElement)?.tagName === 'INPUT' ||
+                       (e.target as HTMLElement)?.tagName === 'TEXTAREA' ||
+                       (e.target as HTMLElement)?.tagName === 'SELECT';
+
+      // Ctrl+K or Cmd+K for search
       if ((e.ctrlKey || e.metaKey) && e.key === "k") {
         e.preventDefault();
         setShowSearch(true);
+      }
+
+      // ? for keyboard shortcuts help (Shift + / produces "?")
+      if (!isTyping && e.key === "?" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        setShowKeyboardShortcuts(true);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -311,6 +326,14 @@ function App() {
     setSelectedScreenshotTasks([]);
   };
 
+  const openTaskDetail = (task: Task) => {
+    setSelectedTask(task);
+  };
+
+  const closeTaskDetail = () => {
+    setSelectedTask(null);
+  };
+
   const navigateScreenshot = (direction: 'next' | 'prev') => {
     if (!selectedScreenshot) return;
 
@@ -433,6 +456,32 @@ function App() {
               <span className="text-text-tertiary">
                 {isWatching ? "Watching" : "Stopped"}
               </span>
+            </button>
+            <button
+              onClick={() => setShowKeyboardShortcuts(true)}
+              className="p-2 text-text-secondary hover:text-text-primary hover:bg-bg-tertiary rounded-lg transition-all group"
+              title="Keyboard shortcuts (press '?')"
+            >
+              <svg
+                className="w-5 h-5"
+                fill="none"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth="2"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+              >
+                <rect x="2" y="5" width="20" height="14" rx="2" />
+                <line x1="6" y1="10" x2="6" y2="10" />
+                <line x1="10" y1="10" x2="10" y2="10" />
+                <line x1="14" y1="10" x2="14" y2="10" />
+                <line x1="18" y1="10" x2="18" y2="10" />
+                <line x1="6" y1="14" x2="6" y2="14" />
+                <line x1="10" y1="14" x2="10" y2="14" />
+                <line x1="14" y1="14" x2="14" y2="14" />
+                <line x1="18" y1="14" x2="18" y2="14" />
+                <line x1="8" y1="14" x2="16" y2="14" strokeWidth="3" />
+              </svg>
             </button>
             <button
               onClick={() => setShowSettings(true)}
@@ -759,8 +808,13 @@ function App() {
       {/* Settings Modal */}
       {showSettings && <Settings onClose={() => setShowSettings(false)} />}
 
-      {/* Unified Detail Modal */}
-      {selectedScreenshot && (
+      {/* Keyboard Shortcuts Modal */}
+      {showKeyboardShortcuts && (
+        <KeyboardShortcuts onClose={() => setShowKeyboardShortcuts(false)} />
+      )}
+
+      {/* Unified Detail Modal - Screenshot */}
+      {selectedScreenshot && !selectedTask && (
         <UnifiedDetail
           screenshot={selectedScreenshot}
           tasks={selectedScreenshotTasks}
@@ -769,6 +823,15 @@ function App() {
           onPrev={() => navigateScreenshot('prev')}
           hasNext={selectedScreenshot && filteredScreenshots.findIndex(s => s.id === selectedScreenshot.id) < filteredScreenshots.length - 1}
           hasPrev={selectedScreenshot && filteredScreenshots.findIndex(s => s.id === selectedScreenshot.id) > 0}
+          onTaskClick={openTaskDetail}
+        />
+      )}
+
+      {/* Unified Detail Modal - Task */}
+      {selectedTask && (
+        <UnifiedDetail
+          task={selectedTask}
+          onClose={closeTaskDetail}
         />
       )}
 

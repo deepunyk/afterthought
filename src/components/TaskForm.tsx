@@ -49,17 +49,45 @@ export default function TaskForm({ task, screenshotId, onClose, onSuccess }: Tas
     loadCategories();
   }, []);
 
-  // Handle ESC key press
+  // Handle ESC key press, Ctrl+Enter for submit, and 1/2/3 for priority
   useEffect(() => {
-    const handleEscape = (e: KeyboardEvent) => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      // Don't trigger shortcuts if user is typing in a textarea/input (except for Ctrl+Enter)
+      const isTyping = (e.target as HTMLElement)?.tagName === 'TEXTAREA' ||
+                       ((e.target as HTMLElement)?.tagName === 'INPUT' &&
+                        (e.target as HTMLInputElement)?.type !== 'button' &&
+                        (e.target as HTMLInputElement)?.type !== 'submit');
+
       if (e.key === "Escape") {
         onClose();
       }
+
+      // Ctrl+Enter or Cmd+Enter to submit the form
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        e.preventDefault();
+        if (title.trim() && !loading) {
+          handleSubmit(e as any);
+        }
+      }
+
+      // 1, 2, 3 for priority selection (only when not typing in input fields)
+      if (!isTyping && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.key === "1") {
+          e.preventDefault();
+          setPriority(1);
+        } else if (e.key === "2") {
+          e.preventDefault();
+          setPriority(2);
+        } else if (e.key === "3") {
+          e.preventDefault();
+          setPriority(3);
+        }
+      }
     };
 
-    window.addEventListener("keydown", handleEscape);
-    return () => window.removeEventListener("keydown", handleEscape);
-  }, [onClose]);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose, title, loading]);
 
   const loadCategories = async () => {
     try {
@@ -212,13 +240,18 @@ export default function TaskForm({ task, screenshotId, onClose, onSuccess }: Tas
                     key={p.value}
                     type="button"
                     onClick={() => setPriority(p.value)}
-                    className={`flex-1 px-4 py-2 text-sm font-medium transition-all border-r last:border-r-0 border-border ${
+                    className={`flex-1 px-4 py-2 text-sm font-medium transition-all border-r last:border-r-0 border-border relative group ${
                       priority === p.value
                         ? `${p.bgActive} ${p.color} border-l border-r`
                         : "bg-bg-primary text-text-secondary hover:bg-bg-tertiary hover:text-text-primary"
                     }`}
                   >
-                    {p.label}
+                    <span className="flex items-center justify-center gap-2">
+                      {p.label}
+                      <kbd className="text-xs opacity-50 group-hover:opacity-100 transition-opacity">
+                        {p.value}
+                      </kbd>
+                    </span>
                   </button>
                 ))}
               </div>
@@ -252,17 +285,29 @@ export default function TaskForm({ task, screenshotId, onClose, onSuccess }: Tas
         </div>
 
         {/* Footer */}
-        <div className="border-t border-border-subtle px-6 py-4 flex justify-end gap-3">
-          <button onClick={onClose} className="btn-secondary" disabled={loading}>
-            Cancel
-          </button>
-          <button
-            onClick={handleSubmit}
-            className="btn-primary"
-            disabled={loading || !title.trim()}
-          >
-            {loading ? "Saving..." : isEditing ? "Save Changes" : "Create Task"}
-          </button>
+        <div className="border-t border-border-subtle px-6 py-4 flex justify-between items-center gap-3">
+          <span className="text-xs text-text-tertiary">
+            <kbd className="px-2 py-1 bg-bg-tertiary rounded border border-border-subtle font-mono text-xs">
+              Ctrl
+            </kbd>{" "}
+            +{" "}
+            <kbd className="px-2 py-1 bg-bg-tertiary rounded border border-border-subtle font-mono text-xs">
+              Enter
+            </kbd>{" "}
+            to save
+          </span>
+          <div className="flex gap-3">
+            <button onClick={onClose} className="btn-secondary" disabled={loading}>
+              Cancel
+            </button>
+            <button
+              onClick={handleSubmit}
+              className="btn-primary"
+              disabled={loading || !title.trim()}
+            >
+              {loading ? "Saving..." : isEditing ? "Save Changes" : "Create Task"}
+            </button>
+          </div>
         </div>
       </div>
     </div>

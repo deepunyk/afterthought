@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\n            UPDATE screenshots\n            SET extracted_text = ?,\n                category = ?,\n                status = 'processed',\n                processed_at = CURRENT_TIMESTAMP,\n                updated_at = CURRENT_TIMESTAMP\n            WHERE id = ?\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "60598e8a9760b0631a5d2d898d046f3ac60b842ccc91859ca6cd4415b021caba"
+}

@@ -1,0 +1,666 @@
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
+use sqlx::{sqlite::SqlitePoolOptions, Row, SqlitePool};
+use std::path::PathBuf;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Settings {
+    pub id: i64,
+    pub openai_api_key: Option<String>,
+    pub watched_folders: String,
+    pub auto_process: bool,
+    pub notifications_enabled: bool,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Screenshot {
+    pub id: String,
+    pub file_path: String,
+    pub filename: String,
+    pub file_size_bytes: Option<i64>,
+    pub taken_at: String,
+    pub status: String,
+    pub extracted_text: Option<String>,
+    pub category: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Task {
+    pub id: String,
+    pub screenshot_id: Option<String>,
+    pub title: String,
+    pub description: Option<String>,
+    pub category: Option<String>,
+    pub due_date: Option<String>,
+    pub status: String,
+    pub completed_at: Option<String>,
+    pub priority: i64,
+    pub ai_confidence: Option<f64>,
+    pub ai_extracted: bool,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CustomCategory {
+    pub id: i64,
+    pub name: String,
+    pub prompt: String,
+    pub creates_tasks: bool,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+pub struct Database {
+    pool: SqlitePool,
+}
+
+impl Database {
+    pub async fn new() -> Result<Self> {
+        let db_path = Self::get_db_path()?;
+
+        // Create parent directory if it doesn't exist
+        if let Some(parent) = db_path.parent() {
+            std::fs::create_dir_all(parent)
+                .context("Failed to create database directory")?;
+        }
+
+        let db_url = format!("sqlite:{}?mode=rwc", db_path.display());
+
+        let pool = SqlitePoolOptions::new()
+            .max_connections(5)
+            .connect(&db_url)
+            .await
+            .context("Failed to connect to database")?;
+
+        // Run migrations
+        Self::run_migrations(&pool).await?;
+
+        Ok(Self { pool })
+    }
+
+    fn get_db_path() -> Result<PathBuf> {
+        let app_data = dirs::config_dir()
+            .context("Failed to get config directory")?
+            .join("com.afterthought.app");
+
+        Ok(app_data.join("afterthought.db"))
+    }
+
+    async fn run_migrations(pool: &SqlitePool) -> Result<()> {
+        tracing::info!("Running database migrations...");
+
+        // Enable WAL mode for better concurrency
+        sqlx::query("PRAGMA journal_mode=WAL")
+            .execute(pool)
+            .await?;
+
+        sqlx::query("PRAGMA foreign_keys=ON")
+            .execute(pool)
+            .await?;
+
+        // Create settings table
+        sqlx::query(
+            r#"
+            CREATE TABLE IF NOT EXISTS settings (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                openai_api_key TEXT,
+                openai_model TEXT DEFAULT 'gpt-4o',
+                watched_folders TEXT DEFAULT '[]',
+                auto_process BOOLEAN DEFAULT TRUE,
+                batch_size INTEGER DEFAULT 5,
+                notifications_enabled BOOLEAN DEFAULT TRUE,
+                notification_sound BOOLEAN DEFAULT TRUE,
+                default_category TEXT DEFAULT 'other',
+                theme TEXT DEFAULT 'light',
+                timeline_view TEXT DEFAULT 'grid',
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+            "#,
+        )
+        .execute(pool)
+        .await?;
+
+        // Initialize settings if not exists
+        sqlx::query("INSERT OR IGNORE INTO settings (id) VALUES (1)")
+            .execute(pool)
+            .await?;
+
+        // Create screenshots table
+        sqlx::query(
+            r#"
+            CREATE TABLE IF NOT EXISTS screenshots (
+                id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+                file_path TEXT NOT NULL UNIQUE,
+                filename TEXT NOT NULL,
+                file_size_bytes INTEGER,
+                file_format TEXT,
+                taken_at TEXT NOT NULL,
+                uploaded_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                processed_at TEXT,
+                extracted_text TEXT,
+                category TEXT CHECK(category IN ('work', 'personal', 'reference', 'idea', 'other')),
+                ai_summary TEXT,
+                entities TEXT,
+                sentiment TEXT CHECK(sentiment IN ('positive', 'neutral', 'negative')),
+                urgency_score INTEGER CHECK(urgency_score BETWEEN 1 AND 5),
+                confidence_score REAL,
+                status TEXT DEFAULT 'pending_ai' CHECK(status IN ('pending_ai', 'processing', 'processed', 'error')),
+                error_message TEXT,
+                retry_count INTEGER DEFAULT 0,
+                is_archived BOOLEAN DEFAULT FALSE,
+                is_favorited BOOLEAN DEFAULT FALSE,
+                user_notes TEXT,
+                device_type TEXT,
+                screen_resolution TEXT,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+            "#,
+        )
+        .execute(pool)
+        .await?;
+
+        // Create indexes
+        sqlx::query("CREATE INDEX IF NOT EXISTS idx_screenshots_taken_at ON screenshots(taken_at DESC)")
+            .execute(pool)
+            .await?;
+
+        sqlx::query("CREATE INDEX IF NOT EXISTS idx_screenshots_status ON screenshots(status) WHERE status != 'processed'")
+            .execute(pool)
+            .await?;
+
+        // Create tasks table
+        sqlx::query(
+            r#"
+            CREATE TABLE IF NOT EXISTS tasks (
+                id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+                screenshot_id TEXT REFERENCES screenshots(id) ON DELETE SET NULL,
+                title TEXT NOT NULL,
+                description TEXT,
+                category TEXT,
+                due_date TEXT,
+                reminder_at TEXT,
+                reminder_sent BOOLEAN DEFAULT FALSE,
+                status TEXT DEFAULT 'pending' CHECK(status IN ('pending', 'done', 'archived')),
+                completed_at TEXT,
+                priority INTEGER DEFAULT 0 CHECK(priority BETWEEN 0 AND 3),
+                ai_confidence REAL,
+                ai_extracted BOOLEAN DEFAULT FALSE,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+            "#,
+        )
+        .execute(pool)
+        .await?;
+
+        // Create task indexes
+        sqlx::query("CREATE INDEX IF NOT EXISTS idx_tasks_screenshot ON tasks(screenshot_id)")
+            .execute(pool)
+            .await?;
+
+        sqlx::query("CREATE INDEX IF NOT EXISTS idx_tasks_status_due ON tasks(status, due_date) WHERE status = 'pending'")
+            .execute(pool)
+            .await?;
+
+        // Create custom_categories table
+        sqlx::query(
+            r#"
+            CREATE TABLE IF NOT EXISTS custom_categories (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL UNIQUE,
+                prompt TEXT NOT NULL,
+                creates_tasks BOOLEAN DEFAULT FALSE,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+            "#,
+        )
+        .execute(pool)
+        .await?;
+
+        // Insert default categories if table is empty
+        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM custom_categories")
+            .fetch_one(pool)
+            .await?;
+
+        if count == 0 {
+            // Insert default categories with their prompts
+            let default_categories = vec![
+                ("work", "Work-related content including emails, documents, meetings, professional tasks, deadlines, project updates", true),
+                ("personal", "Personal matters, appointments, reminders, shopping lists, personal goals", true),
+                ("reference", "Information to save for later, documentation, tutorials, guides, research material", false),
+                ("idea", "Creative ideas, brainstorming notes, future project concepts, inspirational content", false),
+                ("other", "General content that doesn't fit other categories", false),
+            ];
+
+            for (name, prompt, creates_tasks) in default_categories {
+                sqlx::query(
+                    r#"
+                    INSERT INTO custom_categories (name, prompt, creates_tasks)
+                    VALUES (?, ?, ?)
+                    "#
+                )
+                .bind(name)
+                .bind(prompt)
+                .bind(creates_tasks)
+                .execute(pool)
+                .await?;
+            }
+
+            tracing::info!("Inserted default custom categories");
+        }
+
+        tracing::info!("Database migrations completed successfully");
+
+        Ok(())
+    }
+
+    pub async fn get_settings(&self) -> Result<Settings> {
+        let settings = sqlx::query_as!(
+            Settings,
+            r#"
+            SELECT id, openai_api_key, watched_folders,
+                   auto_process as "auto_process: bool",
+                   notifications_enabled as "notifications_enabled: bool",
+                   created_at, updated_at
+            FROM settings WHERE id = 1
+            "#
+        )
+        .fetch_one(&self.pool)
+        .await
+        .context("Failed to fetch settings")?;
+
+        Ok(settings)
+    }
+
+    pub async fn update_settings(&self, api_key: Option<String>, watched_folders: Option<String>) -> Result<()> {
+        let mut query = String::from("UPDATE settings SET ");
+        let mut updates = Vec::new();
+
+        if api_key.is_some() {
+            updates.push("openai_api_key = ?");
+        }
+        if watched_folders.is_some() {
+            updates.push("watched_folders = ?");
+        }
+
+        if updates.is_empty() {
+            return Ok(());
+        }
+
+        query.push_str(&updates.join(", "));
+        query.push_str(", updated_at = CURRENT_TIMESTAMP WHERE id = 1");
+
+        let mut sql_query = sqlx::query(&query);
+
+        if let Some(key) = api_key {
+            sql_query = sql_query.bind(key);
+        }
+        if let Some(folders) = watched_folders {
+            sql_query = sql_query.bind(folders);
+        }
+
+        sql_query.execute(&self.pool).await?;
+
+        Ok(())
+    }
+
+    pub async fn insert_screenshot(&self, file_path: &str, filename: &str, file_size: Option<i64>) -> Result<String> {
+        let id = uuid::Uuid::new_v4().to_string();
+        let taken_at = chrono::Utc::now().to_rfc3339();
+
+        sqlx::query!(
+            r#"
+            INSERT INTO screenshots (id, file_path, filename, file_size_bytes, taken_at, status, device_type)
+            VALUES (?, ?, ?, ?, ?, 'pending_ai', 'windows')
+            "#,
+            id,
+            file_path,
+            filename,
+            file_size,
+            taken_at
+        )
+        .execute(&self.pool)
+        .await
+        .context("Failed to insert screenshot")?;
+
+        tracing::info!("Inserted screenshot: {} ({})", filename, id);
+
+        Ok(id)
+    }
+
+    pub async fn get_screenshots(&self, limit: i64, offset: i64) -> Result<Vec<Screenshot>> {
+        let screenshots = sqlx::query_as!(
+            Screenshot,
+            r#"
+            SELECT id as "id!", file_path as "file_path!", filename as "filename!",
+                   file_size_bytes, taken_at as "taken_at!", status as "status!",
+                   extracted_text, category, created_at as "created_at!"
+            FROM screenshots
+            WHERE NOT is_archived
+            ORDER BY taken_at DESC
+            LIMIT ? OFFSET ?
+            "#,
+            limit,
+            offset
+        )
+        .fetch_all(&self.pool)
+        .await
+        .context("Failed to fetch screenshots")?;
+
+        Ok(screenshots)
+    }
+
+    pub async fn update_screenshot_ai_results(
+        &self,
+        screenshot_id: &str,
+        extracted_text: &str,
+        category: &str,
+    ) -> Result<()> {
+        sqlx::query!(
+            r#"
+            UPDATE screenshots
+            SET extracted_text = ?,
+                category = ?,
+                status = 'processed',
+                processed_at = CURRENT_TIMESTAMP,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+            "#,
+            extracted_text,
+            category,
+            screenshot_id
+        )
+        .execute(&self.pool)
+        .await
+        .context("Failed to update screenshot AI results")?;
+
+        Ok(())
+    }
+
+    pub async fn get_pending_screenshots(&self, limit: i64) -> Result<Vec<Screenshot>> {
+        let screenshots = sqlx::query_as!(
+            Screenshot,
+            r#"
+            SELECT id as "id!", file_path as "file_path!", filename as "filename!",
+                   file_size_bytes, taken_at as "taken_at!", status as "status!",
+                   extracted_text, category, created_at as "created_at!"
+            FROM screenshots
+            WHERE status = 'pending_ai'
+            ORDER BY taken_at DESC
+            LIMIT ?
+            "#,
+            limit
+        )
+        .fetch_all(&self.pool)
+        .await
+        .context("Failed to fetch pending screenshots")?;
+
+        Ok(screenshots)
+    }
+
+    pub async fn insert_task(
+        &self,
+        screenshot_id: Option<&str>,
+        title: &str,
+        description: Option<&str>,
+        category: Option<&str>,
+        ai_confidence: Option<f64>,
+    ) -> Result<String> {
+        let id = uuid::Uuid::new_v4().to_string();
+
+        sqlx::query!(
+            r#"
+            INSERT INTO tasks (id, screenshot_id, title, description, category, ai_confidence, ai_extracted)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            "#,
+            id,
+            screenshot_id,
+            title,
+            description,
+            category,
+            ai_confidence,
+            true
+        )
+        .execute(&self.pool)
+        .await
+        .context("Failed to insert task")?;
+
+        tracing::info!("Inserted task: {} ({})", title, id);
+
+        Ok(id)
+    }
+
+    pub async fn get_tasks(&self, status: Option<&str>, limit: i64, offset: i64) -> Result<Vec<Task>> {
+        let tasks = if let Some(status_filter) = status {
+            sqlx::query_as!(
+                Task,
+                r#"
+                SELECT id as "id!", screenshot_id, title as "title!", description, category, due_date,
+                       status as "status!", completed_at, priority as "priority!", ai_confidence,
+                       ai_extracted as "ai_extracted: bool", created_at as "created_at!"
+                FROM tasks
+                WHERE status = ?
+                ORDER BY priority DESC, created_at DESC
+                LIMIT ? OFFSET ?
+                "#,
+                status_filter,
+                limit,
+                offset
+            )
+            .fetch_all(&self.pool)
+            .await
+            .context("Failed to fetch tasks")?
+        } else {
+            sqlx::query_as!(
+                Task,
+                r#"
+                SELECT id as "id!", screenshot_id, title as "title!", description, category, due_date,
+                       status as "status!", completed_at, priority as "priority!", ai_confidence,
+                       ai_extracted as "ai_extracted: bool", created_at as "created_at!"
+                FROM tasks
+                ORDER BY priority DESC, created_at DESC
+                LIMIT ? OFFSET ?
+                "#,
+                limit,
+                offset
+            )
+            .fetch_all(&self.pool)
+            .await
+            .context("Failed to fetch tasks")?
+        };
+
+        Ok(tasks)
+    }
+
+    pub async fn update_task_status(&self, task_id: &str, status: &str) -> Result<()> {
+        sqlx::query!(
+            r#"
+            UPDATE tasks
+            SET status = ?,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+            "#,
+            status,
+            task_id
+        )
+        .execute(&self.pool)
+        .await
+        .context("Failed to update task status")?;
+
+        Ok(())
+    }
+
+    pub async fn delete_screenshot(&self, screenshot_id: &str) -> Result<()> {
+        sqlx::query!(
+            r#"
+            DELETE FROM screenshots
+            WHERE id = ?
+            "#,
+            screenshot_id
+        )
+        .execute(&self.pool)
+        .await
+        .context("Failed to delete screenshot")?;
+
+        tracing::info!("Deleted screenshot: {}", screenshot_id);
+
+        Ok(())
+    }
+
+    pub async fn delete_screenshots(&self, screenshot_ids: &[String]) -> Result<usize> {
+        let mut count = 0;
+        for id in screenshot_ids {
+            if self.delete_screenshot(id).await.is_ok() {
+                count += 1;
+            }
+        }
+        Ok(count)
+    }
+
+    pub async fn delete_task(&self, task_id: &str) -> Result<()> {
+        sqlx::query!(
+            r#"
+            DELETE FROM tasks
+            WHERE id = ?
+            "#,
+            task_id
+        )
+        .execute(&self.pool)
+        .await
+        .context("Failed to delete task")?;
+
+        tracing::info!("Deleted task: {}", task_id);
+
+        Ok(())
+    }
+
+    pub async fn delete_tasks(&self, task_ids: &[String]) -> Result<usize> {
+        let mut count = 0;
+        for id in task_ids {
+            if self.delete_task(id).await.is_ok() {
+                count += 1;
+            }
+        }
+        Ok(count)
+    }
+
+    // Custom Categories methods
+    pub async fn get_custom_categories(&self) -> Result<Vec<CustomCategory>> {
+        let rows = sqlx::query(
+            r#"
+            SELECT id, name, prompt, creates_tasks, created_at, updated_at
+            FROM custom_categories
+            ORDER BY name ASC
+            "#
+        )
+        .fetch_all(&self.pool)
+        .await
+        .context("Failed to fetch custom categories")?;
+
+        let categories: Vec<CustomCategory> = rows.iter().map(|row| {
+            CustomCategory {
+                id: row.get("id"),
+                name: row.get("name"),
+                prompt: row.get("prompt"),
+                creates_tasks: row.get("creates_tasks"),
+                created_at: row.get("created_at"),
+                updated_at: row.get("updated_at"),
+            }
+        }).collect();
+
+        Ok(categories)
+    }
+
+    pub async fn add_custom_category(
+        &self,
+        name: &str,
+        prompt: &str,
+        creates_tasks: bool,
+    ) -> Result<i64> {
+        let result = sqlx::query(
+            r#"
+            INSERT INTO custom_categories (name, prompt, creates_tasks)
+            VALUES (?, ?, ?)
+            "#
+        )
+        .bind(name)
+        .bind(prompt)
+        .bind(creates_tasks)
+        .execute(&self.pool)
+        .await
+        .context("Failed to insert custom category")?;
+
+        tracing::info!("Added custom category: {}", name);
+
+        Ok(result.last_insert_rowid())
+    }
+
+    pub async fn update_custom_category(
+        &self,
+        id: i64,
+        name: &str,
+        prompt: &str,
+        creates_tasks: bool,
+    ) -> Result<()> {
+        sqlx::query(
+            r#"
+            UPDATE custom_categories
+            SET name = ?,
+                prompt = ?,
+                creates_tasks = ?,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+            "#
+        )
+        .bind(name)
+        .bind(prompt)
+        .bind(creates_tasks)
+        .bind(id)
+        .execute(&self.pool)
+        .await
+        .context("Failed to update custom category")?;
+
+        tracing::info!("Updated custom category: {} (id: {})", name, id);
+
+        Ok(())
+    }
+
+    pub async fn delete_custom_category(&self, id: i64) -> Result<()> {
+        sqlx::query(
+            r#"
+            DELETE FROM custom_categories
+            WHERE id = ?
+            "#
+        )
+        .bind(id)
+        .execute(&self.pool)
+        .await
+        .context("Failed to delete custom category")?;
+
+        tracing::info!("Deleted custom category id: {}", id);
+
+        Ok(())
+    }
+
+    pub async fn get_task_creating_categories(&self) -> Result<Vec<String>> {
+        let categories: Vec<String> = sqlx::query_scalar(
+            r#"
+            SELECT name
+            FROM custom_categories
+            WHERE creates_tasks = TRUE
+            ORDER BY name ASC
+            "#
+        )
+        .fetch_all(&self.pool)
+        .await
+        .context("Failed to fetch task creating categories")?;
+
+        Ok(categories)
+    }
+}

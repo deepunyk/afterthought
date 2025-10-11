@@ -1,0 +1,56 @@
+{
+  "db_name": "SQLite",
+  "query": "\n            SELECT id, openai_api_key, watched_folders,\n                   auto_process as \"auto_process: bool\",\n                   notifications_enabled as \"notifications_enabled: bool\",\n                   created_at, updated_at\n            FROM settings WHERE id = 1\n            ",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "openai_api_key",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "watched_folders",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "auto_process: bool",
+        "ordinal": 3,
+        "type_info": "Bool"
+      },
+      {
+        "name": "notifications_enabled: bool",
+        "ordinal": 4,
+        "type_info": "Bool"
+      },
+      {
+        "name": "created_at",
+        "ordinal": 5,
+        "type_info": "Text"
+      },
+      {
+        "name": "updated_at",
+        "ordinal": 6,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "c4e61fb54ef318291b96ae4bd6e37c237b4788a313f03d8e787ef9d3188621e6"
+}

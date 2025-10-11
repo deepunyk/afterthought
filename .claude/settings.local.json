@@ -1,0 +1,30 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm create:*)",
+      "Bash(npm init:*)",
+      "Bash(npm install:*)",
+      "Bash(npx tailwindcss init:*)",
+      "Bash(npm run tauri:dev:*)",
+      "Bash(cargo check:*)",
+      "Bash(mkdir:*)",
+      "Bash(npx @tauri-apps/cli icon:*)",
+      "Bash(cargo sqlx:*)",
+      "Bash(cargo install:*)",
+      "Bash(cat:*)",
+      "WebSearch",
+      "Bash(netstat:*)",
+      "Bash(findstr:*)",
+      "Bash(taskkill:*)",
+      "Bash(powershell:*)",
+      "Bash(awk:*)",
+      "Bash(cargo test:*)",
+      "Bash(dir)",
+      "Bash(set SQLX_OFFLINE=true)",
+      "Bash(npm run tauri build:*)",
+      "Bash(npm run build:*)"
+    ],
+    "deny": [],
+    "ask": []
+  }
+}

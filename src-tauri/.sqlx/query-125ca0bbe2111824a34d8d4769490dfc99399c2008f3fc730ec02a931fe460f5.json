@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\n            INSERT INTO screenshots (id, file_path, filename, file_size_bytes, taken_at, status, device_type)\n            VALUES (?, ?, ?, ?, ?, 'pending_ai', 'windows')\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "125ca0bbe2111824a34d8d4769490dfc99399c2008f3fc730ec02a931fe460f5"
+}

@@ -1,0 +1,408 @@
+import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import UnifiedDetail from "./UnifiedDetail";
+
+interface Task {
+  id: string;
+  screenshot_id: string | null;
+  title: string;
+  description: string | null;
+  category: string | null;
+  due_date: string | null;
+  status: string;
+  completed_at: string | null;
+  priority: number;
+  ai_confidence: number | null;
+  ai_extracted: boolean;
+  created_at: string;
+}
+
+export default function TaskList() {
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [allTasks, setAllTasks] = useState<Task[]>([]); // For accurate counts
+  const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState<"all" | "pending" | "done">("pending");
+  const [selectedTasks, setSelectedTasks] = useState<Set<string>>(new Set());
+  const [bulkSelectMode, setBulkSelectMode] = useState(false);
+  const [selectedTask, setSelectedTask] = useState<Task | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalTasks, setTotalTasks] = useState(0);
+  const tasksPerPage = 10;
+
+  useEffect(() => {
+    loadTasks();
+
+    // Listen for task/screenshot updates
+    const processUnlisten = listen("screenshot-processed", () => {
+      loadTasks();
+    });
+
+    const deleteUnlisten = listen("task-deleted", () => {
+      loadTasks();
+    });
+
+    const bulkDeleteUnlisten = listen("tasks-deleted", () => {
+      loadTasks();
+      setSelectedTasks(new Set());
+      setBulkSelectMode(false);
+    });
+
+    return () => {
+      processUnlisten.then((fn) => fn());
+      deleteUnlisten.then((fn) => fn());
+      bulkDeleteUnlisten.then((fn) => fn());
+    };
+  }, []);
+
+  useEffect(() => {
+    // Reset to page 1 when filter changes
+    setCurrentPage(1);
+  }, [filter]);
+
+  useEffect(() => {
+    // Reload when page or filter changes
+    loadTasks();
+  }, [filter, currentPage]);
+
+  const loadTasks = async () => {
+    setLoading(true);
+    try {
+      const statusFilter = filter === "all" ? null : filter;
+      const offset = (currentPage - 1) * tasksPerPage;
+
+      const result = await invoke<Task[]>("get_tasks", {
+        status: statusFilter,
+        limit: tasksPerPage,
+        offset: offset,
+      });
+      setTasks(result);
+
+      // Also load all tasks for accurate counts and total
+      const allResult = await invoke<Task[]>("get_tasks", {
+        status: null,
+        limit: 10000,
+        offset: 0,
+      });
+      setAllTasks(allResult);
+
+      // Get filtered count for pagination
+      const filteredResult = await invoke<Task[]>("get_tasks", {
+        status: statusFilter,
+        limit: 10000,
+        offset: 0,
+      });
+      setTotalTasks(filteredResult.length);
+    } catch (error) {
+      console.error("Failed to load tasks:", error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const toggleTask = async (taskId: string, currentStatus: string) => {
+    const newStatus = currentStatus === "done" ? "pending" : "done";
+    try {
+      await invoke("update_task_status", {
+        taskId,
+        status: newStatus,
+      });
+      // Reload tasks after update
+      await loadTasks();
+    } catch (error) {
+      console.error("Failed to update task:", error);
+    }
+  };
+
+  const deleteSelectedTasks = async () => {
+    if (selectedTasks.size === 0) return;
+
+    if (!confirm(`Delete ${selectedTasks.size} task(s)?`)) return;
+
+    try {
+      const taskIds = Array.from(selectedTasks);
+      await invoke("delete_tasks", { taskIds });
+      await loadTasks(); // Refresh list
+    } catch (error) {
+      console.error("Failed to delete tasks:", error);
+      alert(`Failed to delete tasks: ${error}`);
+    }
+  };
+
+  const toggleTaskSelection = (taskId: string) => {
+    setSelectedTasks((prev) => {
+      const newSet = new Set(prev);
+      if (newSet.has(taskId)) {
+        newSet.delete(taskId);
+      } else {
+        newSet.add(taskId);
+      }
+      return newSet;
+    });
+  };
+
+  const getPriorityBadge = (priority: number) => {
+    const badges = {
+      0: { text: "None", className: "bg-priority-none/10 text-priority-none" },
+      1: { text: "Low", className: "bg-priority-low/10 text-priority-low" },
+      2: { text: "Med", className: "bg-priority-medium/10 text-priority-medium" },
+      3: { text: "High", className: "bg-priority-high/10 text-priority-high" },
+    };
+    return badges[priority as keyof typeof badges] || badges[0];
+  };
+
+  const getCategoryColor = (category: string | null) => {
+    const colors: Record<string, string> = {
+      work: "badge-work",
+      personal: "badge-personal",
+      reference: "badge-reference",
+      idea: "badge-idea",
+      other: "badge-other",
+    };
+    return colors[category || "other"] || colors.other;
+  };
+
+  const pendingCount = allTasks.filter((t) => t.status === "pending").length;
+  const doneCount = allTasks.filter((t) => t.status === "done").length;
+  const totalPages = Math.ceil(totalTasks / tasksPerPage);
+
+  return (
+    <div className="card">
+      {/* Header */}
+      <div className="pb-4 mb-4 border-b border-border-subtle">
+        <div className="flex items-center justify-between">
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="text-lg font-semibold text-text-primary">Tasks</h2>
+              <span
+                className="text-text-tertiary text-sm cursor-help"
+                title="Tasks extracted from your screenshots using AI. Mark them as complete or manage them here."
+              >
+                ℹ️
+              </span>
+            </div>
+            <p className="text-sm text-text-tertiary mt-1">
+              {pendingCount} pending, {doneCount} completed
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            {bulkSelectMode && selectedTasks.size > 0 && (
+              <button
+                onClick={deleteSelectedTasks}
+                className="btn-ghost text-sm text-error"
+              >
+                🗑️ Delete ({selectedTasks.size})
+              </button>
+            )}
+            <button
+              onClick={() => {
+                setBulkSelectMode(!bulkSelectMode);
+                setSelectedTasks(new Set());
+              }}
+              className={`btn-ghost text-sm ${bulkSelectMode ? 'bg-accent/10' : ''}`}
+            >
+              {bulkSelectMode ? "Cancel" : "Select"}
+            </button>
+            <button
+              onClick={loadTasks}
+              className="btn-ghost text-sm"
+            >
+              Refresh
+            </button>
+          </div>
+        </div>
+
+        {/* Filter Tabs */}
+        <div className="flex gap-2 mt-4 p-1 bg-bg-tertiary rounded-lg">
+          <button
+            onClick={() => setFilter("all")}
+            className={`px-4 py-2 text-sm font-medium rounded-md transition-all ${
+              filter === "all"
+                ? "bg-surface text-text-primary"
+                : "text-text-tertiary hover:text-text-secondary"
+            }`}
+          >
+            All
+          </button>
+          <button
+            onClick={() => setFilter("pending")}
+            className={`px-4 py-2 text-sm font-medium rounded-md transition-all ${
+              filter === "pending"
+                ? "bg-surface text-text-primary"
+                : "text-text-tertiary hover:text-text-secondary"
+            }`}
+          >
+            Pending ({pendingCount})
+          </button>
+          <button
+            onClick={() => setFilter("done")}
+            className={`px-4 py-2 text-sm font-medium rounded-md transition-all ${
+              filter === "done"
+                ? "bg-surface text-text-primary"
+                : "text-text-tertiary hover:text-text-secondary"
+            }`}
+          >
+            Done ({doneCount})
+          </button>
+        </div>
+      </div>
+
+      {/* Task List */}
+      <div>
+        {loading ? (
+          <div className="empty-state">
+            <div className="animate-pulse">Loading tasks...</div>
+          </div>
+        ) : tasks.length === 0 ? (
+          <div className="empty-state">
+            <p className="empty-state-title">No tasks yet</p>
+            <p className="empty-state-description">
+              {filter === "pending"
+                ? "Process a screenshot with AI to extract tasks"
+                : filter === "done"
+                ? "No completed tasks yet"
+                : "No tasks in the system"}
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {tasks.map((task) => (
+              <div
+                key={task.id}
+                className={`border rounded-lg p-4 hover:bg-surface-hover transition-colors cursor-pointer ${
+                  task.status === "done" ? "border-border-subtle opacity-75" : "border-border-emphasis"
+                } ${selectedTasks.has(task.id) ? 'bg-accent/5 border-accent' : ''}`}
+                onClick={() => !bulkSelectMode && setSelectedTask(task)}
+              >
+                <div className="flex items-start gap-3">
+                  {/* Selection checkbox (in bulk select mode) */}
+                  {bulkSelectMode && (
+                    <input
+                      type="checkbox"
+                      checked={selectedTasks.has(task.id)}
+                      onChange={() => toggleTaskSelection(task.id)}
+                      onClick={(e) => e.stopPropagation()}
+                      className="mt-1 w-4 h-4"
+                    />
+                  )}
+
+                  {/* Completion Checkbox */}
+                  {!bulkSelectMode && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleTask(task.id, task.status);
+                      }}
+                      className={`mt-1 flex-shrink-0 w-5 h-5 rounded border-2 flex items-center justify-center transition-all ${
+                        task.status === "done"
+                          ? "bg-success border-success"
+                          : "border-border-emphasis hover:border-accent"
+                      }`}
+                    >
+                      {task.status === "done" && (
+                        <svg
+                          className="w-3 h-3 text-white"
+                          fill="none"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          strokeWidth="2"
+                          viewBox="0 0 24 24"
+                          stroke="currentColor"
+                        >
+                          <path d="M5 13l4 4L19 7"></path>
+                        </svg>
+                      )}
+                    </button>
+                  )}
+
+                  {/* Task Content */}
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-start justify-between gap-2">
+                      <h3
+                        className={`font-medium text-text-primary ${
+                          task.status === "done" ? "line-through text-text-tertiary" : ""
+                        }`}
+                      >
+                        {task.title}
+                      </h3>
+
+                      {/* Priority Badge */}
+                      {task.priority > 0 && (
+                        <span
+                          className={`px-2 py-0.5 text-xs rounded flex-shrink-0 font-medium ${
+                            getPriorityBadge(task.priority).className
+                          }`}
+                        >
+                          {getPriorityBadge(task.priority).text}
+                        </span>
+                      )}
+                    </div>
+
+                    {task.description && (
+                      <p className="text-sm text-text-secondary mt-1">{task.description}</p>
+                    )}
+
+                    {/* Metadata */}
+                    <div className="flex items-center gap-2 mt-2 text-xs text-text-tertiary flex-wrap">
+                      {task.category && (
+                        <span className={getCategoryColor(task.category)}>
+                          {task.category}
+                        </span>
+                      )}
+
+                      {task.ai_extracted && (
+                        <span className="flex items-center gap-1">
+                          <span title="Extracted by AI">✨</span>
+                          {task.ai_confidence && (
+                            <span title={`AI Confidence: ${(task.ai_confidence * 100).toFixed(0)}%`}>
+                              {(task.ai_confidence * 100).toFixed(0)}%
+                            </span>
+                          )}
+                        </span>
+                      )}
+
+                      <span className="ml-auto">
+                        {new Date(task.created_at).toLocaleDateString()}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Pagination Controls */}
+        {!loading && tasks.length > 0 && totalPages > 1 && (
+          <div className="flex items-center justify-between mt-4 pt-4 border-t border-border-subtle">
+            <button
+              onClick={() => setCurrentPage(Math.max(1, currentPage - 1))}
+              disabled={currentPage === 1}
+              className="btn-secondary text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              ← Previous
+            </button>
+            <span className="text-sm text-text-tertiary">
+              Page {currentPage} of {totalPages}
+            </span>
+            <button
+              onClick={() => setCurrentPage(Math.min(totalPages, currentPage + 1))}
+              disabled={currentPage === totalPages}
+              className="btn-secondary text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              Next →
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Unified Detail Modal */}
+      {selectedTask && (
+        <UnifiedDetail
+          task={selectedTask}
+          onClose={() => setSelectedTask(null)}
+        />
+      )}
+    </div>
+  );
+}

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { listen, emit } from "@tauri-apps/api/event";
 import Settings from "./components/Settings";
 import TaskList from "./components/TaskList";
 import UnifiedDetail from "./components/UnifiedDetail";
@@ -249,6 +249,9 @@ function App() {
 
   const openScreenshotDetail = async (screenshot: Screenshot) => {
     setSelectedScreenshot(screenshot);
+
+    // Emit event to notify TaskList to refresh
+    emit("screenshot-detail-opened", screenshot.id);
 
     // Load tasks for this screenshot
     try {

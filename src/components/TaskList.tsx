@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import UnifiedDetail from "./UnifiedDetail";
@@ -31,42 +31,7 @@ export default function TaskList() {
   const tasksPerPage = 10;
   const [showTasksTooltip, setShowTasksTooltip] = useState(false);
 
-  useEffect(() => {
-    loadTasks();
-
-    // Listen for task/screenshot updates
-    const processUnlisten = listen("screenshot-processed", () => {
-      loadTasks();
-    });
-
-    const deleteUnlisten = listen("task-deleted", () => {
-      loadTasks();
-    });
-
-    const bulkDeleteUnlisten = listen("tasks-deleted", () => {
-      loadTasks();
-      setSelectedTasks(new Set());
-      setBulkSelectMode(false);
-    });
-
-    return () => {
-      processUnlisten.then((fn) => fn());
-      deleteUnlisten.then((fn) => fn());
-      bulkDeleteUnlisten.then((fn) => fn());
-    };
-  }, []);
-
-  useEffect(() => {
-    // Reset to page 1 when filter changes
-    setCurrentPage(1);
-  }, [filter]);
-
-  useEffect(() => {
-    // Reload when page or filter changes
-    loadTasks();
-  }, [filter, currentPage]);
-
-  const loadTasks = async () => {
+  const loadTasks = useCallback(async () => {
     setLoading(true);
     try {
       const statusFilter = filter === "all" ? null : filter;
@@ -99,7 +64,54 @@ export default function TaskList() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [filter, currentPage]);
+
+  useEffect(() => {
+    loadTasks();
+  }, [loadTasks]);
+
+  useEffect(() => {
+    // Reset to page 1 when filter changes
+    setCurrentPage(1);
+  }, [filter]);
+
+  useEffect(() => {
+    console.log("TaskList: Setting up event listeners...");
+
+    // Listen for task/screenshot updates
+    const processUnlisten = listen("screenshot-processed", (event) => {
+      console.log("TaskList: screenshot-processed event received!", event);
+      console.log("TaskList: Current filter:", filter);
+      console.log("TaskList: Calling loadTasks...");
+      loadTasks();
+    });
+
+    const deleteUnlisten = listen("task-deleted", () => {
+      console.log("TaskList: task-deleted event received");
+      loadTasks();
+    });
+
+    const bulkDeleteUnlisten = listen("tasks-deleted", () => {
+      console.log("TaskList: tasks-deleted event received");
+      loadTasks();
+      setSelectedTasks(new Set());
+      setBulkSelectMode(false);
+    });
+
+    // Listen for when a screenshot detail is opened - refresh tasks then too
+    const screenshotDetailUnlisten = listen("screenshot-detail-opened", (event) => {
+      console.log("TaskList: screenshot-detail-opened event received!", event);
+      loadTasks();
+    });
+
+    return () => {
+      console.log("TaskList: Cleaning up event listeners");
+      processUnlisten.then((fn) => fn());
+      deleteUnlisten.then((fn) => fn());
+      bulkDeleteUnlisten.then((fn) => fn());
+      screenshotDetailUnlisten.then((fn) => fn());
+    };
+  }, [loadTasks, filter]);
 
   const toggleTask = async (taskId: string, currentStatus: string) => {
     const newStatus = currentStatus === "done" ? "pending" : "done";

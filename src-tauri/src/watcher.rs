@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::channel;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
+use tauri_plugin_notification::NotificationExt;
 use tokio::time::sleep;
 
 /// Get the default Windows screenshot folder
@@ -65,42 +66,41 @@ async fn handle_new_screenshot(
         .insert_screenshot(&path_str, &filename, file_size, "watcher")
         .await;
 
-    let screenshot_id = match insert_result {
-        Ok(id) => {
-            tracing::info!("✅ New screenshot inserted with ID: {}", id);
-            id
+    let (screenshot_id, is_new) = match insert_result {
+        Ok((id, is_new)) => {
+            if is_new {
+                tracing::info!("✅ New screenshot inserted with ID: {}", id);
+            } else {
+                tracing::info!("📋 Screenshot already exists with ID: {} (duplicate file system event, skipping processing)", id);
+            }
+            (id, is_new)
         }
         Err(e) => {
-            // Check if it's a duplicate (UNIQUE constraint violation)
-            let error_msg = e.to_string();
-            if error_msg.contains("UNIQUE constraint failed") || error_msg.contains("already exists") {
-                tracing::info!("📋 Screenshot already exists in database, skipping (this is normal for duplicate file system events)");
-                drop(db);
-                return Ok(()); // Silently ignore duplicates - don't emit events again
-            } else {
-                // Some other error - propagate it
-                drop(db);
-                return Err(e).context("Failed to insert screenshot");
-            }
+            // Some error occurred
+            drop(db);
+            return Err(e).context("Failed to insert screenshot");
         }
     };
 
     drop(db);
 
-    // Emit event to frontend to refresh the screenshot list
-    if let Err(e) = app_handle.emit("screenshot-detected", screenshot_id.clone()) {
-        tracing::warn!("Failed to emit screenshot-detected event: {}", e);
-    } else {
-        tracing::info!("✅ Emitted screenshot-detected event");
-    }
+    // Only emit event and queue for processing if this is a NEW screenshot
+    if is_new {
+        // Emit event to frontend to refresh the screenshot list
+        if let Err(e) = app_handle.emit("screenshot-detected", screenshot_id.clone()) {
+            tracing::warn!("Failed to emit screenshot-detected event: {}", e);
+        } else {
+            tracing::info!("✅ Emitted screenshot-detected event");
+        }
 
-    tracing::info!("Screenshot registered with ID: {}", screenshot_id);
+        tracing::info!("Screenshot registered with ID: {}", screenshot_id);
 
-    // Queue for auto-processing if API key is configured
-    if let Err(e) = state.processor.queue_screenshot(screenshot_id.clone(), path_str.clone()).await {
-        tracing::warn!("Failed to queue screenshot for auto-processing: {}", e);
-    } else {
-        tracing::info!("Screenshot queued for auto-processing");
+        // Queue for auto-processing if API key is configured
+        if let Err(e) = state.processor.queue_screenshot(screenshot_id.clone(), path_str.clone()).await {
+            tracing::warn!("Failed to queue screenshot for auto-processing: {}", e);
+        } else {
+            tracing::info!("Screenshot queued for auto-processing");
+        }
     }
 
     Ok(())
@@ -148,9 +148,11 @@ async fn scan_existing_screenshots(state: &AppState) -> Result<usize> {
 
                     let file_size = fs::metadata(&path).ok().map(|m| m.len() as i64);
 
-                    // Try to insert with source="initial_scan" (will fail silently if already exists due to UNIQUE constraint)
-                    if db.insert_screenshot(&path_str, &filename, file_size, "initial_scan").await.is_ok() {
-                        count += 1;
+                    // Try to insert with source="initial_scan"
+                    if let Ok((_, is_new)) = db.insert_screenshot(&path_str, &filename, file_size, "initial_scan").await {
+                        if is_new {
+                            count += 1;
+                        }
                     }
                 }
             }

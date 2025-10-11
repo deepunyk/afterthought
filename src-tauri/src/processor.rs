@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
+use tauri_plugin_notification::NotificationExt;
 use tokio::sync::mpsc;
 use tokio::sync::Mutex;
 use tokio::time::sleep;
@@ -81,6 +82,68 @@ impl BackgroundProcessor {
                     if let Err(e) = app_handle.emit("screenshot-processed", &job.screenshot_id) {
                         tracing::warn!("Failed to emit screenshot-processed event: {}", e);
                     }
+
+                    // Get screenshot details for notification
+                    let db_lock = db.lock().await;
+
+                    // Query screenshot details (category and extracted text)
+                    let screenshot_result: Result<Option<(Option<String>, Option<String>)>, _> = sqlx::query_as(
+                        "SELECT category, extracted_text FROM screenshots WHERE id = ?"
+                    )
+                    .bind(&job.screenshot_id)
+                    .fetch_optional(db_lock.get_pool())
+                    .await;
+
+                    // Get first task title and count
+                    let tasks_result: Result<Vec<String>, _> = sqlx::query_scalar(
+                        "SELECT title FROM tasks WHERE screenshot_id = ? ORDER BY priority DESC, created_at ASC LIMIT 3"
+                    )
+                    .bind(&job.screenshot_id)
+                    .fetch_all(db_lock.get_pool())
+                    .await;
+
+                    drop(db_lock);
+
+                    // Send desktop notification with details
+                    match (screenshot_result, tasks_result) {
+                        (Ok(Some((category, _extracted_text))), Ok(tasks)) => {
+                            let category_text = category.as_deref().unwrap_or("uncategorized");
+
+                            let (title, body) = if tasks.is_empty() {
+                                (
+                                    format!("Screenshot categorized as {}", category_text),
+                                    "No tasks extracted".to_string()
+                                )
+                            } else if tasks.len() == 1 {
+                                (
+                                    tasks[0].clone(),
+                                    format!("Category: {}", category_text)
+                                )
+                            } else {
+                                (
+                                    format!("{} tasks extracted", tasks.len()),
+                                    format!("Category: {} | First task: {}", category_text, tasks[0])
+                                )
+                            };
+
+                            if let Err(e) = app_handle.notification()
+                                .builder()
+                                .title(&title)
+                                .body(body)
+                                .show() {
+                                tracing::warn!("Failed to send desktop notification: {}", e);
+                            }
+                        }
+                        _ => {
+                            if let Err(e) = app_handle.notification()
+                                .builder()
+                                .title("Screenshot Processed")
+                                .body("Screenshot processed successfully")
+                                .show() {
+                                tracing::warn!("Failed to send desktop notification: {}", e);
+                            }
+                        }
+                    }
                 }
                 Err(e) => {
                     tracing::error!("❌ Failed to process screenshot {}: {}", job.screenshot_id, e);
@@ -118,6 +181,25 @@ impl BackgroundProcessor {
 
     async fn process_screenshot(db: &Arc<Mutex<Database>>, job: &ProcessingJob) -> Result<(), String> {
         let db = db.lock().await;
+
+        // Check if screenshot is already processed (defense-in-depth)
+        match db.get_screenshot_status(&job.screenshot_id).await {
+            Ok(Some(status)) => {
+                if status == "processed" {
+                    tracing::info!("⏭️  Screenshot {} already processed, skipping", job.screenshot_id);
+                    return Ok(());
+                }
+                tracing::info!("Screenshot {} status: {}", job.screenshot_id, status);
+            }
+            Ok(None) => {
+                tracing::warn!("Screenshot {} not found in database", job.screenshot_id);
+                return Err("Screenshot not found".to_string());
+            }
+            Err(e) => {
+                tracing::error!("Failed to check screenshot status: {}", e);
+                return Err(format!("Failed to check screenshot status: {}", e));
+            }
+        }
 
         // Get API key from settings
         let settings = db

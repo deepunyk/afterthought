@@ -102,26 +102,6 @@ impl Database {
             .execute(pool)
             .await?;
 
-        // Migration: Add source column if it doesn't exist
-        let column_exists: bool = sqlx::query_scalar(
-            "SELECT COUNT(*) > 0 FROM pragma_table_info('screenshots') WHERE name='source'"
-        )
-        .fetch_one(pool)
-        .await?;
-
-        if !column_exists {
-            tracing::info!("Adding 'source' column to screenshots table");
-            sqlx::query(
-                r#"
-                ALTER TABLE screenshots
-                ADD COLUMN source TEXT DEFAULT 'initial_scan' CHECK(source IN ('watcher', 'initial_scan', 'manual'))
-                "#
-            )
-            .execute(pool)
-            .await?;
-            tracing::info!("Successfully added 'source' column");
-        }
-
         // Create settings table
         sqlx::query(
             r#"
@@ -194,6 +174,26 @@ impl Database {
         sqlx::query("CREATE INDEX IF NOT EXISTS idx_screenshots_status ON screenshots(status) WHERE status != 'processed'")
             .execute(pool)
             .await?;
+
+        // Migration: Add source column if it doesn't exist (for existing databases)
+        let column_exists: bool = sqlx::query_scalar(
+            "SELECT COUNT(*) > 0 FROM pragma_table_info('screenshots') WHERE name='source'"
+        )
+        .fetch_one(pool)
+        .await?;
+
+        if !column_exists {
+            tracing::info!("Adding 'source' column to existing screenshots table");
+            sqlx::query(
+                r#"
+                ALTER TABLE screenshots
+                ADD COLUMN source TEXT DEFAULT 'initial_scan' CHECK(source IN ('watcher', 'initial_scan', 'manual'))
+                "#
+            )
+            .execute(pool)
+            .await?;
+            tracing::info!("Successfully added 'source' column");
+        }
 
         // Create tasks table
         sqlx::query(
@@ -332,7 +332,38 @@ impl Database {
         Ok(())
     }
 
-    pub async fn insert_screenshot(&self, file_path: &str, filename: &str, file_size: Option<i64>, source: &str) -> Result<String> {
+    /// Insert a screenshot, returning (id, was_newly_inserted)
+    pub async fn insert_screenshot(&self, file_path: &str, filename: &str, file_size: Option<i64>, source: &str) -> Result<(String, bool)> {
+        // First check if screenshot already exists
+        let existing: Option<String> = sqlx::query_scalar(
+            "SELECT id FROM screenshots WHERE file_path = ?"
+        )
+        .bind(file_path)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        if let Some(existing_id) = existing {
+            // Update the source if it's being detected by watcher
+            if source == "watcher" {
+                sqlx::query(
+                    r#"
+                    UPDATE screenshots
+                    SET source = ?,
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE id = ?
+                    "#
+                )
+                .bind(source)
+                .bind(&existing_id)
+                .execute(&self.pool)
+                .await?;
+
+                tracing::info!("Updated screenshot source: {} ({}) [source: {}]", filename, existing_id, source);
+            }
+            return Ok((existing_id, false)); // Return existing ID and false (not newly inserted)
+        }
+
+        // Insert new screenshot
         let id = uuid::Uuid::new_v4().to_string();
         let taken_at = chrono::Utc::now().to_rfc3339();
 
@@ -354,7 +385,7 @@ impl Database {
 
         tracing::info!("Inserted screenshot: {} ({}) [source: {}]", filename, id, source);
 
-        Ok(id)
+        Ok((id, true)) // Return new ID and true (newly inserted)
     }
 
     pub async fn get_screenshots(&self, limit: i64, offset: i64) -> Result<Vec<Screenshot>> {
@@ -707,5 +738,22 @@ impl Database {
         .context("Failed to fetch task creating categories")?;
 
         Ok(categories)
+    }
+
+    /// Get the status of a screenshot by ID
+    pub async fn get_screenshot_status(&self, screenshot_id: &str) -> Result<Option<String>> {
+        let status: Option<String> = sqlx::query_scalar(
+            "SELECT status FROM screenshots WHERE id = ?"
+        )
+        .bind(screenshot_id)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        Ok(status)
+    }
+
+    /// Get access to the database pool for custom queries
+    pub fn get_pool(&self) -> &SqlitePool {
+        &self.pool
     }
 }

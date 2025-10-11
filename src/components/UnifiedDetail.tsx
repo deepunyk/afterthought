@@ -46,9 +46,9 @@ interface UnifiedDetailProps {
   onTaskClick?: (task: Task) => void;  // Callback to open task detail
 }
 
-export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, onNext, onPrev, hasNext = false, hasPrev = false, onTaskClick }: UnifiedDetailProps) {
+export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext, onPrev, hasNext = false, hasPrev = false, onTaskClick }: UnifiedDetailProps) {
   const [relatedScreenshot, setRelatedScreenshot] = useState<Screenshot | null>(null);
-  const [relatedTasks, setRelatedTasks] = useState<Task[]>(tasks);
+  const [relatedTasks, setRelatedTasks] = useState<Task[]>(tasks || []);
   const [loading, setLoading] = useState(false);
   const [notes, setNotes] = useState<string>("");
   const [isEditingNotes, setIsEditingNotes] = useState(false);
@@ -74,12 +74,17 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, o
     }
   }, [task]);
 
-  // If we have a screenshot, ensure we have all its tasks
+  // If we have a screenshot and no tasks prop was provided, load them
   useEffect(() => {
-    if (screenshot && tasks.length === 0) {
+    // Only load tasks if screenshot is provided WITHOUT explicit tasks prop
+    if (screenshot && tasks === undefined) {
       loadRelatedTasks(screenshot.id);
     }
-  }, [screenshot]);
+    // Update relatedTasks when tasks prop is explicitly provided
+    if (tasks !== undefined) {
+      setRelatedTasks(tasks);
+    }
+  }, [screenshot, tasks]);
 
   // Load screenshot notes
   useEffect(() => {
@@ -99,10 +104,45 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, o
       loadCategories();
     });
 
+    // Listen for task updates to refresh the current task if it was updated elsewhere
+    const taskUpdateUnlisten = listen("task-updated", async () => {
+      console.log("UnifiedDetail: task-updated event received");
+
+      // If we're viewing a task, refresh it from backend to get latest data
+      // BUT: Don't update editing fields if user is currently editing to avoid interference
+      if (task && !isEditingTask) {
+        try {
+          const allTasks = await invoke<Task[]>("get_tasks", {
+            status: null,
+            limit: 10000,
+            offset: 0,
+          });
+          const updatedTask = allTasks.find((t) => t.id === task.id);
+
+          if (updatedTask) {
+            // Update local task fields to match backend
+            Object.assign(task, updatedTask);
+
+            // Update viewing fields (not editing fields - those should only update when user is not editing)
+            setEditedTitle(updatedTask.title);
+            setEditedDescription(updatedTask.description || "");
+            setEditedCategory(updatedTask.category || "");
+            setEditedDueDate(updatedTask.due_date || "");
+            setEditedReminderAt(updatedTask.reminder_at || null);
+            setEditedPriority(updatedTask.priority);
+            setEditedStatus(updatedTask.status);
+          }
+        } catch (error) {
+          console.error("Failed to refresh task:", error);
+        }
+      }
+    });
+
     return () => {
       categoryUpdateUnlisten.then((fn) => fn());
+      taskUpdateUnlisten.then((fn) => fn());
     };
-  }, []);
+  }, [task, isEditingTask]);
 
   // Initialize task editing fields
   useEffect(() => {
@@ -327,10 +367,11 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, o
       await invoke("update_task", {
         taskId: task.id,
         title: editedTitle !== task.title ? editedTitle : null,
-        description: editedDescription !== task.description ? (editedDescription || null) : null,
-        category: editedCategory !== task.category ? (editedCategory || null) : null,
-        dueDate: editedDueDate !== task.due_date ? (editedDueDate || null) : null,
-        // Always send reminder value to ensure it gets updated properly
+        // Normalize null to empty string for comparison to avoid unnecessary updates
+        description: editedDescription !== (task.description || "") ? (editedDescription || null) : null,
+        category: editedCategory !== (task.category || "") ? (editedCategory || null) : null,
+        dueDate: editedDueDate !== (task.due_date || "") ? (editedDueDate || null) : null,
+        // Always send reminder value to ensure it gets updated/cleared properly
         reminderAt: editedReminderAt,
         priority: editedPriority !== task.priority ? editedPriority : null,
         status: editedStatus !== task.status ? editedStatus : null,

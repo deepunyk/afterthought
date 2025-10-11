@@ -22,6 +22,16 @@ interface Task {
   created_at: string;
 }
 
+interface CustomCategory {
+  id: number;
+  name: string;
+  prompt: string;
+  creates_tasks: boolean;
+  color: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export default function TaskList() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [allTasks, setAllTasks] = useState<Task[]>([]); // For accurate counts
@@ -35,6 +45,7 @@ export default function TaskList() {
   const tasksPerPage = 5;
   const [showTasksTooltip, setShowTasksTooltip] = useState(false);
   const [showTaskForm, setShowTaskForm] = useState(false);
+  const [categories, setCategories] = useState<CustomCategory[]>([]);
 
   const loadTasks = useCallback(async () => {
     setLoading(true);
@@ -71,9 +82,28 @@ export default function TaskList() {
     }
   }, [filter, currentPage]);
 
+  const loadCategories = async () => {
+    try {
+      const result = await invoke<CustomCategory[]>("get_custom_categories");
+      setCategories(result);
+    } catch (error) {
+      console.error("Failed to load categories:", error);
+    }
+  };
+
+  const getCategoryByName = (categoryName: string | null): CustomCategory | undefined => {
+    if (!categoryName) return undefined;
+    return categories.find(cat => cat.name === categoryName);
+  };
+
   useEffect(() => {
     loadTasks();
   }, [loadTasks]);
+
+  useEffect(() => {
+    // Load categories on mount
+    loadCategories();
+  }, []);
 
   useEffect(() => {
     // Reset to page 1 when filter changes
@@ -154,6 +184,12 @@ export default function TaskList() {
       loadTasks();
     });
 
+    // Listen for category updates
+    const categoriesUnlisten = listen("categories-updated", () => {
+      console.log("TaskList: categories-updated event received");
+      loadCategories();
+    });
+
     return () => {
       console.log("TaskList: Cleaning up event listeners");
       processUnlisten.then((fn) => fn());
@@ -162,6 +198,7 @@ export default function TaskList() {
       updateUnlisten.then((fn) => fn());
       createUnlisten.then((fn) => fn());
       screenshotDetailUnlisten.then((fn) => fn());
+      categoriesUnlisten.then((fn) => fn());
     };
   }, [loadTasks, filter]);
 
@@ -216,16 +253,6 @@ export default function TaskList() {
     return badges[priority as keyof typeof badges] || badges[0];
   };
 
-  const getCategoryColor = (category: string | null) => {
-    const colors: Record<string, string> = {
-      work: "badge-work",
-      personal: "badge-personal",
-      reference: "badge-reference",
-      idea: "badge-idea",
-      other: "badge-other",
-    };
-    return colors[category || "other"] || colors.other;
-  };
 
   const formatReminderDisplay = (isoString: string) => {
     const date = new Date(isoString);
@@ -505,11 +532,22 @@ export default function TaskList() {
 
                     {/* Metadata */}
                     <div className="flex items-center gap-2 mt-2 text-xs text-text-tertiary flex-wrap">
-                      {task.category && (
-                        <span className={getCategoryColor(task.category)}>
-                          {task.category}
-                        </span>
-                      )}
+                      {task.category && (() => {
+                        const categoryObj = getCategoryByName(task.category);
+                        const bgColor = categoryObj?.color || "#6b7280";
+                        return (
+                          <span
+                            className="text-xs px-2 py-0.5 rounded capitalize font-medium"
+                            style={{
+                              backgroundColor: `${bgColor}20`,
+                              color: bgColor,
+                              border: `1px solid ${bgColor}40`
+                            }}
+                          >
+                            {task.category}
+                          </span>
+                        );
+                      })()}
 
                       {task.reminder_at && !task.reminder_sent && (
                         <span className="flex items-center gap-1 px-2 py-0.5 bg-accent/10 text-accent rounded border border-accent/30" title={`Reminder: ${new Date(task.reminder_at).toLocaleString()}`}>
@@ -521,11 +559,6 @@ export default function TaskList() {
                       {task.ai_extracted && (
                         <span className="flex items-center gap-1">
                           <span title="Extracted by AI">✨</span>
-                          {task.ai_confidence && (
-                            <span title={`AI Confidence: ${(task.ai_confidence * 100).toFixed(0)}%`}>
-                              {(task.ai_confidence * 100).toFixed(0)}%
-                            </span>
-                          )}
                         </span>
                       )}
 
@@ -571,8 +604,8 @@ export default function TaskList() {
           onClose={() => setSelectedTask(null)}
           onNext={() => navigateTask('next')}
           onPrev={() => navigateTask('prev')}
-          hasNext={selectedTask && tasks.findIndex(t => t.id === selectedTask.id) < tasks.length - 1}
-          hasPrev={selectedTask && tasks.findIndex(t => t.id === selectedTask.id) > 0}
+          hasNext={tasks.findIndex(t => t.id === selectedTask.id) < tasks.length - 1}
+          hasPrev={tasks.findIndex(t => t.id === selectedTask.id) > 0}
         />
       )}
 

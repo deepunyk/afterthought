@@ -14,7 +14,8 @@
       "Bash(npm install:*)",
       "Bash(npm run tauri:build:*)",
       "Bash(Select-String -Pattern \"error|warning|Finished\")",
-      "Bash(Select-Object -First 50)"
+      "Bash(Select-Object -First 50)",
+      "mcp__ide__getDiagnostics"
     ],
     "deny": [],
     "ask": []

@@ -63,7 +63,7 @@ interface CustomCategory {
 function App() {
   const [allScreenshots, setAllScreenshots] = useState<Screenshot[]>([]); // All screenshots loaded
   const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
-  const [isWatching, setIsWatching] = useState(true); // Auto-started by backend
+  const [isWatching] = useState(true); // Auto-started by backend (read-only)
   const [showSettings, setShowSettings] = useState(false);
   const [processing, setProcessing] = useState<string | null>(null);
   const [processingResult, setProcessingResult] = useState<AnalysisResult | null>(null);
@@ -260,6 +260,32 @@ function App() {
       setPendingScreenshot(data as {id: string, filename: string, file_path: string});
     });
 
+    // Listen for task updates to refresh selectedScreenshotTasks if needed
+    const taskUpdatedUnlisten = listen("task-updated", async () => {
+      console.log("Task updated, refreshing screenshot tasks if needed");
+
+      // Use functional update to avoid stale closure issues
+      setSelectedScreenshotTasks((currentTasks) => {
+        // If we have tasks displayed, refresh them
+        if (currentTasks.length > 0 && currentTasks[0].screenshot_id) {
+          const screenshotId = currentTasks[0].screenshot_id;
+          invoke<Task[]>("get_tasks", {
+            status: null,
+            limit: 100,
+            offset: 0,
+          }).then((allTasks) => {
+            const screenshotTasks = allTasks.filter(
+              (task) => task.screenshot_id === screenshotId
+            );
+            setSelectedScreenshotTasks(screenshotTasks);
+          }).catch((error) => {
+            console.error("Failed to refresh screenshot tasks:", error);
+          });
+        }
+        return currentTasks; // Return unchanged while async fetch completes
+      });
+    });
+
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("focus", handleFocus);
@@ -271,6 +297,7 @@ function App() {
       notesUnlisten.then((fn) => fn());
       reminderUnlisten.then((fn) => fn());
       pendingScreenshotUnlisten.then((fn) => fn());
+      taskUpdatedUnlisten.then((fn) => fn());
     };
   }, []);
 
@@ -450,11 +477,10 @@ function App() {
             </p>
           </div>
           <div className="flex items-center gap-4">
-            {/* Watcher Status & Controls */}
-            <button
-              onClick={() => setIsWatching(!isWatching)}
-              className="flex items-center gap-2 btn-ghost text-xs"
-              title={isWatching ? "Stop watching for screenshots" : "Start watching for screenshots"}
+            {/* Watcher Status (read-only display) */}
+            <div
+              className="flex items-center gap-2 text-xs px-3 py-1.5"
+              title="Screenshot watcher is always active"
             >
               <div
                 className={`h-2 w-2 rounded-full ${
@@ -464,7 +490,7 @@ function App() {
               <span className="text-text-tertiary">
                 {isWatching ? "Watching" : "Stopped"}
               </span>
-            </button>
+            </div>
             <button
               onClick={() => setShowKeyboardShortcuts(true)}
               className="p-2 text-text-secondary hover:text-text-primary hover:bg-bg-tertiary rounded-lg transition-all group"
@@ -814,8 +840,8 @@ function App() {
           onClose={closeScreenshotDetail}
           onNext={() => navigateScreenshot('next')}
           onPrev={() => navigateScreenshot('prev')}
-          hasNext={selectedScreenshot && filteredScreenshots.findIndex(s => s.id === selectedScreenshot.id) < filteredScreenshots.length - 1}
-          hasPrev={selectedScreenshot && filteredScreenshots.findIndex(s => s.id === selectedScreenshot.id) > 0}
+          hasNext={filteredScreenshots.findIndex(s => s.id === selectedScreenshot.id) < filteredScreenshots.length - 1}
+          hasPrev={filteredScreenshots.findIndex(s => s.id === selectedScreenshot.id) > 0}
           onTaskClick={openTaskDetail}
         />
       )}

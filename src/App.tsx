@@ -54,7 +54,7 @@ interface CustomCategory {
 }
 
 function App() {
-  const [screenshots, setScreenshots] = useState<Screenshot[]>([]);
+  const [allScreenshots, setAllScreenshots] = useState<Screenshot[]>([]); // All screenshots loaded
   const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
   const [isWatching, setIsWatching] = useState(true); // Auto-started by backend
   const [newScreenshotId, setNewScreenshotId] = useState<string | null>(null);
@@ -66,8 +66,7 @@ function App() {
   const [selectedScreenshots, setSelectedScreenshots] = useState<Set<string>>(new Set());
   const [bulkSelectMode, setBulkSelectMode] = useState(false);
   const [screenshotsPage, setScreenshotsPage] = useState(1);
-  const [totalScreenshots, setTotalScreenshots] = useState(0);
-  const screenshotsPerPage = 10;
+  const screenshotsPerPage = 12;
   const [categories, setCategories] = useState<CustomCategory[]>([]);
   const [notifications, setNotifications] = useState<NotificationData[]>([]);
 
@@ -88,6 +87,13 @@ function App() {
     // Load initial data
     loadScreenshots();
     loadCategories();
+
+    // Reload screenshots when window regains focus (for background app issue)
+    const handleFocus = () => {
+      console.log("Window focused, reloading screenshots...");
+      loadScreenshots();
+    };
+    window.addEventListener("focus", handleFocus);
 
     // Listen for new screenshot events
     const screenshotUnlisten = listen("screenshot-detected", (event) => {
@@ -122,14 +128,31 @@ function App() {
 
       // Fetch screenshot details to show in notification
       try {
-        const allScreenshots = await invoke<Screenshot[]>("get_screenshots", {
+        const allScreenshotsData = await invoke<Screenshot[]>("get_screenshots", {
           limit: 10000,
           offset: 0,
         });
-        const screenshot = allScreenshots.find((s) => s.id === screenshotId);
+        const screenshot = allScreenshotsData.find((s) => s.id === screenshotId);
 
         if (screenshot) {
-          // Get tasks for this screenshot
+          // If this screenshot is currently open in detail view, update it
+          if (selectedScreenshot && selectedScreenshot.id === screenshotId) {
+            console.log("Updating currently open screenshot in detail view");
+            setSelectedScreenshot(screenshot);
+
+            // Reload tasks for the screenshot
+            const allTasks = await invoke<Task[]>("get_tasks", {
+              status: null,
+              limit: 100,
+              offset: 0,
+            });
+            const screenshotTasks = allTasks.filter(
+              (task) => task.screenshot_id === screenshotId
+            );
+            setSelectedScreenshotTasks(screenshotTasks);
+          }
+
+          // Get tasks for notification
           const allTasks = await invoke<Task[]>("get_tasks", {
             status: null,
             limit: 100,
@@ -186,6 +209,7 @@ function App() {
     });
 
     return () => {
+      window.removeEventListener("focus", handleFocus);
       screenshotUnlisten.then((fn) => fn());
       processingUnlisten.then((fn) => fn());
       deleteUnlisten.then((fn) => fn());
@@ -199,26 +223,15 @@ function App() {
     setScreenshotsPage(1);
   }, [categoryFilter]);
 
-  useEffect(() => {
-    // Reload when page changes
-    loadScreenshots();
-  }, [screenshotsPage]);
-
   const loadScreenshots = async () => {
     try {
-      const offset = (screenshotsPage - 1) * screenshotsPerPage;
+      // Load ALL screenshots at once for client-side filtering/pagination
       const result = await invoke<Screenshot[]>("get_screenshots", {
-        limit: screenshotsPerPage,
-        offset: offset,
-      });
-      setScreenshots(result);
-
-      // Get total count for pagination (load all to count, but we could optimize this with a count endpoint)
-      const allScreenshots = await invoke<Screenshot[]>("get_screenshots", {
         limit: 10000,
         offset: 0,
       });
-      setTotalScreenshots(allScreenshots.length);
+      setAllScreenshots(result);
+      console.log(`Loaded ${result.length} screenshots`);
     } catch (error) {
       console.error("Failed to load screenshots:", error);
     }
@@ -321,17 +334,27 @@ function App() {
     return colors[category || "other"] || colors.other;
   };
 
-  // Calculate total pages
-  const totalPages = Math.ceil(totalScreenshots / screenshotsPerPage);
+  // Filter screenshots by category
+  const filteredScreenshots = categoryFilter
+    ? allScreenshots.filter((s) => s.category === categoryFilter)
+    : allScreenshots;
 
-  // Category counts - dynamically calculated from loaded categories
+  // Client-side pagination
+  const startIndex = (screenshotsPage - 1) * screenshotsPerPage;
+  const endIndex = startIndex + screenshotsPerPage;
+  const paginatedScreenshots = filteredScreenshots.slice(startIndex, endIndex);
+
+  // Calculate total pages based on filtered results
+  const totalPages = Math.ceil(filteredScreenshots.length / screenshotsPerPage);
+
+  // Category counts - dynamically calculated from all loaded screenshots
   const categoryCounts: Record<string, number> = {
-    all: screenshots.length,
+    all: allScreenshots.length,
   };
 
   // Add counts for each loaded category
   categories.forEach((cat) => {
-    categoryCounts[cat.name] = screenshots.filter((s) => s.category === cat.name).length;
+    categoryCounts[cat.name] = allScreenshots.filter((s) => s.category === cat.name).length;
   });
 
   return (
@@ -504,69 +527,106 @@ function App() {
               </div>
 
               <div>
-                {screenshots.length === 0 ? (
+                {filteredScreenshots.length === 0 ? (
                   <div className="empty-state">
-                    <p className="empty-state-title">No screenshots yet</p>
-                    <p className="empty-state-description">Take a screenshot to get started!</p>
-                    <div className="mt-4 text-xs text-text-tertiary">
-                      <p>Press Win + PrtScn and save to:</p>
-                      <code className="bg-bg-tertiary px-2 py-1 rounded mt-1 inline-block">
-                        Pictures\Screenshots
-                      </code>
-                    </div>
+                    <p className="empty-state-title">
+                      {categoryFilter ? `No ${categoryFilter} screenshots` : "No screenshots yet"}
+                    </p>
+                    <p className="empty-state-description">
+                      {categoryFilter
+                        ? "Try a different category filter"
+                        : "Take a screenshot to get started!"}
+                    </p>
+                    {!categoryFilter && (
+                      <div className="mt-4 text-xs text-text-tertiary">
+                        <p>Press Win + PrtScn and save to:</p>
+                        <code className="bg-bg-tertiary px-2 py-1 rounded mt-1 inline-block">
+                          Pictures\Screenshots
+                        </code>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <>
-                    <div className="space-y-3">
-                      {screenshots.map((screenshot) => (
-                      <div
-                        key={screenshot.id}
-                        className={`border border-border-subtle rounded-lg p-4 hover:bg-surface-hover transition-all cursor-pointer ${
-                          selectedScreenshots.has(screenshot.id) ? 'bg-accent/5 border-accent' : ''
-                        }`}
-                        onClick={() => !bulkSelectMode && openScreenshotDetail(screenshot)}
-                      >
-                        <div className="flex items-start gap-3">
-                          {/* Checkbox (in bulk select mode) */}
+                    {/* Grid View */}
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+                      {paginatedScreenshots.map((screenshot) => (
+                        <div
+                          key={screenshot.id}
+                          className={`group relative rounded-lg overflow-hidden cursor-pointer transition-all hover:ring-2 hover:ring-accent ${
+                            selectedScreenshots.has(screenshot.id) ? 'ring-2 ring-accent' : ''
+                          }`}
+                          onClick={() => !bulkSelectMode && openScreenshotDetail(screenshot)}
+                        >
+                          {/* Checkbox (in bulk select mode) - Top Left */}
                           {bulkSelectMode && (
-                            <input
-                              type="checkbox"
-                              checked={selectedScreenshots.has(screenshot.id)}
-                              onChange={() => toggleScreenshotSelection(screenshot.id)}
-                              onClick={(e) => e.stopPropagation()}
-                              className="mt-6 w-4 h-4"
-                            />
+                            <div className="absolute top-2 left-2 z-10">
+                              <input
+                                type="checkbox"
+                                checked={selectedScreenshots.has(screenshot.id)}
+                                onChange={() => toggleScreenshotSelection(screenshot.id)}
+                                onClick={(e) => e.stopPropagation()}
+                                className="w-5 h-5 rounded border-2 border-white shadow-lg cursor-pointer"
+                              />
+                            </div>
                           )}
 
-                          {/* Screenshot Thumbnail */}
-                          <div
-                            className="flex-shrink-0 w-20 h-20 bg-bg-tertiary rounded-lg overflow-hidden"
-                            title="Click to view details"
-                          >
+                          {/* Screenshot Image */}
+                          <div className="aspect-[4/3] bg-bg-tertiary relative">
                             <img
                               src={convertFileSrc(screenshot.file_path)}
-                              alt={screenshot.filename}
+                              alt="Screenshot"
                               className="w-full h-full object-cover"
                               onError={(e) => {
-                                // Fallback if image fails to load
                                 e.currentTarget.style.display = 'none';
-                                e.currentTarget.parentElement!.innerHTML = '<div class="w-full h-full flex items-center justify-center text-text-tertiary text-xs">📷</div>';
+                                const fallback = document.createElement('div');
+                                fallback.className = 'w-full h-full flex items-center justify-center text-text-tertiary text-4xl';
+                                fallback.textContent = '📷';
+                                e.currentTarget.parentElement?.appendChild(fallback);
                               }}
                             />
+
+                            {/* Status Badge - Top Right - Subtle */}
+                            <div className="absolute top-2 right-2">
+                              <span
+                                className={`px-2 py-0.5 text-xs rounded font-medium shadow-sm backdrop-blur-sm ${
+                                  screenshot.status === "processed"
+                                    ? "bg-bg-elevated/80 text-success border border-success/30"
+                                    : screenshot.status === "processing"
+                                    ? "bg-bg-elevated/80 text-info border border-info/30"
+                                    : "bg-bg-elevated/80 text-warning border border-warning/30"
+                                }`}
+                              >
+                                {screenshot.status === "pending_ai" ? "pending" : screenshot.status}
+                              </span>
+                            </div>
+
+                            {/* Process Button (for pending) - Center on hover */}
+                            {screenshot.status === "pending_ai" && (
+                              <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    processScreenshot(screenshot.id);
+                                  }}
+                                  disabled={processing === screenshot.id}
+                                  className="btn-primary text-sm disabled:opacity-50"
+                                >
+                                  {processing === screenshot.id ? "Processing..." : "Process"}
+                                </button>
+                              </div>
+                            )}
                           </div>
 
-                          {/* Screenshot Info */}
-                          <div className="flex-1 min-w-0 flex items-start justify-between gap-3">
-                            <div className="flex-1 min-w-0">
-                              <p className="font-medium text-text-primary truncate">
-                                {screenshot.filename}
-                              </p>
-                              <p className="text-sm text-text-tertiary mt-1">
-                                {new Date(screenshot.taken_at).toLocaleString()}
-                              </p>
+                          {/* Info Bar - Bottom */}
+                          <div className="bg-bg-elevated p-2 border-t border-border-subtle">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs text-text-tertiary truncate">
+                                {new Date(screenshot.taken_at).toLocaleDateString()}
+                              </span>
                               {screenshot.category && (
                                 <span
-                                  className={`inline-block mt-2 ${getCategoryBadgeColor(
+                                  className={`text-xs px-2 py-0.5 rounded capitalize ${getCategoryBadgeColor(
                                     screenshot.category
                                   )}`}
                                 >
@@ -574,35 +634,9 @@ function App() {
                                 </span>
                               )}
                             </div>
-                            <div className="flex flex-col items-end gap-2">
-                              <span
-                                className={`px-2 py-1 text-xs rounded whitespace-nowrap font-medium ${
-                                  screenshot.status === "processed"
-                                    ? "badge-success"
-                                    : screenshot.status === "processing"
-                                    ? "badge-info"
-                                    : "badge-warning"
-                                }`}
-                              >
-                                {screenshot.status === "pending_ai" ? "pending" : screenshot.status}
-                              </span>
-                              {screenshot.status === "pending_ai" && (
-                                <button
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    processScreenshot(screenshot.id);
-                                  }}
-                                  disabled={processing === screenshot.id}
-                                  className="btn-primary text-xs disabled:opacity-50"
-                                >
-                                  {processing === screenshot.id ? "Processing..." : "Process"}
-                                </button>
-                              )}
-                            </div>
                           </div>
                         </div>
-                      </div>
-                    ))}
+                      ))}
                     </div>
 
                     {/* Pagination Controls */}

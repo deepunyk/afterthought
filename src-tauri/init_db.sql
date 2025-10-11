@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS screenshots (
     uploaded_at TEXT DEFAULT CURRENT_TIMESTAMP,
     processed_at TEXT,
     extracted_text TEXT,
-    category TEXT CHECK(category IN ('work', 'personal', 'reference', 'idea', 'other')),
+    category TEXT CHECK(category IN ('bug', 'feature', 'support', 'docs', 'other')),
     ai_summary TEXT,
     entities TEXT,
     sentiment TEXT CHECK(sentiment IN ('positive', 'neutral', 'negative')),
@@ -91,8 +91,8 @@ CREATE TABLE IF NOT EXISTS custom_categories (
 
 -- Insert default categories
 INSERT OR IGNORE INTO custom_categories (name, prompt, creates_tasks) VALUES
-    ('work', 'Work-related content including emails, documents, meetings, professional tasks, deadlines, project updates', 1),
-    ('personal', 'Personal matters, appointments, reminders, shopping lists, personal goals', 1),
-    ('reference', 'Information to save for later, documentation, tutorials, guides, research material', 0),
-    ('idea', 'Creative ideas, brainstorming notes, future project concepts, inspirational content', 0),
+    ('bug', 'Bug reports, error messages, stack traces, failed tests, issues, defects, crashes, debugging sessions', 1),
+    ('feature', 'Feature requests, product ideas, user stories, specifications, roadmap items, enhancement proposals', 1),
+    ('support', 'Customer support tickets, user questions, incident reports, troubleshooting, escalations, user feedback', 1),
+    ('docs', 'Documentation, technical specs, API references, architecture diagrams, runbooks, guides, tutorials', 0),
     ('other', 'General content that doesn''t fit other categories', 0);

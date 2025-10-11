@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { emit } from "@tauri-apps/api/event";
 
 interface SettingsData {
   id: number;
@@ -158,6 +159,8 @@ export default function Settings({ onClose }: SettingsProps) {
       setNewCategoryCreatesTasks(false);
       setShowAddCategory(false);
       await loadCategories();
+      // Emit event to notify other components
+      await emit("categories-updated");
     } catch (error) {
       console.error("Failed to add category:", error);
       setMessage({ type: "error", text: `Failed to add category: ${error}` });
@@ -177,6 +180,8 @@ export default function Settings({ onClose }: SettingsProps) {
       setMessage({ type: "success", text: "Category updated successfully!" });
       setEditingCategory(null);
       await loadCategories();
+      // Emit event to notify other components
+      await emit("categories-updated");
     } catch (error) {
       console.error("Failed to update category:", error);
       setMessage({ type: "error", text: `Failed to update category: ${error}` });
@@ -190,6 +195,8 @@ export default function Settings({ onClose }: SettingsProps) {
       await invoke("delete_custom_category", { id });
       setMessage({ type: "success", text: "Category deleted successfully!" });
       await loadCategories();
+      // Emit event to notify other components
+      await emit("categories-updated");
     } catch (error) {
       console.error("Failed to delete category:", error);
       setMessage({ type: "error", text: `Failed to delete category: ${error}` });

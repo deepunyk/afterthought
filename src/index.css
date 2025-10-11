@@ -43,14 +43,14 @@
   --color-info-bg: rgba(59, 130, 246, 0.1);
 
   /* Category colors */
-  --color-category-work: #8B5CF6;
-  --color-category-work-bg: rgba(139, 92, 246, 0.12);
-  --color-category-personal: #10B981;
-  --color-category-personal-bg: rgba(16, 185, 129, 0.12);
-  --color-category-reference: #3B82F6;
-  --color-category-reference-bg: rgba(59, 130, 246, 0.12);
-  --color-category-idea: #F59E0B;
-  --color-category-idea-bg: rgba(245, 158, 11, 0.12);
+  --color-category-bug: #EF4444;
+  --color-category-bug-bg: rgba(239, 68, 68, 0.12);
+  --color-category-feature: #8B5CF6;
+  --color-category-feature-bg: rgba(139, 92, 246, 0.12);
+  --color-category-support: #F59E0B;
+  --color-category-support-bg: rgba(245, 158, 11, 0.12);
+  --color-category-docs: #3B82F6;
+  --color-category-docs-bg: rgba(59, 130, 246, 0.12);
   --color-category-other: #6B7280;
   --color-category-other-bg: rgba(107, 114, 128, 0.12);
 
@@ -349,24 +349,24 @@
   }
 
   /* Category badges */
-  .badge-work {
+  .badge-bug {
     @apply px-2 py-1 rounded-md text-xs font-semibold uppercase tracking-wide inline-flex items-center
-           bg-category-work-bg text-category-work;
+           bg-category-bug-bg text-category-bug;
   }
 
-  .badge-personal {
+  .badge-feature {
     @apply px-2 py-1 rounded-md text-xs font-semibold uppercase tracking-wide inline-flex items-center
-           bg-category-personal-bg text-category-personal;
+           bg-category-feature-bg text-category-feature;
   }
 
-  .badge-reference {
+  .badge-support {
     @apply px-2 py-1 rounded-md text-xs font-semibold uppercase tracking-wide inline-flex items-center
-           bg-category-reference-bg text-category-reference;
+           bg-category-support-bg text-category-support;
   }
 
-  .badge-idea {
+  .badge-docs {
     @apply px-2 py-1 rounded-md text-xs font-semibold uppercase tracking-wide inline-flex items-center
-           bg-category-idea-bg text-category-idea;
+           bg-category-docs-bg text-category-docs;
   }
 
   .badge-other {

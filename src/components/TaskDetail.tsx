@@ -71,10 +71,10 @@ export default function TaskDetail({ task, onClose }: TaskDetailProps) {
 
   const getCategoryBadgeColor = (category: string | null) => {
     const colors: Record<string, string> = {
-      work: "badge-work",
-      personal: "badge-personal",
-      reference: "badge-reference",
-      idea: "badge-idea",
+      bug: "badge-bug",
+      feature: "badge-feature",
+      support: "badge-support",
+      docs: "badge-docs",
       other: "badge-other",
     };
     return colors[category || "other"] || colors.other;

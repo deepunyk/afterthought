@@ -664,3 +664,43 @@
 .react-datepicker-popper {
   z-index: 9999;
 }
+
+/* Custom Select Dropdown Styles */
+select {
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  border: 1px solid var(--border-default);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 14px;
+  transition: all 150ms ease;
+}
+
+select:hover {
+  border-color: var(--border-emphasis);
+  background-color: var(--bg-tertiary);
+}
+
+select:focus {
+  outline: none;
+  border-color: var(--accent-primary);
+  ring: 2px;
+  ring-color: rgba(99, 102, 241, 0.2);
+  background-color: var(--bg-primary);
+}
+
+select option {
+  background-color: var(--bg-elevated);
+  color: var(--text-primary);
+  padding: 12px 16px;
+  font-size: 14px;
+}
+
+/* Better option styling (works in some browsers) */
+select option:hover,
+select option:focus,
+select option:checked {
+  background: linear-gradient(var(--accent-primary), var(--accent-primary));
+  background-color: var(--accent-primary) !important;
+  color: white !important;
+}

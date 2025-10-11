@@ -125,6 +125,16 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, o
 
       // ESC to close modal or cancel editing
       if (e.key === "Escape") {
+        // Check if a date picker is open or we're focused on a date picker input
+        const datePickerOpen = document.querySelector('.react-datepicker-popper');
+        const datePickerInput = (e.target as HTMLElement)?.closest('.react-datepicker-wrapper');
+
+        if (datePickerOpen || datePickerInput) {
+          // Let the date picker handle ESC and don't exit edit mode
+          e.stopPropagation();
+          return;
+        }
+
         if (isEditingNotes) {
           const currentScreenshot = screenshot || relatedScreenshot;
           setNotes(currentScreenshot?.user_notes || "");
@@ -170,13 +180,6 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, o
       if (!isTyping && !isEditingNotes && !isEditingTask && e.key === "e" && primaryTask) {
         e.preventDefault();
         setIsEditingTask(true);
-      }
-
-      // Number keys (1-3) for priority when editing task (1=Low, 2=Med, 3=High)
-      if (!isTyping && isEditingTask && ['1', '2', '3'].includes(e.key)) {
-        e.preventDefault();
-        const priorityMap: Record<string, number> = { '1': 1, '2': 2, '3': 3 };
-        setEditedPriority(priorityMap[e.key]);
       }
     };
 
@@ -628,139 +631,159 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, o
                       )}
                     </div>
 
-                    {/* Category */}
-                    <div>
-                      <span className="text-xs text-text-tertiary block mb-1">Category</span>
-                      {isEditingTask ? (
-                        <select
-                          value={editedCategory}
-                          onChange={(e) => setEditedCategory(e.target.value)}
-                          className="input text-sm pr-8"
-                          disabled={savingTask}
-                        >
-                          <option value="">None</option>
-                          {categories.map((cat: any) => (
-                            <option key={cat.id} value={cat.name}>
-                              {cat.name.charAt(0).toUpperCase() + cat.name.slice(1)}
-                            </option>
-                          ))}
-                        </select>
-                      ) : primaryTask.category ? (
-                        <span className={getCategoryBadgeColor(primaryTask.category)}>
-                          {primaryTask.category}
-                        </span>
-                      ) : (
-                        <span className="text-sm text-text-tertiary italic">No category</span>
-                      )}
-                    </div>
-
-                    {/* Due Date */}
-                    <div>
-                      <span className="text-xs text-text-tertiary block mb-1">Due Date</span>
-                      {isEditingTask ? (
-                        <DateTimePicker
-                          selected={editedDueDate ? new Date(editedDueDate) : null}
-                          onChange={(date) => setEditedDueDate(date ? date.toISOString() : "")}
-                          placeholderText="Select due date and time"
-                          disabled={savingTask}
-                          className="text-sm"
-                        />
-                      ) : primaryTask.due_date ? (
-                        <p className="text-sm text-text-primary">
-                          {new Date(primaryTask.due_date).toLocaleString()}
-                        </p>
-                      ) : (
-                        <span className="text-sm text-text-tertiary italic">No due date</span>
-                      )}
-                    </div>
-
-                    {/* Reminder */}
-                    <div>
-                      <span className="text-xs text-text-tertiary block mb-1">Reminder</span>
-                      {isEditingTask ? (
-                        <ReminderInput
-                          value={editedReminderAt}
-                          onChange={setEditedReminderAt}
-                        />
-                      ) : primaryTask.reminder_at ? (
-                        <div className="flex items-center gap-2 p-2 bg-accent/10 border border-accent/30 rounded text-sm">
-                          <span>🔔</span>
-                          <span className="text-text-primary font-medium">
-                            {formatReminderDisplay(primaryTask.reminder_at)}
-                          </span>
-                          {primaryTask.reminder_sent && (
-                            <span className="text-xs text-text-tertiary ml-auto">(sent)</span>
-                          )}
-                        </div>
-                      ) : (
-                        <span className="text-sm text-text-tertiary italic">No reminder set</span>
-                      )}
-                    </div>
-
-                    {/* Priority */}
-                    <div>
-                      <span className="text-xs text-text-tertiary block mb-2">
-                        Priority
-                        {isEditingTask && (
-                          <span className="ml-2 text-text-tertiary font-normal">(Press 1-3)</span>
-                        )}
-                      </span>
-                      {isEditingTask ? (
-                        <div className="inline-flex rounded-lg border border-border overflow-hidden">
-                          {[
-                            { value: 1, label: "Low", color: "text-priority-low", bgActive: "bg-priority-low/10 border-priority-low" },
-                            { value: 2, label: "Med", color: "text-priority-medium", bgActive: "bg-priority-medium/10 border-priority-medium" },
-                            { value: 3, label: "High", color: "text-priority-high", bgActive: "bg-priority-high/10 border-priority-high" },
-                          ].map((p) => (
-                            <button
-                              key={p.value}
-                              type="button"
-                              onClick={() => setEditedPriority(p.value)}
+                    {/* Status, Priority, Category Row */}
+                    <div className="grid grid-cols-3 gap-3">
+                      {/* Status */}
+                      <div>
+                        <span className="text-xs text-text-tertiary block mb-1">Status</span>
+                        {isEditingTask ? (
+                          <div className="relative">
+                            <select
+                              value={editedStatus}
+                              onChange={(e) => setEditedStatus(e.target.value)}
+                              className="input text-sm pr-8 appearance-none cursor-pointer w-full"
                               disabled={savingTask}
-                              className={`px-4 py-2 text-sm font-medium transition-all border-r last:border-r-0 border-border disabled:opacity-50 ${
-                                editedPriority === p.value
-                                  ? `${p.bgActive} ${p.color} border-l border-r`
-                                  : "bg-bg-primary text-text-secondary hover:bg-bg-tertiary hover:text-text-primary"
-                              }`}
+                              style={{
+                                backgroundImage: 'none'
+                              }}
                             >
-                              {p.label}
-                            </button>
-                          ))}
-                        </div>
-                      ) : (
-                        <span
-                          className={`px-2 py-0.5 text-xs rounded font-medium ${
-                            getPriorityBadge(primaryTask.priority).className
-                          }`}
-                        >
-                          {getPriorityBadge(primaryTask.priority).text}
-                        </span>
-                      )}
+                              <option value="pending">Pending</option>
+                              <option value="done">Done</option>
+                              <option value="archived">Archived</option>
+                            </select>
+                            <div className="absolute inset-y-0 right-0 flex items-center pr-2 pointer-events-none">
+                              <svg className="w-3 h-3 text-text-tertiary" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
+                                <path d="M19 9l-7 7-7-7"></path>
+                              </svg>
+                            </div>
+                          </div>
+                        ) : (
+                          <span
+                            className={`px-2 py-0.5 text-xs rounded font-medium ${
+                              primaryTask.status === "done" ? "badge-success" : "badge-warning"
+                            }`}
+                          >
+                            {primaryTask.status}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Priority */}
+                      <div>
+                        <span className="text-xs text-text-tertiary block mb-1">Priority</span>
+                        {isEditingTask ? (
+                          <div className="relative">
+                            <select
+                              value={editedPriority}
+                              onChange={(e) => setEditedPriority(Number(e.target.value))}
+                              className="input text-sm pr-8 appearance-none cursor-pointer w-full"
+                              disabled={savingTask}
+                              style={{
+                                backgroundImage: 'none'
+                              }}
+                            >
+                              <option value={1}>🟢 Low</option>
+                              <option value={2}>🟡 Medium</option>
+                              <option value={3}>🔴 High</option>
+                            </select>
+                            <div className="absolute inset-y-0 right-0 flex items-center pr-2 pointer-events-none">
+                              <svg className="w-3 h-3 text-text-tertiary" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
+                                <path d="M19 9l-7 7-7-7"></path>
+                              </svg>
+                            </div>
+                          </div>
+                        ) : (
+                          <span
+                            className={`px-2 py-0.5 text-xs rounded font-medium ${
+                              getPriorityBadge(primaryTask.priority).className
+                            }`}
+                          >
+                            {getPriorityBadge(primaryTask.priority).text}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Category */}
+                      <div>
+                        <span className="text-xs text-text-tertiary block mb-1">Category</span>
+                        {isEditingTask ? (
+                          <div className="relative">
+                            <select
+                              value={editedCategory}
+                              onChange={(e) => setEditedCategory(e.target.value)}
+                              className="input text-sm pr-8 appearance-none cursor-pointer w-full"
+                              disabled={savingTask}
+                              style={{
+                                backgroundImage: 'none'
+                              }}
+                            >
+                              <option value="">None</option>
+                              {categories.map((cat: any) => (
+                                <option key={cat.id} value={cat.name}>
+                                  {cat.name.charAt(0).toUpperCase() + cat.name.slice(1)}
+                                </option>
+                              ))}
+                            </select>
+                            <div className="absolute inset-y-0 right-0 flex items-center pr-2 pointer-events-none">
+                              <svg className="w-3 h-3 text-text-tertiary" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
+                                <path d="M19 9l-7 7-7-7"></path>
+                              </svg>
+                            </div>
+                          </div>
+                        ) : primaryTask.category ? (
+                          <span className={getCategoryBadgeColor(primaryTask.category)}>
+                            {primaryTask.category}
+                          </span>
+                        ) : (
+                          <span className="text-sm text-text-tertiary italic">No category</span>
+                        )}
+                      </div>
                     </div>
 
-                    {/* Status */}
-                    <div>
-                      <span className="text-xs text-text-tertiary block mb-1">Status</span>
-                      {isEditingTask ? (
-                        <select
-                          value={editedStatus}
-                          onChange={(e) => setEditedStatus(e.target.value)}
-                          className="input text-sm pr-8"
-                          disabled={savingTask}
-                        >
-                          <option value="pending">Pending</option>
-                          <option value="done">Done</option>
-                          <option value="archived">Archived</option>
-                        </select>
-                      ) : (
-                        <span
-                          className={`px-2 py-0.5 text-xs rounded font-medium ${
-                            primaryTask.status === "done" ? "badge-success" : "badge-warning"
-                          }`}
-                        >
-                          {primaryTask.status}
-                        </span>
-                      )}
+                    {/* Due Date and Reminder Row */}
+                    <div className="grid grid-cols-2 gap-3">
+                      {/* Due Date */}
+                      <div>
+                        <span className="text-xs text-text-tertiary block mb-1">Due Date</span>
+                        {isEditingTask ? (
+                          <DateTimePicker
+                            selected={editedDueDate ? new Date(editedDueDate) : null}
+                            onChange={(date) => setEditedDueDate(date ? date.toISOString() : "")}
+                            placeholderText="Select due date and time"
+                            disabled={savingTask}
+                            className="text-sm"
+                          />
+                        ) : primaryTask.due_date ? (
+                          <p className="text-sm text-text-primary">
+                            {new Date(primaryTask.due_date).toLocaleString()}
+                          </p>
+                        ) : (
+                          <span className="text-sm text-text-tertiary italic">No due date</span>
+                        )}
+                      </div>
+
+                      {/* Reminder */}
+                      <div>
+                        <span className="text-xs text-text-tertiary block mb-1">Reminder</span>
+                        {isEditingTask ? (
+                          <ReminderInput
+                            value={editedReminderAt}
+                            onChange={setEditedReminderAt}
+                          />
+                        ) : primaryTask.reminder_at ? (
+                          <div className="flex items-center gap-2 p-2 bg-accent/10 border border-accent/30 rounded text-sm">
+                            <span>🔔</span>
+                            <span className="text-text-primary font-medium">
+                              {formatReminderDisplay(primaryTask.reminder_at)}
+                            </span>
+                            {primaryTask.reminder_sent && (
+                              <span className="text-xs text-text-tertiary ml-auto">(sent)</span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-sm text-text-tertiary italic">No reminder set</span>
+                        )}
+                      </div>
                     </div>
 
                     {/* AI Confidence (read-only) */}

@@ -64,6 +64,15 @@ export default function TaskForm({ task, screenshotId, onClose, onSuccess }: Tas
                         (e.target as HTMLInputElement)?.type !== 'submit');
 
       if (e.key === "Escape") {
+        // Check if a date picker is open or we're focused on a date picker input
+        const datePickerOpen = document.querySelector('.react-datepicker-popper');
+        const datePickerInput = (e.target as HTMLElement)?.closest('.react-datepicker-wrapper');
+
+        if (datePickerOpen || datePickerInput) {
+          // Let the date picker handle ESC and don't close the modal
+          e.stopPropagation();
+          return;
+        }
         onClose();
       }
 
@@ -72,20 +81,6 @@ export default function TaskForm({ task, screenshotId, onClose, onSuccess }: Tas
         e.preventDefault();
         if (title.trim() && !loading) {
           handleSubmit(e as any);
-        }
-      }
-
-      // 1, 2, 3 for priority selection (only when not typing in input fields)
-      if (!isTyping && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        if (e.key === "1") {
-          e.preventDefault();
-          setPriority(1);
-        } else if (e.key === "2") {
-          e.preventDefault();
-          setPriority(2);
-        } else if (e.key === "3") {
-          e.preventDefault();
-          setPriority(3);
         }
       }
     };
@@ -205,18 +200,28 @@ export default function TaskForm({ task, screenshotId, onClose, onSuccess }: Tas
               <label className="block text-sm font-medium text-text-secondary mb-2">
                 Category
               </label>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className="input pr-8"
-              >
-                <option value="">None</option>
-                {categories.map((cat) => (
-                  <option key={cat.id} value={cat.name}>
-                    {cat.name.charAt(0).toUpperCase() + cat.name.slice(1)}
-                  </option>
-                ))}
-              </select>
+              <div className="relative">
+                <select
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                  className="input pr-10 appearance-none cursor-pointer"
+                  style={{
+                    backgroundImage: 'none'
+                  }}
+                >
+                  <option value="">None</option>
+                  {categories.map((cat) => (
+                    <option key={cat.id} value={cat.name}>
+                      {cat.name.charAt(0).toUpperCase() + cat.name.slice(1)}
+                    </option>
+                  ))}
+                </select>
+                <div className="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none">
+                  <svg className="w-4 h-4 text-text-tertiary" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
+                    <path d="M19 9l-7 7-7-7"></path>
+                  </svg>
+                </div>
+              </div>
             </div>
 
             {/* Due Date */}
@@ -232,40 +237,39 @@ export default function TaskForm({ task, screenshotId, onClose, onSuccess }: Tas
             </div>
 
             {/* Reminder */}
-            <ReminderInput
-              value={reminderAt}
-              onChange={setReminderAt}
-            />
+            <div>
+              <label className="block text-sm font-medium text-text-secondary mb-2">
+                Reminder
+              </label>
+              <ReminderInput
+                value={reminderAt}
+                onChange={setReminderAt}
+              />
+            </div>
 
             {/* Priority */}
             <div>
               <label className="block text-sm font-medium text-text-secondary mb-2">
                 Priority
               </label>
-              <div className="inline-flex rounded-lg border border-border overflow-hidden w-full">
-                {[
-                  { value: 1, label: "Low", color: "text-priority-low", bgActive: "bg-priority-low/10 border-priority-low" },
-                  { value: 2, label: "Medium", color: "text-priority-medium", bgActive: "bg-priority-medium/10 border-priority-medium" },
-                  { value: 3, label: "High", color: "text-priority-high", bgActive: "bg-priority-high/10 border-priority-high" },
-                ].map((p) => (
-                  <button
-                    key={p.value}
-                    type="button"
-                    onClick={() => setPriority(p.value)}
-                    className={`flex-1 px-4 py-2 text-sm font-medium transition-all border-r last:border-r-0 border-border relative group ${
-                      priority === p.value
-                        ? `${p.bgActive} ${p.color} border-l border-r`
-                        : "bg-bg-primary text-text-secondary hover:bg-bg-tertiary hover:text-text-primary"
-                    }`}
-                  >
-                    <span className="flex items-center justify-center gap-2">
-                      {p.label}
-                      <kbd className="text-xs opacity-50 group-hover:opacity-100 transition-opacity">
-                        {p.value}
-                      </kbd>
-                    </span>
-                  </button>
-                ))}
+              <div className="relative">
+                <select
+                  value={priority}
+                  onChange={(e) => setPriority(Number(e.target.value))}
+                  className="input pr-10 appearance-none cursor-pointer"
+                  style={{
+                    backgroundImage: 'none'
+                  }}
+                >
+                  <option value={1}>🟢 Low</option>
+                  <option value={2}>🟡 Medium</option>
+                  <option value={3}>🔴 High</option>
+                </select>
+                <div className="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none">
+                  <svg className="w-4 h-4 text-text-tertiary" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
+                    <path d="M19 9l-7 7-7-7"></path>
+                  </svg>
+                </div>
               </div>
             </div>
 
@@ -275,15 +279,25 @@ export default function TaskForm({ task, screenshotId, onClose, onSuccess }: Tas
                 <label className="block text-sm font-medium text-text-secondary mb-2">
                   Status
                 </label>
-                <select
-                  value={status}
-                  onChange={(e) => setStatus(e.target.value)}
-                  className="input pr-8"
-                >
-                  <option value="pending">Pending</option>
-                  <option value="done">Done</option>
-                  <option value="archived">Archived</option>
-                </select>
+                <div className="relative">
+                  <select
+                    value={status}
+                    onChange={(e) => setStatus(e.target.value)}
+                    className="input pr-10 appearance-none cursor-pointer"
+                    style={{
+                      backgroundImage: 'none'
+                    }}
+                  >
+                    <option value="pending">Pending</option>
+                    <option value="done">Done</option>
+                    <option value="archived">Archived</option>
+                  </select>
+                  <div className="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none">
+                    <svg className="w-4 h-4 text-text-tertiary" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
+                      <path d="M19 9l-7 7-7-7"></path>
+                    </svg>
+                  </div>
+                </div>
               </div>
             )}
 

@@ -41,6 +41,8 @@ async fn main() {
             commands::process_screenshot,
             commands::get_tasks,
             commands::update_task_status,
+            commands::create_task,
+            commands::update_task,
             commands::validate_api_key,
             commands::test_api_key,
             commands::get_watched_folder,
@@ -53,6 +55,8 @@ async fn main() {
             commands::add_custom_category,
             commands::update_custom_category,
             commands::delete_custom_category,
+            commands::update_screenshot_notes,
+            commands::get_screenshot_notes,
         ])
         .setup(move |app| {
             // Get app handle

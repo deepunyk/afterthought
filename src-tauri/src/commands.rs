@@ -447,3 +447,104 @@ pub async fn delete_custom_category(
 
     Ok(())
 }
+
+#[tauri::command]
+pub async fn create_task(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    screenshot_id: Option<String>,
+    title: String,
+    description: Option<String>,
+    category: Option<String>,
+    due_date: Option<String>,
+    priority: i64,
+) -> Result<String, String> {
+    let db = state.db.lock().await;
+    let task_id = db.create_task(
+        screenshot_id.as_deref(),
+        &title,
+        description.as_deref(),
+        category.as_deref(),
+        due_date.as_deref(),
+        priority,
+    )
+    .await
+    .map_err(|e| format!("Failed to create task: {}", e))?;
+
+    drop(db);
+
+    // Emit event to refresh UI
+    if let Err(e) = app.emit("task-created", &task_id) {
+        tracing::warn!("Failed to emit task-created event: {}", e);
+    }
+
+    Ok(task_id)
+}
+
+#[tauri::command]
+pub async fn update_task(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    task_id: String,
+    title: Option<String>,
+    description: Option<String>,
+    category: Option<String>,
+    due_date: Option<String>,
+    priority: Option<i64>,
+    status: Option<String>,
+) -> Result<(), String> {
+    let db = state.db.lock().await;
+    db.update_task(
+        &task_id,
+        title.as_deref(),
+        description.as_deref(),
+        category.as_deref(),
+        due_date.as_deref(),
+        priority,
+        status.as_deref(),
+    )
+    .await
+    .map_err(|e| format!("Failed to update task: {}", e))?;
+
+    drop(db);
+
+    // Emit event to refresh UI
+    if let Err(e) = app.emit("task-updated", &task_id) {
+        tracing::warn!("Failed to emit task-updated event: {}", e);
+    }
+
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn update_screenshot_notes(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    screenshot_id: String,
+    notes: String,
+) -> Result<(), String> {
+    let db = state.db.lock().await;
+    db.update_screenshot_notes(&screenshot_id, &notes)
+        .await
+        .map_err(|e| format!("Failed to update screenshot notes: {}", e))?;
+
+    drop(db);
+
+    // Emit event to refresh UI
+    if let Err(e) = app.emit("screenshot-notes-updated", &screenshot_id) {
+        tracing::warn!("Failed to emit screenshot-notes-updated event: {}", e);
+    }
+
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn get_screenshot_notes(
+    state: State<'_, AppState>,
+    screenshot_id: String,
+) -> Result<Option<String>, String> {
+    let db = state.db.lock().await;
+    db.get_screenshot_notes(&screenshot_id)
+        .await
+        .map_err(|e| format!("Failed to get screenshot notes: {}", e))
+}

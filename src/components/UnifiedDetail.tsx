@@ -9,6 +9,7 @@ interface Screenshot {
   status: string;
   extracted_text: string | null;
   category: string | null;
+  user_notes?: string | null;
 }
 
 interface Task {
@@ -31,12 +32,16 @@ interface UnifiedDetailProps {
   task?: Task | null;
   tasks?: Task[];  // Tasks linked to screenshot
   onClose: () => void;
+  onEdit?: (task: Task) => void;
 }
 
-export default function UnifiedDetail({ screenshot, task, tasks = [], onClose }: UnifiedDetailProps) {
+export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, onEdit }: UnifiedDetailProps) {
   const [relatedScreenshot, setRelatedScreenshot] = useState<Screenshot | null>(null);
   const [relatedTasks, setRelatedTasks] = useState<Task[]>(tasks);
   const [loading, setLoading] = useState(false);
+  const [notes, setNotes] = useState<string>("");
+  const [isEditingNotes, setIsEditingNotes] = useState(false);
+  const [savingNotes, setSavingNotes] = useState(false);
 
   // If we have a task but no screenshot, try to load the related screenshot
   useEffect(() => {
@@ -51,6 +56,14 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose }:
       loadRelatedTasks(screenshot.id);
     }
   }, [screenshot]);
+
+  // Load screenshot notes
+  useEffect(() => {
+    const currentScreenshot = screenshot || relatedScreenshot;
+    if (currentScreenshot) {
+      setNotes(currentScreenshot.user_notes || "");
+    }
+  }, [screenshot, relatedScreenshot]);
 
   // Handle ESC key press
   useEffect(() => {
@@ -116,6 +129,38 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose }:
       3: { text: "High", className: "bg-priority-high/10 text-priority-high" },
     };
     return badges[priority as keyof typeof badges] || badges[0];
+  };
+
+  const saveNotes = async () => {
+    const currentScreenshot = screenshot || relatedScreenshot;
+    if (!currentScreenshot) return;
+
+    setSavingNotes(true);
+    try {
+      await invoke("update_screenshot_notes", {
+        screenshotId: currentScreenshot.id,
+        notes,
+      });
+      setIsEditingNotes(false);
+    } catch (error) {
+      console.error("Failed to save notes:", error);
+      alert(`Failed to save notes: ${error}`);
+    } finally {
+      setSavingNotes(false);
+    }
+  };
+
+  // Simple markdown renderer (basic)
+  const renderMarkdown = (text: string) => {
+    // Replace **bold** with <strong>
+    let html = text.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+    // Replace *italic* with <em>
+    html = html.replace(/\*(.+?)\*/g, '<em>$1</em>');
+    // Replace line breaks with <br>
+    html = html.replace(/\n/g, '<br>');
+    // Replace [link](url) with <a>
+    html = html.replace(/\[(.+?)\]\((.+?)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer" class="text-accent hover:underline">$1</a>');
+    return html;
   };
 
   // Determine what to display
@@ -196,6 +241,65 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose }:
                     </div>
                   </div>
                 )}
+
+                {/* User Notes */}
+                <div className="mt-4">
+                  <div className="flex items-center justify-between mb-2">
+                    <h4 className="text-sm font-medium text-text-secondary">
+                      Notes
+                    </h4>
+                    {!isEditingNotes ? (
+                      <button
+                        onClick={() => setIsEditingNotes(true)}
+                        className="text-xs text-accent hover:text-accent-hover transition-colors"
+                      >
+                        {notes ? "Edit" : "Add Notes"}
+                      </button>
+                    ) : (
+                      <div className="flex gap-2">
+                        <button
+                          onClick={() => {
+                            setNotes(displayScreenshot.user_notes || "");
+                            setIsEditingNotes(false);
+                          }}
+                          className="text-xs text-text-tertiary hover:text-text-secondary transition-colors"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          onClick={saveNotes}
+                          disabled={savingNotes}
+                          className="text-xs text-accent hover:text-accent-hover transition-colors disabled:opacity-50"
+                        >
+                          {savingNotes ? "Saving..." : "Save"}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  {isEditingNotes ? (
+                    <div className="space-y-2">
+                      <textarea
+                        value={notes}
+                        onChange={(e) => setNotes(e.target.value)}
+                        placeholder="Add your notes here... (supports **bold**, *italic*, [links](url))"
+                        className="w-full px-3 py-2 bg-bg-primary border border-border rounded-lg text-text-primary placeholder:text-text-placeholder focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent/20 transition-all duration-150 resize-none"
+                        rows={6}
+                      />
+                      <p className="text-xs text-text-tertiary">
+                        Markdown supported: **bold**, *italic*, [link](url)
+                      </p>
+                    </div>
+                  ) : notes ? (
+                    <div
+                      className="bg-bg-tertiary rounded-lg p-4 text-sm text-text-primary"
+                      dangerouslySetInnerHTML={{ __html: renderMarkdown(notes) }}
+                    />
+                  ) : (
+                    <div className="bg-bg-tertiary rounded-lg p-4 text-sm text-text-tertiary italic">
+                      No notes yet. Click "Add Notes" to get started.
+                    </div>
+                  )}
+                </div>
 
                 {/* Screenshot Metadata */}
                 <div className="mt-4">
@@ -336,7 +440,18 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose }:
         </div>
 
         {/* Footer */}
-        <div className="border-t border-border-subtle px-6 py-4 flex justify-end">
+        <div className="border-t border-border-subtle px-6 py-4 flex justify-end gap-3">
+          {primaryTask && onEdit && (
+            <button
+              onClick={() => {
+                onEdit(primaryTask);
+                onClose();
+              }}
+              className="btn-primary"
+            >
+              Edit Task
+            </button>
+          )}
           <button onClick={onClose} className="btn-secondary">
             Close
           </button>

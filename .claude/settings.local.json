@@ -4,7 +4,8 @@
       "Bash(xargs:*)",
       "mcp__ide__getDiagnostics",
       "Bash(cargo clean:*)",
-      "Bash(cargo build:*)"
+      "Bash(cargo build:*)",
+      "Bash(npm run build)"
     ],
     "deny": [],
     "ask": []

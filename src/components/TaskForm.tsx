@@ -1,0 +1,271 @@
+import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+
+interface Task {
+  id: string;
+  screenshot_id: string | null;
+  title: string;
+  description: string | null;
+  category: string | null;
+  due_date: string | null;
+  status: string;
+  completed_at: string | null;
+  priority: number;
+  ai_confidence: number | null;
+  ai_extracted: boolean;
+  created_at: string;
+}
+
+interface CustomCategory {
+  id: number;
+  name: string;
+  prompt: string;
+  creates_tasks: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+interface TaskFormProps {
+  task?: Task | null; // If editing, pass the task
+  screenshotId?: string | null; // If creating from a screenshot
+  onClose: () => void;
+  onSuccess?: () => void;
+}
+
+export default function TaskForm({ task, screenshotId, onClose, onSuccess }: TaskFormProps) {
+  const [title, setTitle] = useState(task?.title || "");
+  const [description, setDescription] = useState(task?.description || "");
+  const [category, setCategory] = useState(task?.category || "");
+  const [dueDate, setDueDate] = useState(task?.due_date || "");
+  const [priority, setPriority] = useState(task?.priority || 0);
+  const [status, setStatus] = useState(task?.status || "pending");
+  const [categories, setCategories] = useState<CustomCategory[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const isEditing = !!task;
+
+  useEffect(() => {
+    loadCategories();
+  }, []);
+
+  // Handle ESC key press
+  useEffect(() => {
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose();
+      }
+    };
+
+    window.addEventListener("keydown", handleEscape);
+    return () => window.removeEventListener("keydown", handleEscape);
+  }, [onClose]);
+
+  const loadCategories = async () => {
+    try {
+      const result = await invoke<CustomCategory[]>("get_custom_categories");
+      setCategories(result);
+    } catch (error) {
+      console.error("Failed to load categories:", error);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
+
+    try {
+      if (isEditing && task) {
+        // Update existing task
+        await invoke("update_task", {
+          taskId: task.id,
+          title: title !== task.title ? title : null,
+          description: description !== task.description ? (description || null) : null,
+          category: category !== task.category ? (category || null) : null,
+          dueDate: dueDate !== task.due_date ? (dueDate || null) : null,
+          priority: priority !== task.priority ? priority : null,
+          status: status !== task.status ? status : null,
+        });
+      } else {
+        // Create new task
+        await invoke("create_task", {
+          screenshotId: screenshotId || null,
+          title,
+          description: description || null,
+          category: category || null,
+          dueDate: dueDate || null,
+          priority,
+        });
+      }
+
+      if (onSuccess) {
+        onSuccess();
+      }
+      onClose();
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+      onClick={onClose}
+    >
+      <div
+        className="bg-bg-elevated border border-border-emphasis rounded-2xl shadow-modal max-w-2xl w-full max-h-[90vh] overflow-hidden flex flex-col"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="border-b border-border-subtle px-6 py-4 flex items-center justify-between">
+          <h2 className="text-xl font-semibold text-text-primary">
+            {isEditing ? "Edit Task" : "Create New Task"}
+          </h2>
+          <button
+            onClick={onClose}
+            className="text-text-tertiary hover:text-text-primary text-2xl leading-none transition-colors"
+          >
+            ×
+          </button>
+        </div>
+
+        {/* Content (scrollable) */}
+        <div className="flex-1 overflow-y-auto p-6">
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {/* Title */}
+            <div>
+              <label className="block text-sm font-medium text-text-secondary mb-2">
+                Title <span className="text-error">*</span>
+              </label>
+              <input
+                type="text"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                className="input"
+                placeholder="Enter task title"
+                required
+                autoFocus
+              />
+            </div>
+
+            {/* Description */}
+            <div>
+              <label className="block text-sm font-medium text-text-secondary mb-2">
+                Description
+              </label>
+              <textarea
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                className="input resize-none"
+                placeholder="Enter task description (optional)"
+                rows={3}
+              />
+            </div>
+
+            {/* Category */}
+            <div>
+              <label className="block text-sm font-medium text-text-secondary mb-2">
+                Category
+              </label>
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                className="input"
+              >
+                <option value="">None</option>
+                {categories.map((cat) => (
+                  <option key={cat.id} value={cat.name}>
+                    {cat.name.charAt(0).toUpperCase() + cat.name.slice(1)}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Due Date */}
+            <div>
+              <label className="block text-sm font-medium text-text-secondary mb-2">
+                Due Date
+              </label>
+              <input
+                type="datetime-local"
+                value={dueDate}
+                onChange={(e) => setDueDate(e.target.value)}
+                className="input"
+              />
+            </div>
+
+            {/* Priority */}
+            <div>
+              <label className="block text-sm font-medium text-text-secondary mb-2">
+                Priority
+              </label>
+              <div className="flex gap-2">
+                {[
+                  { value: 0, label: "None" },
+                  { value: 1, label: "Low" },
+                  { value: 2, label: "Medium" },
+                  { value: 3, label: "High" },
+                ].map((p) => (
+                  <button
+                    key={p.value}
+                    type="button"
+                    onClick={() => setPriority(p.value)}
+                    className={`flex-1 px-4 py-2 rounded-lg border transition-all ${
+                      priority === p.value
+                        ? "bg-accent border-accent text-white"
+                        : "bg-bg-tertiary border-border hover:border-border-emphasis text-text-secondary"
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Status (only when editing) */}
+            {isEditing && (
+              <div>
+                <label className="block text-sm font-medium text-text-secondary mb-2">
+                  Status
+                </label>
+                <select
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value)}
+                  className="input"
+                >
+                  <option value="pending">Pending</option>
+                  <option value="done">Done</option>
+                  <option value="archived">Archived</option>
+                </select>
+              </div>
+            )}
+
+            {/* Error Message */}
+            {error && (
+              <div className="p-3 bg-error-bg border border-error/20 rounded-lg">
+                <p className="text-sm text-error">{error}</p>
+              </div>
+            )}
+          </form>
+        </div>
+
+        {/* Footer */}
+        <div className="border-t border-border-subtle px-6 py-4 flex justify-end gap-3">
+          <button onClick={onClose} className="btn-secondary" disabled={loading}>
+            Cancel
+          </button>
+          <button
+            onClick={handleSubmit}
+            className="btn-primary"
+            disabled={loading || !title.trim()}
+          >
+            {loading ? "Saving..." : isEditing ? "Save Changes" : "Create Task"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

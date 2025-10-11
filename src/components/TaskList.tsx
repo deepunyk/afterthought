@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import UnifiedDetail from "./UnifiedDetail";
+import TaskForm from "./TaskForm";
 
 interface Task {
   id: string;
@@ -30,6 +31,8 @@ export default function TaskList() {
   const [totalTasks, setTotalTasks] = useState(0);
   const tasksPerPage = 10;
   const [showTasksTooltip, setShowTasksTooltip] = useState(false);
+  const [showTaskForm, setShowTaskForm] = useState(false);
+  const [editingTask, setEditingTask] = useState<Task | null>(null);
 
   const loadTasks = useCallback(async () => {
     setLoading(true);
@@ -220,19 +223,58 @@ export default function TaskList() {
               </button>
             )}
             <button
+              onClick={() => setShowTaskForm(true)}
+              className="p-2 text-accent hover:text-accent-hover hover:bg-accent/10 rounded-lg transition-all"
+              title="Create new task"
+            >
+              <svg
+                className="w-5 h-5"
+                fill="none"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth="2"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+              >
+                <path d="M12 4v16m8-8H4"></path>
+              </svg>
+            </button>
+            <button
               onClick={() => {
                 setBulkSelectMode(!bulkSelectMode);
                 setSelectedTasks(new Set());
               }}
-              className={`btn-ghost text-sm ${bulkSelectMode ? 'bg-accent/10' : ''}`}
+              className={`p-2 text-text-secondary hover:text-text-primary hover:bg-bg-tertiary rounded-lg transition-all ${bulkSelectMode ? 'bg-accent/10 text-accent' : ''}`}
+              title={bulkSelectMode ? "Cancel selection" : "Select multiple"}
             >
-              {bulkSelectMode ? "Cancel" : "Select"}
+              <svg
+                className="w-5 h-5"
+                fill="none"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth="2"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+              >
+                <path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"></path>
+              </svg>
             </button>
             <button
               onClick={loadTasks}
-              className="btn-ghost text-sm"
+              className="p-2 text-text-secondary hover:text-text-primary hover:bg-bg-tertiary rounded-lg transition-all"
+              title="Refresh tasks"
             >
-              Refresh
+              <svg
+                className="w-5 h-5"
+                fill="none"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth="2"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+              >
+                <path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
+              </svg>
             </button>
           </div>
         </div>
@@ -426,6 +468,27 @@ export default function TaskList() {
         <UnifiedDetail
           task={selectedTask}
           onClose={() => setSelectedTask(null)}
+          onEdit={(task) => {
+            setEditingTask(task);
+            setSelectedTask(null);
+          }}
+        />
+      )}
+
+      {/* Task Form Modal */}
+      {showTaskForm && (
+        <TaskForm
+          onClose={() => setShowTaskForm(false)}
+          onSuccess={loadTasks}
+        />
+      )}
+
+      {/* Edit Task Form Modal */}
+      {editingTask && (
+        <TaskForm
+          task={editingTask}
+          onClose={() => setEditingTask(null)}
+          onSuccess={loadTasks}
         />
       )}
     </div>

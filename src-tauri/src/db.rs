@@ -756,4 +756,145 @@ impl Database {
     pub fn get_pool(&self) -> &SqlitePool {
         &self.pool
     }
+
+    /// Create a new task (manually, not AI-extracted)
+    pub async fn create_task(
+        &self,
+        screenshot_id: Option<&str>,
+        title: &str,
+        description: Option<&str>,
+        category: Option<&str>,
+        due_date: Option<&str>,
+        priority: i64,
+    ) -> Result<String> {
+        let id = uuid::Uuid::new_v4().to_string();
+
+        sqlx::query!(
+            r#"
+            INSERT INTO tasks (id, screenshot_id, title, description, category, due_date, priority, ai_extracted)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            "#,
+            id,
+            screenshot_id,
+            title,
+            description,
+            category,
+            due_date,
+            priority,
+            false
+        )
+        .execute(&self.pool)
+        .await
+        .context("Failed to create task")?;
+
+        tracing::info!("Created task: {} ({})", title, id);
+
+        Ok(id)
+    }
+
+    /// Update an existing task
+    pub async fn update_task(
+        &self,
+        task_id: &str,
+        title: Option<&str>,
+        description: Option<&str>,
+        category: Option<&str>,
+        due_date: Option<&str>,
+        priority: Option<i64>,
+        status: Option<&str>,
+    ) -> Result<()> {
+        let mut updates = Vec::new();
+
+        if title.is_some() {
+            updates.push("title = ?");
+        }
+        if description.is_some() {
+            updates.push("description = ?");
+        }
+        if category.is_some() {
+            updates.push("category = ?");
+        }
+        if due_date.is_some() {
+            updates.push("due_date = ?");
+        }
+        if priority.is_some() {
+            updates.push("priority = ?");
+        }
+        if status.is_some() {
+            updates.push("status = ?");
+        }
+
+        if updates.is_empty() {
+            return Ok(());
+        }
+
+        let mut query = String::from("UPDATE tasks SET ");
+        query.push_str(&updates.join(", "));
+        query.push_str(", updated_at = CURRENT_TIMESTAMP WHERE id = ?");
+
+        let mut sql_query = sqlx::query(&query);
+
+        if let Some(t) = title {
+            sql_query = sql_query.bind(t);
+        }
+        if let Some(d) = description {
+            sql_query = sql_query.bind(d);
+        }
+        if let Some(c) = category {
+            sql_query = sql_query.bind(c);
+        }
+        if let Some(dd) = due_date {
+            sql_query = sql_query.bind(dd);
+        }
+        if let Some(p) = priority {
+            sql_query = sql_query.bind(p);
+        }
+        if let Some(s) = status {
+            sql_query = sql_query.bind(s);
+        }
+        sql_query = sql_query.bind(task_id);
+
+        sql_query.execute(&self.pool).await?;
+
+        tracing::info!("Updated task: {}", task_id);
+
+        Ok(())
+    }
+
+    /// Update screenshot notes
+    pub async fn update_screenshot_notes(
+        &self,
+        screenshot_id: &str,
+        notes: &str,
+    ) -> Result<()> {
+        sqlx::query(
+            r#"
+            UPDATE screenshots
+            SET user_notes = ?,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+            "#
+        )
+        .bind(notes)
+        .bind(screenshot_id)
+        .execute(&self.pool)
+        .await
+        .context("Failed to update screenshot notes")?;
+
+        tracing::info!("Updated notes for screenshot: {}", screenshot_id);
+
+        Ok(())
+    }
+
+    /// Get screenshot notes
+    pub async fn get_screenshot_notes(&self, screenshot_id: &str) -> Result<Option<String>> {
+        let notes: Option<String> = sqlx::query_scalar(
+            "SELECT user_notes FROM screenshots WHERE id = ?"
+        )
+        .bind(screenshot_id)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        Ok(notes)
+    }
 }

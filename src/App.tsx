@@ -39,6 +39,8 @@ interface Task {
   description: string | null;
   category: string | null;
   due_date: string | null;
+  reminder_at: string | null;
+  reminder_sent: boolean;
   status: string;
   completed_at: string | null;
   priority: number;
@@ -256,6 +258,25 @@ function App() {
       }
     });
 
+    // Listen for reminder notifications and open task detail
+    const reminderUnlisten = listen("reminder-due", async (event) => {
+      console.log("Reminder due, opening task:", event.payload);
+      const task = event.payload as Task;
+
+      // Show the task detail modal
+      setSelectedTask(task);
+
+      // Also show a notification in the UI
+      addNotification({
+        title: "Task Reminder",
+        message: task.title,
+        type: "info",
+        details: {
+          category: task.category || undefined,
+        },
+      });
+    });
+
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("focus", handleFocus);
@@ -265,6 +286,7 @@ function App() {
       bulkDeleteUnlisten.then((fn) => fn());
       categoriesUnlisten.then((fn) => fn());
       notesUnlisten.then((fn) => fn());
+      reminderUnlisten.then((fn) => fn());
     };
   }, []);
 

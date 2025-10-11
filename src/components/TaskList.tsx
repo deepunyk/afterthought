@@ -11,6 +11,8 @@ interface Task {
   description: string | null;
   category: string | null;
   due_date: string | null;
+  reminder_at: string | null;
+  reminder_sent: boolean;
   status: string;
   completed_at: string | null;
   priority: number;
@@ -104,7 +106,14 @@ export default function TaskList() {
       console.log("TaskList: screenshot-processed event received!", event);
       console.log("TaskList: Current filter:", filter);
       console.log("TaskList: Calling loadTasks...");
-      loadTasks();
+
+      // Reset to page 1 and show pending tasks when new tasks are created
+      setCurrentPage(1);
+      if (filter !== "pending") {
+        setFilter("pending");
+      } else {
+        loadTasks();
+      }
     });
 
     const deleteUnlisten = listen("task-deleted", () => {
@@ -128,7 +137,14 @@ export default function TaskList() {
     // Listen for task creation
     const createUnlisten = listen("task-created", () => {
       console.log("TaskList: task-created event received");
-      loadTasks();
+
+      // Reset to page 1 and show pending tasks when new tasks are created
+      setCurrentPage(1);
+      if (filter !== "pending") {
+        setFilter("pending");
+      } else {
+        loadTasks();
+      }
     });
 
     // Listen for when a screenshot detail is opened - refresh tasks then too
@@ -208,6 +224,26 @@ export default function TaskList() {
       other: "badge-other",
     };
     return colors[category || "other"] || colors.other;
+  };
+
+  const formatReminderDisplay = (isoString: string) => {
+    const date = new Date(isoString);
+    const now = new Date();
+    const diffMs = date.getTime() - now.getTime();
+    const diffHours = Math.round(diffMs / (1000 * 60 * 60));
+    const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
+
+    if (diffHours < 1) {
+      return "Soon";
+    } else if (diffHours < 24) {
+      return `${diffHours}h`;
+    } else if (diffDays === 1) {
+      return "Tomorrow";
+    } else if (diffDays < 7) {
+      return `${diffDays}d`;
+    } else {
+      return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    }
   };
 
   const navigateTask = (direction: 'next' | 'prev') => {
@@ -471,6 +507,13 @@ export default function TaskList() {
                       {task.category && (
                         <span className={getCategoryColor(task.category)}>
                           {task.category}
+                        </span>
+                      )}
+
+                      {task.reminder_at && !task.reminder_sent && (
+                        <span className="flex items-center gap-1 px-2 py-0.5 bg-accent/10 text-accent rounded border border-accent/30" title={`Reminder: ${new Date(task.reminder_at).toLocaleString()}`}>
+                          <span>🔔</span>
+                          <span className="font-medium">{formatReminderDisplay(task.reminder_at)}</span>
                         </span>
                       )}
 

@@ -1,5 +1,7 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
+import ReminderInput from "./ReminderInput";
+import DateTimePicker from "./DateTimePicker";
 
 interface Screenshot {
   id: string;
@@ -19,6 +21,8 @@ interface Task {
   description: string | null;
   category: string | null;
   due_date: string | null;
+  reminder_at: string | null;
+  reminder_sent: boolean;
   status: string;
   completed_at: string | null;
   priority: number;
@@ -53,6 +57,7 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, o
   const [editedDescription, setEditedDescription] = useState("");
   const [editedCategory, setEditedCategory] = useState("");
   const [editedDueDate, setEditedDueDate] = useState("");
+  const [editedReminderAt, setEditedReminderAt] = useState<string | null>(null);
   const [editedPriority, setEditedPriority] = useState(1);
   const [editedStatus, setEditedStatus] = useState("pending");
   const [categories, setCategories] = useState<any[]>([]);
@@ -92,6 +97,7 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, o
       setEditedDescription(task.description || "");
       setEditedCategory(task.category || "");
       setEditedDueDate(task.due_date || "");
+      setEditedReminderAt(task.reminder_at || null);
       setEditedPriority(task.priority);
       setEditedStatus(task.status);
     }
@@ -232,6 +238,39 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, o
     return badges[priority as keyof typeof badges] || badges[0];
   };
 
+  const formatReminderDisplay = (isoString: string) => {
+    const date = new Date(isoString);
+    const now = new Date();
+    const diffMs = date.getTime() - now.getTime();
+    const diffHours = Math.round(diffMs / (1000 * 60 * 60));
+    const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
+
+    const timeStr = date.toLocaleTimeString('en-US', {
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true
+    });
+
+    if (diffHours < 24) {
+      if (diffHours <= 0) {
+        return `Past due (${timeStr})`;
+      }
+      return `In ${diffHours}h (${timeStr})`;
+    } else if (diffDays === 1) {
+      return `Tomorrow at ${timeStr}`;
+    } else if (diffDays < 7) {
+      const dayName = date.toLocaleDateString('en-US', { weekday: 'long' });
+      return `${dayName} at ${timeStr}`;
+    } else {
+      const dateStr = date.toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: date.getFullYear() !== now.getFullYear() ? 'numeric' : undefined
+      });
+      return `${dateStr} at ${timeStr}`;
+    }
+  };
+
   const saveNotes = async () => {
     const currentScreenshot = screenshot || relatedScreenshot;
     if (!currentScreenshot) return;
@@ -271,6 +310,7 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, o
         description: editedDescription !== task.description ? (editedDescription || null) : null,
         category: editedCategory !== task.category ? (editedCategory || null) : null,
         dueDate: editedDueDate !== task.due_date ? (editedDueDate || null) : null,
+        reminderAt: editedReminderAt !== task.reminder_at ? editedReminderAt : undefined,
         priority: editedPriority !== task.priority ? editedPriority : null,
         status: editedStatus !== task.status ? editedStatus : null,
       });
@@ -281,6 +321,7 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, o
         description: editedDescription || null,
         category: editedCategory || null,
         due_date: editedDueDate || null,
+        reminder_at: editedReminderAt,
         priority: editedPriority,
         status: editedStatus,
       });
@@ -300,6 +341,7 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, o
       setEditedDescription(task.description || "");
       setEditedCategory(task.category || "");
       setEditedDueDate(task.due_date || "");
+      setEditedReminderAt(task.reminder_at || null);
       setEditedPriority(task.priority);
       setEditedStatus(task.status);
     }
@@ -616,12 +658,12 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, o
                     <div>
                       <span className="text-xs text-text-tertiary block mb-1">Due Date</span>
                       {isEditingTask ? (
-                        <input
-                          type="datetime-local"
-                          value={editedDueDate}
-                          onChange={(e) => setEditedDueDate(e.target.value)}
-                          className="input text-sm"
+                        <DateTimePicker
+                          selected={editedDueDate ? new Date(editedDueDate) : null}
+                          onChange={(date) => setEditedDueDate(date ? date.toISOString() : "")}
+                          placeholderText="Select due date and time"
                           disabled={savingTask}
+                          className="text-sm"
                         />
                       ) : primaryTask.due_date ? (
                         <p className="text-sm text-text-primary">
@@ -629,6 +671,29 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, o
                         </p>
                       ) : (
                         <span className="text-sm text-text-tertiary italic">No due date</span>
+                      )}
+                    </div>
+
+                    {/* Reminder */}
+                    <div>
+                      <span className="text-xs text-text-tertiary block mb-1">Reminder</span>
+                      {isEditingTask ? (
+                        <ReminderInput
+                          value={editedReminderAt}
+                          onChange={setEditedReminderAt}
+                        />
+                      ) : primaryTask.reminder_at ? (
+                        <div className="flex items-center gap-2 p-2 bg-accent/10 border border-accent/30 rounded text-sm">
+                          <span>🔔</span>
+                          <span className="text-text-primary font-medium">
+                            {formatReminderDisplay(primaryTask.reminder_at)}
+                          </span>
+                          {primaryTask.reminder_sent && (
+                            <span className="text-xs text-text-tertiary ml-auto">(sent)</span>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-sm text-text-tertiary italic">No reminder set</span>
                       )}
                     </div>
 

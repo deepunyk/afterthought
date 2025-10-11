@@ -63,6 +63,7 @@ pub struct TaskItem {
     pub description: Option<String>,
     pub priority: i64,
     pub confidence: f64,
+    pub reminder_at: Option<String>,
 }
 
 impl Default for AnalysisResult {
@@ -114,11 +115,12 @@ impl AIClient {
             .collect();
 
         // Create dynamic prompt for GPT-4 Vision
-        let system_prompt = format!(r#"You are an AI assistant that analyzes screenshots. Extract:
+        let system_prompt = format!(r#"You are an AI assistant for product managers, support engineers, and developers. Extract:
 1. All visible text (OCR)
 2. Category: one of the predefined categories based on the screenshot content
 3. Any actionable tasks found in the screenshot
 4. A brief summary
+5. Intelligent reminder times based on context
 
 Respond ONLY with valid JSON in this exact format:
 {{
@@ -130,7 +132,8 @@ Respond ONLY with valid JSON in this exact format:
       "title": "Task title",
       "description": "Optional details",
       "priority": 1,
-      "confidence": 0.85
+      "confidence": 0.85,
+      "reminder_at": "2025-01-15T10:00:00Z"
     }}
   ]
 }}
@@ -141,11 +144,19 @@ Rules:
   Categories explained:
 {}
 - summary: One sentence describing what the screenshot shows
-- tasks: Only include if you find actionable items (due dates, TODOs, assignments, etc.)
+- tasks: Only include if you find actionable items (due dates, TODOs, bug reports, support tickets, code reviews, meetings, etc.)
 - priority: 0=none, 1=low, 2=medium, 3=high
 - confidence: How confident you are this is a task (0.0-1.0)
+- reminder_at: ISO 8601 datetime when to remind about this task. Set intelligently based on:
+  * Meeting screenshots: 30 minutes before meeting time
+  * Deadlines: 1 day before the deadline
+  * Support tickets: 2 hours after creation if no explicit deadline
+  * Bug reports: 4 hours after if marked urgent, 1 day otherwise
+  * Code reviews: 6 hours after if waiting for review
+  * If no time context in image: null
 
-If no tasks found, return empty array: "tasks": []"#,
+If no tasks found, return empty array: "tasks": []
+If no reminder needed: set "reminder_at": null"#,
             category_names.first().unwrap_or(&"other".to_string()),
             category_names.join(", "),
             category_descriptions.join("\n")

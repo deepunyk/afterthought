@@ -129,12 +129,13 @@ pub async fn process_screenshot(
             .map_err(|e| format!("Failed to insert default task: {}", e))?;
         } else {
             for task in &result.tasks {
-                db.insert_task(
+                db.insert_task_with_reminder(
                     Some(&screenshot_id),
                     &task.title,
                     task.description.as_deref(),
                     Some(&result.category),
                     Some(task.confidence),
+                    task.reminder_at.as_deref(),
                 )
                 .await
                 .map_err(|e| format!("Failed to insert task: {}", e))?;
@@ -459,15 +460,17 @@ pub async fn create_task(
     category: Option<String>,
     due_date: Option<String>,
     priority: i64,
+    reminder_at: Option<String>,
 ) -> Result<String, String> {
     let db = state.db.lock().await;
-    let task_id = db.create_task(
+    let task_id = db.create_task_with_reminder(
         screenshot_id.as_deref(),
         &title,
         description.as_deref(),
         category.as_deref(),
         due_date.as_deref(),
         priority,
+        reminder_at.as_deref(),
     )
     .await
     .map_err(|e| format!("Failed to create task: {}", e))?;
@@ -493,9 +496,10 @@ pub async fn update_task(
     due_date: Option<String>,
     priority: Option<i64>,
     status: Option<String>,
+    reminder_at: Option<Option<String>>,
 ) -> Result<(), String> {
     let db = state.db.lock().await;
-    db.update_task(
+    db.update_task_with_reminder(
         &task_id,
         title.as_deref(),
         description.as_deref(),
@@ -503,6 +507,7 @@ pub async fn update_task(
         due_date.as_deref(),
         priority,
         status.as_deref(),
+        reminder_at.as_ref().map(|r| r.as_deref()),
     )
     .await
     .map_err(|e| format!("Failed to update task: {}", e))?;
@@ -694,4 +699,18 @@ pub async fn search_screenshots(
     }
 
     Ok(results)
+}
+
+/// Get a single task by ID (used for opening tasks from notifications)
+#[tauri::command]
+pub async fn get_task_by_id(
+    state: State<'_, AppState>,
+    task_id: String,
+) -> Result<Option<Task>, String> {
+    let db = state.db.lock().await;
+    let tasks = db.get_tasks(None, 10000, 0)
+        .await
+        .map_err(|e| format!("Failed to get tasks: {}", e))?;
+
+    Ok(tasks.into_iter().find(|t| t.id == task_id))
 }

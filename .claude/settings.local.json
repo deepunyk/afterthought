@@ -4,7 +4,14 @@
       "Read(//c/Users/clear/AppData/Roaming/com.afterthought.app//**)",
       "Bash(cargo build:*)",
       "Bash(sqlite3:*)",
-      "Bash(taskkill:*)"
+      "Bash(taskkill:*)",
+      "Bash(npm run build)",
+      "Bash(npm run dev)",
+      "Bash(cargo tauri:*)",
+      "Bash(npm run tauri:*)",
+      "Bash(netstat:*)",
+      "Bash(findstr:*)",
+      "Bash(npm install:*)"
     ],
     "deny": [],
     "ask": []

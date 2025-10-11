@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import ReminderInput from "./ReminderInput";
+import DateTimePicker from "./DateTimePicker";
 
 interface Task {
   id: string;
@@ -8,6 +10,8 @@ interface Task {
   description: string | null;
   category: string | null;
   due_date: string | null;
+  reminder_at: string | null;
+  reminder_sent: boolean;
   status: string;
   completed_at: string | null;
   priority: number;
@@ -37,6 +41,7 @@ export default function TaskForm({ task, screenshotId, onClose, onSuccess }: Tas
   const [description, setDescription] = useState(task?.description || "");
   const [category, setCategory] = useState(task?.category || "");
   const [dueDate, setDueDate] = useState(task?.due_date || "");
+  const [reminderAt, setReminderAt] = useState<string | null>(task?.reminder_at || null);
   const [priority, setPriority] = useState(task?.priority || 1); // Default to Low priority
   const [status, setStatus] = useState(task?.status || "pending");
   const [categories, setCategories] = useState<CustomCategory[]>([]);
@@ -114,6 +119,7 @@ export default function TaskForm({ task, screenshotId, onClose, onSuccess }: Tas
           dueDate: dueDate !== task.due_date ? (dueDate || null) : null,
           priority: priority !== task.priority ? priority : null,
           status: status !== task.status ? status : null,
+          reminderAt: reminderAt !== task.reminder_at ? reminderAt : undefined,
         });
       } else {
         // Create new task
@@ -124,6 +130,7 @@ export default function TaskForm({ task, screenshotId, onClose, onSuccess }: Tas
           category: category || null,
           dueDate: dueDate || null,
           priority,
+          reminderAt: reminderAt,
         });
       }
 
@@ -217,13 +224,18 @@ export default function TaskForm({ task, screenshotId, onClose, onSuccess }: Tas
               <label className="block text-sm font-medium text-text-secondary mb-2">
                 Due Date
               </label>
-              <input
-                type="datetime-local"
-                value={dueDate}
-                onChange={(e) => setDueDate(e.target.value)}
-                className="input"
+              <DateTimePicker
+                selected={dueDate ? new Date(dueDate) : null}
+                onChange={(date) => setDueDate(date ? date.toISOString() : "")}
+                placeholderText="Select due date and time"
               />
             </div>
+
+            {/* Reminder */}
+            <ReminderInput
+              value={reminderAt}
+              onChange={setReminderAt}
+            />
 
             {/* Priority */}
             <div>

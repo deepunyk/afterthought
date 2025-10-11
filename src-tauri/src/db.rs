@@ -37,6 +37,8 @@ pub struct Task {
     pub description: Option<String>,
     pub category: Option<String>,
     pub due_date: Option<String>,
+    pub reminder_at: Option<String>,
+    pub reminder_sent: bool,
     pub status: String,
     pub completed_at: Option<String>,
     pub priority: i64,
@@ -252,12 +254,15 @@ impl Database {
             .await?;
 
         if count == 0 {
-            // Insert default categories with their prompts
+            // Insert default categories with their prompts (tailored for product/support/engineers)
             let default_categories = vec![
-                ("work", "Work-related content including emails, documents, meetings, professional tasks, deadlines, project updates", true),
-                ("personal", "Personal matters, appointments, reminders, shopping lists, personal goals", true),
-                ("reference", "Information to save for later, documentation, tutorials, guides, research material", false),
-                ("idea", "Creative ideas, brainstorming notes, future project concepts, inspirational content", false),
+                ("bug_report", "Bug reports, error messages, stack traces, debugging information, crash logs, failed test results", true),
+                ("feature_request", "Feature requests, product improvements, enhancement ideas, user feedback, requirements", true),
+                ("support_ticket", "Customer support issues, user questions, help requests, troubleshooting steps, configuration problems", true),
+                ("code_review", "Code snippets to review, pull requests, code feedback, implementation notes, technical discussions", true),
+                ("meeting_notes", "Meeting notes, action items, decisions made, team discussions, standups", true),
+                ("documentation", "Technical documentation, API references, setup guides, architecture diagrams, process documentation", false),
+                ("reference", "Information to save for later, tutorials, guides, research material, useful links, examples", false),
                 ("other", "General content that doesn't fit other categories", false),
             ];
 
@@ -646,12 +651,24 @@ impl Database {
         category: Option<&str>,
         ai_confidence: Option<f64>,
     ) -> Result<String> {
+        self.insert_task_with_reminder(screenshot_id, title, description, category, ai_confidence, None).await
+    }
+
+    pub async fn insert_task_with_reminder(
+        &self,
+        screenshot_id: Option<&str>,
+        title: &str,
+        description: Option<&str>,
+        category: Option<&str>,
+        ai_confidence: Option<f64>,
+        reminder_at: Option<&str>,
+    ) -> Result<String> {
         let id = uuid::Uuid::new_v4().to_string();
 
         sqlx::query!(
             r#"
-            INSERT INTO tasks (id, screenshot_id, title, description, category, ai_confidence, ai_extracted)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO tasks (id, screenshot_id, title, description, category, ai_confidence, ai_extracted, reminder_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             "#,
             id,
             screenshot_id,
@@ -659,13 +676,14 @@ impl Database {
             description,
             category,
             ai_confidence,
-            true
+            true,
+            reminder_at
         )
         .execute(&self.pool)
         .await
         .context("Failed to insert task")?;
 
-        tracing::info!("Inserted task: {} ({})", title, id);
+        tracing::info!("Inserted task: {} ({}) with reminder: {:?}", title, id, reminder_at);
 
         Ok(id)
     }
@@ -676,7 +694,8 @@ impl Database {
                 Task,
                 r#"
                 SELECT id as "id!", screenshot_id, title as "title!", description, category, due_date,
-                       status as "status!", completed_at, priority as "priority!", ai_confidence,
+                       reminder_at, reminder_sent as "reminder_sent: bool", status as "status!",
+                       completed_at, priority as "priority!", ai_confidence,
                        ai_extracted as "ai_extracted: bool", created_at as "created_at!"
                 FROM tasks
                 WHERE status = ?
@@ -695,7 +714,8 @@ impl Database {
                 Task,
                 r#"
                 SELECT id as "id!", screenshot_id, title as "title!", description, category, due_date,
-                       status as "status!", completed_at, priority as "priority!", ai_confidence,
+                       reminder_at, reminder_sent as "reminder_sent: bool", status as "status!",
+                       completed_at, priority as "priority!", ai_confidence,
                        ai_extracted as "ai_extracted: bool", created_at as "created_at!"
                 FROM tasks
                 ORDER BY priority DESC, created_at DESC
@@ -925,12 +945,26 @@ impl Database {
         due_date: Option<&str>,
         priority: i64,
     ) -> Result<String> {
+        self.create_task_with_reminder(screenshot_id, title, description, category, due_date, priority, None).await
+    }
+
+    /// Create a new task with reminder (manually, not AI-extracted)
+    pub async fn create_task_with_reminder(
+        &self,
+        screenshot_id: Option<&str>,
+        title: &str,
+        description: Option<&str>,
+        category: Option<&str>,
+        due_date: Option<&str>,
+        priority: i64,
+        reminder_at: Option<&str>,
+    ) -> Result<String> {
         let id = uuid::Uuid::new_v4().to_string();
 
         sqlx::query!(
             r#"
-            INSERT INTO tasks (id, screenshot_id, title, description, category, due_date, priority, ai_extracted)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO tasks (id, screenshot_id, title, description, category, due_date, priority, ai_extracted, reminder_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             "#,
             id,
             screenshot_id,
@@ -939,13 +973,14 @@ impl Database {
             category,
             due_date,
             priority,
-            false
+            false,
+            reminder_at
         )
         .execute(&self.pool)
         .await
         .context("Failed to create task")?;
 
-        tracing::info!("Created task: {} ({})", title, id);
+        tracing::info!("Created task: {} ({}) with reminder: {:?}", title, id, reminder_at);
 
         Ok(id)
     }
@@ -960,6 +995,21 @@ impl Database {
         due_date: Option<&str>,
         priority: Option<i64>,
         status: Option<&str>,
+    ) -> Result<()> {
+        self.update_task_with_reminder(task_id, title, description, category, due_date, priority, status, None).await
+    }
+
+    /// Update an existing task with reminder
+    pub async fn update_task_with_reminder(
+        &self,
+        task_id: &str,
+        title: Option<&str>,
+        description: Option<&str>,
+        category: Option<&str>,
+        due_date: Option<&str>,
+        priority: Option<i64>,
+        status: Option<&str>,
+        reminder_at: Option<Option<&str>>,
     ) -> Result<()> {
         let mut updates = Vec::new();
 
@@ -980,6 +1030,10 @@ impl Database {
         }
         if status.is_some() {
             updates.push("status = ?");
+        }
+        if reminder_at.is_some() {
+            updates.push("reminder_at = ?");
+            updates.push("reminder_sent = FALSE");
         }
 
         if updates.is_empty() {
@@ -1010,11 +1064,61 @@ impl Database {
         if let Some(s) = status {
             sql_query = sql_query.bind(s);
         }
+        if let Some(r) = reminder_at {
+            sql_query = sql_query.bind(r);
+        }
         sql_query = sql_query.bind(task_id);
 
         sql_query.execute(&self.pool).await?;
 
-        tracing::info!("Updated task: {}", task_id);
+        tracing::info!("Updated task: {} with reminder: {:?}", task_id, reminder_at);
+
+        Ok(())
+    }
+
+    /// Get tasks with reminders that are due and haven't been sent yet
+    pub async fn get_tasks_with_due_reminders(&self) -> Result<Vec<Task>> {
+        let now = chrono::Utc::now().to_rfc3339();
+
+        let tasks = sqlx::query_as!(
+            Task,
+            r#"
+            SELECT id as "id!", screenshot_id, title as "title!", description, category, due_date,
+                   reminder_at, reminder_sent as "reminder_sent: bool", status as "status!",
+                   completed_at, priority as "priority!", ai_confidence,
+                   ai_extracted as "ai_extracted: bool", created_at as "created_at!"
+            FROM tasks
+            WHERE reminder_at IS NOT NULL
+              AND reminder_at <= ?
+              AND reminder_sent = FALSE
+              AND status = 'pending'
+            ORDER BY reminder_at ASC
+            "#,
+            now
+        )
+        .fetch_all(&self.pool)
+        .await
+        .context("Failed to fetch tasks with due reminders")?;
+
+        Ok(tasks)
+    }
+
+    /// Mark a reminder as sent
+    pub async fn mark_reminder_sent(&self, task_id: &str) -> Result<()> {
+        sqlx::query!(
+            r#"
+            UPDATE tasks
+            SET reminder_sent = TRUE,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+            "#,
+            task_id
+        )
+        .execute(&self.pool)
+        .await
+        .context("Failed to mark reminder as sent")?;
+
+        tracing::info!("Marked reminder as sent for task: {}", task_id);
 
         Ok(())
     }

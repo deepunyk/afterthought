@@ -5,6 +5,7 @@ mod ai;
 mod commands;
 mod db;
 mod processor;
+mod reminder_checker;
 mod watcher;
 
 use std::sync::Arc;
@@ -58,6 +59,7 @@ async fn main() {
             commands::update_screenshot_notes,
             commands::get_screenshot_notes,
             commands::search_screenshots,
+            commands::get_task_by_id,
         ])
         .setup(move |app| {
             // Get app handle
@@ -75,10 +77,20 @@ async fn main() {
             app.manage(app_state.clone());
 
             // Start file watcher in background
+            let watcher_handle = app_handle.clone();
+            let watcher_state = app_state.clone();
             tauri::async_runtime::spawn(async move {
-                if let Err(e) = watcher::start_watcher(app_handle, app_state).await {
+                if let Err(e) = watcher::start_watcher(watcher_handle, watcher_state).await {
                     tracing::error!("File watcher error: {}", e);
                 }
+            });
+
+            // Start reminder checker in background
+            let reminder_handle = app_handle.clone();
+            let reminder_db = db_arc.clone();
+            tauri::async_runtime::spawn(async move {
+                let checker = reminder_checker::ReminderChecker::new(reminder_db, reminder_handle);
+                checker.start().await;
             });
 
             Ok(())

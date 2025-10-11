@@ -1,6 +1,7 @@
 use crate::ai::{AIClient, AnalysisResult};
 use crate::db::{CustomCategory, Screenshot, Settings, Task};
 use crate::AppState;
+use serde::Serialize;
 use std::path::PathBuf;
 use tauri::{Emitter, State};
 
@@ -547,4 +548,127 @@ pub async fn get_screenshot_notes(
     db.get_screenshot_notes(&screenshot_id)
         .await
         .map_err(|e| format!("Failed to get screenshot notes: {}", e))
+}
+
+#[derive(Serialize)]
+pub struct TaskPreview {
+    pub title: String,
+    pub description: Option<String>,
+    pub priority: i64,
+    pub due_date: Option<String>,
+    pub status: String,
+}
+
+#[derive(Serialize)]
+pub struct SearchResult {
+    #[serde(flatten)]
+    pub screenshot: Screenshot,
+    pub task: Option<TaskPreview>,
+    pub task_count: i64,
+}
+
+#[tauri::command]
+pub async fn search_screenshots(
+    state: State<'_, AppState>,
+    query: String,
+    use_semantic: bool,
+    limit: Option<i64>,
+) -> Result<Vec<SearchResult>, String> {
+    let limit = limit.unwrap_or(20);
+
+    let screenshots = if !use_semantic || query.trim().is_empty() {
+        // Fall back to simple filtering by text
+        let db = state.db.lock().await;
+        let all_screenshots = db.get_screenshots(10000, 0)
+            .await
+            .map_err(|e| format!("Failed to get screenshots: {}", e))?;
+
+        let query_lower = query.to_lowercase();
+        all_screenshots
+            .into_iter()
+            .filter(|s| {
+                if let Some(text) = &s.extracted_text {
+                    text.to_lowercase().contains(&query_lower)
+                } else {
+                    s.filename.to_lowercase().contains(&query_lower)
+                }
+            })
+            .take(limit as usize)
+            .collect()
+    } else {
+        // Semantic search
+        let db = state.db.lock().await;
+
+        // Get API key from settings
+        let settings = db
+            .get_settings()
+            .await
+            .map_err(|e| format!("Failed to get settings: {}", e))?;
+
+        let api_key = settings
+            .openai_api_key
+            .ok_or_else(|| "OpenAI API key not configured".to_string())?;
+
+        // Create AI client and generate embedding for query
+        let ai_client = AIClient::new(api_key)
+            .map_err(|e| format!("Failed to create AI client: {}", e))?;
+
+        let query_embedding = ai_client
+            .generate_embedding(&query)
+            .await
+            .map_err(|e| format!("Failed to generate query embedding: {}", e))?;
+
+        // Search by embedding similarity
+        db.search_by_embedding(&query_embedding, limit)
+            .await
+            .map_err(|e| format!("Failed to search by embedding: {}", e))?
+    };
+
+    // Enrich screenshots with task information
+    let db = state.db.lock().await;
+    let mut results = Vec::new();
+
+    for screenshot in screenshots {
+        // Get total task count for this screenshot
+        let task_count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM tasks WHERE screenshot_id = ?"
+        )
+        .bind(&screenshot.id)
+        .fetch_one(db.get_pool())
+        .await
+        .unwrap_or(0);
+
+        // Get first task details (highest priority)
+        let task_info: Result<Option<(String, Option<String>, i64, Option<String>, String)>, _> = sqlx::query_as(
+            r#"
+            SELECT title, description, priority, due_date, status
+            FROM tasks
+            WHERE screenshot_id = ?
+            ORDER BY priority DESC, created_at ASC
+            LIMIT 1
+            "#
+        )
+        .bind(&screenshot.id)
+        .fetch_optional(db.get_pool())
+        .await;
+
+        let task = match task_info {
+            Ok(Some((title, description, priority, due_date, status))) => Some(TaskPreview {
+                title,
+                description,
+                priority,
+                due_date,
+                status,
+            }),
+            _ => None,
+        };
+
+        results.push(SearchResult {
+            screenshot,
+            task,
+            task_count,
+        });
+    }
+
+    Ok(results)
 }

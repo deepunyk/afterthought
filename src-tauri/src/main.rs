@@ -57,6 +57,7 @@ async fn main() {
             commands::delete_custom_category,
             commands::update_screenshot_notes,
             commands::get_screenshot_notes,
+            commands::search_screenshots,
         ])
         .setup(move |app| {
             // Get app handle

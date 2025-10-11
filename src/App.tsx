@@ -6,6 +6,7 @@ import TaskList from "./components/TaskList";
 import UnifiedDetail from "./components/UnifiedDetail";
 import NotificationContainer from "./components/NotificationContainer";
 import { NotificationData } from "./components/Notification";
+import Search from "./components/Search";
 
 interface Screenshot {
   id: string;
@@ -71,6 +72,7 @@ function App() {
   const [categories, setCategories] = useState<CustomCategory[]>([]);
   const [notifications, setNotifications] = useState<NotificationData[]>([]);
   const [showVaultTooltip, setShowVaultTooltip] = useState(false);
+  const [showSearch, setShowSearch] = useState(false);
 
   const addNotification = (notification: Omit<NotificationData, "id" | "timestamp">) => {
     const newNotification: NotificationData = {
@@ -89,6 +91,15 @@ function App() {
     // Load initial data
     loadScreenshots();
     loadCategories();
+
+    // Keyboard shortcut for search (Ctrl+K or Cmd+K)
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "k") {
+        e.preventDefault();
+        setShowSearch(true);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
 
     // Reload screenshots when window regains focus (for background app issue)
     const handleFocus = () => {
@@ -231,6 +242,7 @@ function App() {
     });
 
     return () => {
+      window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("focus", handleFocus);
       screenshotUnlisten.then((fn) => fn());
       processingUnlisten.then((fn) => fn());
@@ -765,6 +777,16 @@ function App() {
         notifications={notifications}
         onDismiss={dismissNotification}
       />
+
+      {/* Search Modal */}
+      {showSearch && (
+        <Search
+          onClose={() => setShowSearch(false)}
+          onSelectScreenshot={(screenshot) => {
+            openScreenshotDetail(screenshot);
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -5,7 +5,8 @@
       "mcp__ide__getDiagnostics",
       "Bash(cargo clean:*)",
       "Bash(cargo build:*)",
-      "Bash(npm run build)"
+      "Bash(npm run build)",
+      "Bash(cargo check:*)"
     ],
     "deny": [],
     "ask": []

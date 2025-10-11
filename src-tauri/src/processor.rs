@@ -243,6 +243,22 @@ impl BackgroundProcessor {
             .await
             .map_err(|e| format!("Failed to analyze screenshot: {}", e))?;
 
+        // Generate and store embedding for semantic search
+        if !result.extracted_text.is_empty() {
+            match ai_client.generate_embedding(&result.extracted_text).await {
+                Ok(embedding) => {
+                    if let Err(e) = db.store_embedding(&job.screenshot_id, &embedding, "text-embedding-3-small").await {
+                        tracing::warn!("Failed to store embedding for screenshot {}: {}", job.screenshot_id, e);
+                    } else {
+                        tracing::info!("✨ Stored embedding for screenshot {}", job.screenshot_id);
+                    }
+                }
+                Err(e) => {
+                    tracing::warn!("Failed to generate embedding for screenshot {}: {}", job.screenshot_id, e);
+                }
+            }
+        }
+
         // Update screenshot with AI results
         db.update_screenshot_ai_results(
             &job.screenshot_id,

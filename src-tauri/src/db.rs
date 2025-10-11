@@ -278,6 +278,26 @@ impl Database {
             tracing::info!("Inserted default custom categories");
         }
 
+        // Create embeddings table for semantic search
+        sqlx::query(
+            r#"
+            CREATE TABLE IF NOT EXISTS screenshot_embeddings (
+                id TEXT PRIMARY KEY,
+                screenshot_id TEXT NOT NULL REFERENCES screenshots(id) ON DELETE CASCADE,
+                embedding_model TEXT NOT NULL DEFAULT 'text-embedding-3-small',
+                embedding_data TEXT NOT NULL,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+            "#,
+        )
+        .execute(pool)
+        .await?;
+
+        // Create index on screenshot_id for faster lookups
+        sqlx::query("CREATE INDEX IF NOT EXISTS idx_embeddings_screenshot ON screenshot_embeddings(screenshot_id)")
+            .execute(pool)
+            .await?;
+
         tracing::info!("Database migrations completed successfully");
 
         Ok(())
@@ -900,4 +920,133 @@ impl Database {
 
         Ok(notes)
     }
+
+    /// Store embedding for a screenshot
+    pub async fn store_embedding(
+        &self,
+        screenshot_id: &str,
+        embedding: &[f32],
+        model: &str,
+    ) -> Result<()> {
+        let id = uuid::Uuid::new_v4().to_string();
+
+        // Convert embedding to JSON string
+        let embedding_json = serde_json::to_string(embedding)
+            .context("Failed to serialize embedding")?;
+
+        // Delete existing embedding if present
+        sqlx::query("DELETE FROM screenshot_embeddings WHERE screenshot_id = ?")
+            .bind(screenshot_id)
+            .execute(&self.pool)
+            .await?;
+
+        // Insert new embedding
+        sqlx::query(
+            r#"
+            INSERT INTO screenshot_embeddings (id, screenshot_id, embedding_model, embedding_data)
+            VALUES (?, ?, ?, ?)
+            "#
+        )
+        .bind(&id)
+        .bind(screenshot_id)
+        .bind(model)
+        .bind(&embedding_json)
+        .execute(&self.pool)
+        .await
+        .context("Failed to store embedding")?;
+
+        tracing::info!("Stored embedding for screenshot: {}", screenshot_id);
+
+        Ok(())
+    }
+
+    /// Get embedding for a screenshot
+    pub async fn get_embedding(&self, screenshot_id: &str) -> Result<Option<Vec<f32>>> {
+        let embedding_json: Option<String> = sqlx::query_scalar(
+            "SELECT embedding_data FROM screenshot_embeddings WHERE screenshot_id = ?"
+        )
+        .bind(screenshot_id)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        if let Some(json) = embedding_json {
+            let embedding: Vec<f32> = serde_json::from_str(&json)
+                .context("Failed to deserialize embedding")?;
+            Ok(Some(embedding))
+        } else {
+            Ok(None)
+        }
+    }
+
+    /// Search screenshots by similarity to query embedding
+    pub async fn search_by_embedding(&self, query_embedding: &[f32], limit: i64) -> Result<Vec<Screenshot>> {
+        // Get all screenshots with embeddings
+        let rows = sqlx::query(
+            r#"
+            SELECT s.id, s.file_path, s.filename, s.file_size_bytes, s.taken_at, s.status,
+                   s.extracted_text, s.category, s.source, s.user_notes, s.created_at,
+                   e.embedding_data
+            FROM screenshots s
+            INNER JOIN screenshot_embeddings e ON s.id = e.screenshot_id
+            WHERE NOT s.is_archived AND s.source = 'watcher' AND s.status = 'processed'
+            "#
+        )
+        .fetch_all(&self.pool)
+        .await
+        .context("Failed to fetch screenshots with embeddings")?;
+
+        // Calculate cosine similarity for each screenshot
+        let mut results: Vec<(Screenshot, f32)> = Vec::new();
+
+        for row in rows {
+            let screenshot = Screenshot {
+                id: row.get("id"),
+                file_path: row.get("file_path"),
+                filename: row.get("filename"),
+                file_size_bytes: row.get("file_size_bytes"),
+                taken_at: row.get("taken_at"),
+                status: row.get("status"),
+                extracted_text: row.get("extracted_text"),
+                category: row.get("category"),
+                source: row.get("source"),
+                user_notes: row.get("user_notes"),
+                created_at: row.get("created_at"),
+            };
+
+            let embedding_json: String = row.get("embedding_data");
+            if let Ok(embedding) = serde_json::from_str::<Vec<f32>>(&embedding_json) {
+                let similarity = cosine_similarity(query_embedding, &embedding);
+                results.push((screenshot, similarity));
+            }
+        }
+
+        // Sort by similarity (highest first)
+        results.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+
+        // Return top N results
+        let screenshots: Vec<Screenshot> = results
+            .into_iter()
+            .take(limit as usize)
+            .map(|(screenshot, _)| screenshot)
+            .collect();
+
+        Ok(screenshots)
+    }
+}
+
+/// Calculate cosine similarity between two vectors
+fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
+    if a.len() != b.len() {
+        return 0.0;
+    }
+
+    let dot_product: f32 = a.iter().zip(b.iter()).map(|(x, y)| x * y).sum();
+    let magnitude_a: f32 = a.iter().map(|x| x * x).sum::<f32>().sqrt();
+    let magnitude_b: f32 = b.iter().map(|x| x * x).sum::<f32>().sqrt();
+
+    if magnitude_a == 0.0 || magnitude_b == 0.0 {
+        return 0.0;
+    }
+
+    dot_product / (magnitude_a * magnitude_b)
 }

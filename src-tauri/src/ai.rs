@@ -289,6 +289,67 @@ If no tasks found, return empty array: "tasks": []"#,
     pub fn validate_api_key(api_key: &str) -> bool {
         api_key.starts_with("sk-") && api_key.len() > 20
     }
+
+    /// Generate text embedding using OpenAI's embedding API
+    pub async fn generate_embedding(&self, text: &str) -> Result<Vec<f32>> {
+        const EMBEDDING_API_URL: &str = "https://api.openai.com/v1/embeddings";
+        const EMBEDDING_MODEL: &str = "text-embedding-3-small";
+
+        #[derive(Serialize)]
+        struct EmbeddingRequest {
+            model: String,
+            input: String,
+        }
+
+        #[derive(Deserialize)]
+        struct EmbeddingResponse {
+            data: Vec<EmbeddingData>,
+        }
+
+        #[derive(Deserialize)]
+        struct EmbeddingData {
+            embedding: Vec<f32>,
+        }
+
+        tracing::debug!("Generating embedding for text (length: {})", text.len());
+
+        let request = EmbeddingRequest {
+            model: EMBEDDING_MODEL.to_string(),
+            input: text.to_string(),
+        };
+
+        let response = self
+            .client
+            .post(EMBEDDING_API_URL)
+            .header("Authorization", format!("Bearer {}", self.api_key))
+            .header("Content-Type", "application/json")
+            .json(&request)
+            .send()
+            .await
+            .context("Failed to send embedding request to OpenAI")?;
+
+        if !response.status().is_success() {
+            let status = response.status();
+            let error_text = response.text().await.unwrap_or_default();
+            anyhow::bail!("OpenAI embedding API error ({}): {}", status, error_text);
+        }
+
+        let embedding_response: EmbeddingResponse = response
+            .json()
+            .await
+            .context("Failed to parse OpenAI embedding response")?;
+
+        let embedding = embedding_response
+            .data
+            .first()
+            .context("No embedding data in response")?
+            .embedding
+            .clone();
+
+        tracing::info!("Generated embedding with {} dimensions", embedding.len());
+
+        Ok(embedding)
+    }
 }
 
 #[cfg(test)]

@@ -42,7 +42,6 @@ function Search({ onClose, onSelectScreenshot }: SearchProps) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [isSearching, setIsSearching] = useState(false);
-  const [useSemantic, setUseSemantic] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -62,14 +61,14 @@ function Search({ onClose, onSelectScreenshot }: SearchProps) {
     }, 300);
 
     return () => clearTimeout(timeoutId);
-  }, [query, useSemantic]);
+  }, [query]);
 
   const performSearch = async () => {
     setIsSearching(true);
     try {
       const searchResults = await invoke<SearchResult[]>("search_screenshots", {
         query,
-        useSemantic,
+        useSemantic: true, // Always use semantic search
         limit: 20,
       });
       setResults(searchResults);
@@ -164,7 +163,7 @@ function Search({ onClose, onSelectScreenshot }: SearchProps) {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="Search screenshots..."
+              placeholder="Search screenshots by meaning..."
               className="w-full bg-bg-tertiary text-text-primary placeholder-text-tertiary px-4 py-3 pr-10 rounded-lg border border-border-subtle focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent"
             />
             {isSearching && (
@@ -174,30 +173,11 @@ function Search({ onClose, onSelectScreenshot }: SearchProps) {
             )}
           </div>
 
-          {/* Search Options */}
+          {/* Search Info */}
           <div className="flex items-center justify-between mt-3">
-            <div className="flex items-center gap-3">
-              <button
-                onClick={() => setUseSemantic(true)}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
-                  useSemantic
-                    ? "bg-accent text-white"
-                    : "bg-bg-tertiary text-text-tertiary hover:text-text-secondary"
-                }`}
-              >
-                ✨ Semantic
-              </button>
-              <button
-                onClick={() => setUseSemantic(false)}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
-                  !useSemantic
-                    ? "bg-accent text-white"
-                    : "bg-bg-tertiary text-text-tertiary hover:text-text-secondary"
-                }`}
-              >
-                📝 Text
-              </button>
-            </div>
+            <span className="text-xs text-text-tertiary flex items-center gap-1.5">
+              ✨ Semantic search - finds screenshots by meaning
+            </span>
             <span className="text-xs text-text-tertiary">
               {results.length} result{results.length !== 1 ? "s" : ""}
             </span>
@@ -210,18 +190,20 @@ function Search({ onClose, onSelectScreenshot }: SearchProps) {
             <div className="p-8 text-center text-text-tertiary">
               <p className="text-lg mb-1">No results found</p>
               <p className="text-sm">
-                Try a different search term or switch search modes
+                Try describing what you're looking for differently
               </p>
             </div>
           )}
 
           {results.length === 0 && query.trim().length === 0 && (
             <div className="p-8 text-center text-text-tertiary">
-              <p className="text-lg mb-1">Start typing to search</p>
-              <p className="text-sm">
-                ✨ Semantic search finds screenshots by meaning
+              <p className="text-lg mb-1">✨ Semantic Search</p>
+              <p className="text-sm mb-2">
+                Search by meaning, not just keywords
               </p>
-              <p className="text-sm">📝 Text search finds exact matches</p>
+              <p className="text-xs">
+                Try: "quarterly earnings meeting" or "project deadline discussion"
+              </p>
             </div>
           )}
 

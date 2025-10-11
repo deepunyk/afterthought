@@ -1,12 +1,10 @@
 {
   "permissions": {
     "allow": [
-      "Bash(xargs:*)",
-      "mcp__ide__getDiagnostics",
-      "Bash(cargo clean:*)",
+      "Read(//c/Users/clear/AppData/Roaming/com.afterthought.app//**)",
       "Bash(cargo build:*)",
-      "Bash(npm run build)",
-      "Bash(cargo check:*)"
+      "Bash(sqlite3:*)",
+      "Bash(taskkill:*)"
     ],
     "deny": [],
     "ask": []

@@ -27,9 +27,12 @@ impl BackgroundProcessor {
     pub fn new(db: Arc<Mutex<Database>>, app_handle: AppHandle) -> Self {
         let (tx, rx) = mpsc::channel::<ProcessingJob>(100);
 
+        // Clone tx for the worker loop to use for retries
+        let tx_clone = tx.clone();
+
         // Spawn background worker
         tokio::spawn(async move {
-            Self::worker_loop(rx, db, app_handle).await;
+            Self::worker_loop(rx, tx_clone, db, app_handle).await;
         });
 
         Self { tx }
@@ -48,7 +51,7 @@ impl BackgroundProcessor {
             .map_err(|e| format!("Failed to queue screenshot: {}", e))
     }
 
-    async fn worker_loop(mut rx: mpsc::Receiver<ProcessingJob>, db: Arc<Mutex<Database>>, app_handle: AppHandle) {
+    async fn worker_loop(mut rx: mpsc::Receiver<ProcessingJob>, tx: mpsc::Sender<ProcessingJob>, db: Arc<Mutex<Database>>, app_handle: AppHandle) {
         tracing::info!("🤖 Background processor started");
 
         let mut request_times: Vec<std::time::Instant> = Vec::new();
@@ -162,9 +165,10 @@ impl BackgroundProcessor {
                         sleep(backoff).await;
 
                         // Re-queue the job
-                        if let Err(e) = rx.try_recv() {
-                            // Channel is empty, we can re-queue
-                            tracing::warn!("Could not re-queue job: {:?}", e);
+                        if let Err(e) = tx.send(retry_job).await {
+                            tracing::error!("Failed to re-queue job for retry: {}", e);
+                        } else {
+                            tracing::info!("✓ Successfully re-queued job for retry");
                         }
                     } else {
                         tracing::error!("💔 Max retries exceeded for screenshot: {}", job.screenshot_id);
@@ -244,8 +248,27 @@ impl BackgroundProcessor {
             .map_err(|e| format!("Failed to analyze screenshot: {}", e))?;
 
         // Generate and store embedding for semantic search
+        // Combine all relevant text: extracted_text + summary + task titles and descriptions
         if !result.extracted_text.is_empty() {
-            match ai_client.generate_embedding(&result.extracted_text).await {
+            let mut embedding_text = result.extracted_text.clone();
+
+            // Add summary if available
+            if let Some(summary) = &result.summary {
+                embedding_text.push_str("\n");
+                embedding_text.push_str(summary);
+            }
+
+            // Add task titles and descriptions
+            for task in &result.tasks {
+                embedding_text.push_str("\n");
+                embedding_text.push_str(&task.title);
+                if let Some(desc) = &task.description {
+                    embedding_text.push_str(" ");
+                    embedding_text.push_str(desc);
+                }
+            }
+
+            match ai_client.generate_embedding(&embedding_text).await {
                 Ok(embedding) => {
                     if let Err(e) = db.store_embedding(&job.screenshot_id, &embedding, "text-embedding-3-small").await {
                         tracing::warn!("Failed to store embedding for screenshot {}: {}", job.screenshot_id, e);

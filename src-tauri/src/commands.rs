@@ -529,6 +529,42 @@ pub async fn update_screenshot_notes(
         .await
         .map_err(|e| format!("Failed to update screenshot notes: {}", e))?;
 
+    // Regenerate embedding to include the new notes
+    // Get all searchable text including the new notes
+    let searchable_text = db.get_screenshot_searchable_text(&screenshot_id)
+        .await
+        .map_err(|e| format!("Failed to get searchable text: {}", e))?;
+
+    // Get API key from settings
+    let settings = db.get_settings()
+        .await
+        .map_err(|e| format!("Failed to get settings: {}", e))?;
+
+    if let Some(api_key) = settings.openai_api_key {
+        if !searchable_text.is_empty() {
+            // Create AI client and regenerate embedding
+            match AIClient::new(api_key) {
+                Ok(ai_client) => {
+                    match ai_client.generate_embedding(&searchable_text).await {
+                        Ok(embedding) => {
+                            if let Err(e) = db.store_embedding(&screenshot_id, &embedding, "text-embedding-3-small").await {
+                                tracing::warn!("Failed to update embedding for screenshot {}: {}", screenshot_id, e);
+                            } else {
+                                tracing::info!("✨ Updated embedding for screenshot {} with new notes", screenshot_id);
+                            }
+                        }
+                        Err(e) => {
+                            tracing::warn!("Failed to generate embedding for updated notes: {}", e);
+                        }
+                    }
+                }
+                Err(e) => {
+                    tracing::warn!("Failed to create AI client: {}", e);
+                }
+            }
+        }
+    }
+
     drop(db);
 
     // Emit event to refresh UI
@@ -577,24 +613,11 @@ pub async fn search_screenshots(
     let limit = limit.unwrap_or(20);
 
     let screenshots = if !use_semantic || query.trim().is_empty() {
-        // Fall back to simple filtering by text
+        // Use Full-Text Search to search across all fields
         let db = state.db.lock().await;
-        let all_screenshots = db.get_screenshots(10000, 0)
+        db.search_by_text(&query, limit)
             .await
-            .map_err(|e| format!("Failed to get screenshots: {}", e))?;
-
-        let query_lower = query.to_lowercase();
-        all_screenshots
-            .into_iter()
-            .filter(|s| {
-                if let Some(text) = &s.extracted_text {
-                    text.to_lowercase().contains(&query_lower)
-                } else {
-                    s.filename.to_lowercase().contains(&query_lower)
-                }
-            })
-            .take(limit as usize)
-            .collect()
+            .map_err(|e| format!("Failed to search screenshots: {}", e))?
     } else {
         // Semantic search
         let db = state.db.lock().await;

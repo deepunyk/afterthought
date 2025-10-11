@@ -144,7 +144,7 @@ impl Database {
                 uploaded_at TEXT DEFAULT CURRENT_TIMESTAMP,
                 processed_at TEXT,
                 extracted_text TEXT,
-                category TEXT CHECK(category IN ('work', 'personal', 'reference', 'idea', 'other')),
+                category TEXT,
                 ai_summary TEXT,
                 entities TEXT,
                 sentiment TEXT CHECK(sentiment IN ('positive', 'neutral', 'negative')),
@@ -278,6 +278,127 @@ impl Database {
             tracing::info!("Inserted default custom categories");
         }
 
+        // Migration: Remove category CHECK constraint to support custom categories
+        // SQLite doesn't support dropping constraints, so we need to recreate the table
+        // Check if constraint exists by examining the table schema
+        let table_sql: String = sqlx::query_scalar(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='screenshots'"
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap_or_default();
+
+        tracing::info!("Current screenshots table schema check:");
+        tracing::info!("  Contains 'CHECK(category IN': {}", table_sql.contains("CHECK(category IN"));
+        tracing::info!("  Schema preview: {}", &table_sql.chars().take(200).collect::<String>());
+
+        let needs_migration = table_sql.contains("CHECK(category IN");
+
+        if needs_migration {
+            tracing::info!("Migrating screenshots table to remove category CHECK constraint...");
+
+            // Begin transaction for atomic migration
+            let mut tx = pool.begin().await?;
+
+            // Create new table without CHECK constraint
+            sqlx::query(
+                r#"
+                CREATE TABLE screenshots_new (
+                    id TEXT PRIMARY KEY,
+                    file_path TEXT NOT NULL UNIQUE,
+                    filename TEXT NOT NULL,
+                    file_size_bytes INTEGER,
+                    file_format TEXT,
+                    taken_at TEXT NOT NULL,
+                    uploaded_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                    processed_at TEXT,
+                    extracted_text TEXT,
+                    category TEXT,
+                    ai_summary TEXT,
+                    entities TEXT,
+                    sentiment TEXT CHECK(sentiment IN ('positive', 'neutral', 'negative')),
+                    urgency_score INTEGER CHECK(urgency_score BETWEEN 1 AND 5),
+                    confidence_score REAL,
+                    status TEXT DEFAULT 'pending_ai' CHECK(status IN ('pending_ai', 'processing', 'processed', 'error')),
+                    error_message TEXT,
+                    retry_count INTEGER DEFAULT 0,
+                    is_archived BOOLEAN DEFAULT FALSE,
+                    is_favorited BOOLEAN DEFAULT FALSE,
+                    user_notes TEXT,
+                    device_type TEXT,
+                    screen_resolution TEXT,
+                    source TEXT DEFAULT 'initial_scan' CHECK(source IN ('watcher', 'initial_scan', 'manual')),
+                    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+                )
+                "#
+            )
+            .execute(&mut *tx)
+            .await?;
+
+            // Copy data from old table to new table
+            sqlx::query(
+                r#"
+                INSERT INTO screenshots_new
+                SELECT id, file_path, filename, file_size_bytes, file_format, taken_at,
+                       uploaded_at, processed_at, extracted_text, category, ai_summary,
+                       entities, sentiment, urgency_score, confidence_score, status,
+                       error_message, retry_count, is_archived, is_favorited, user_notes,
+                       device_type, screen_resolution, source, created_at, updated_at
+                FROM screenshots
+                "#
+            )
+            .execute(&mut *tx)
+            .await?;
+
+            // Drop old table
+            sqlx::query("DROP TABLE screenshots")
+                .execute(&mut *tx)
+                .await?;
+
+            // Rename new table to original name
+            sqlx::query("ALTER TABLE screenshots_new RENAME TO screenshots")
+                .execute(&mut *tx)
+                .await?;
+
+            // Recreate indexes
+            sqlx::query("CREATE INDEX IF NOT EXISTS idx_screenshots_taken_at ON screenshots(taken_at DESC)")
+                .execute(&mut *tx)
+                .await?;
+
+            sqlx::query("CREATE INDEX IF NOT EXISTS idx_screenshots_status ON screenshots(status) WHERE status != 'processed'")
+                .execute(&mut *tx)
+                .await?;
+
+            // Commit transaction
+            tx.commit().await?;
+
+            tracing::info!("✓ Successfully migrated screenshots table to support custom categories");
+
+            // After migrating the table, we need to rebuild FTS if it exists
+            let fts_exists: bool = sqlx::query_scalar(
+                "SELECT COUNT(*) > 0 FROM sqlite_master WHERE type='table' AND name='screenshots_fts'"
+            )
+            .fetch_one(pool)
+            .await
+            .unwrap_or(false);
+
+            if fts_exists {
+                tracing::info!("Rebuilding FTS index after migration...");
+                // Drop and recreate FTS triggers since table was recreated
+                let _ = sqlx::query("DROP TRIGGER IF EXISTS screenshots_fts_insert").execute(pool).await;
+                let _ = sqlx::query("DROP TRIGGER IF EXISTS screenshots_fts_update").execute(pool).await;
+                let _ = sqlx::query("DROP TRIGGER IF EXISTS screenshots_fts_delete").execute(pool).await;
+
+                // Delete all FTS data
+                sqlx::query("DELETE FROM screenshots_fts").execute(pool).await?;
+
+                tracing::info!("FTS index cleared, will be rebuilt below");
+            }
+        } else {
+            tracing::info!("Screenshots table already supports custom categories, skipping migration");
+        }
+
         // Create embeddings table for semantic search
         sqlx::query(
             r#"
@@ -297,6 +418,16 @@ impl Database {
         sqlx::query("CREATE INDEX IF NOT EXISTS idx_embeddings_screenshot ON screenshot_embeddings(screenshot_id)")
             .execute(pool)
             .await?;
+
+        // TEMPORARY: FTS disabled due to corruption issues
+        // TODO: Redesign FTS to use standalone table instead of content= parameter
+        tracing::info!("FTS disabled temporarily - text search will use LIKE queries");
+
+        // Drop FTS table and triggers if they exist
+        let _ = sqlx::query("DROP TRIGGER IF EXISTS screenshots_fts_insert").execute(pool).await;
+        let _ = sqlx::query("DROP TRIGGER IF EXISTS screenshots_fts_update").execute(pool).await;
+        let _ = sqlx::query("DROP TRIGGER IF EXISTS screenshots_fts_delete").execute(pool).await;
+        let _ = sqlx::query("DROP TABLE IF EXISTS screenshots_fts").execute(pool).await;
 
         tracing::info!("Database migrations completed successfully");
 
@@ -449,7 +580,7 @@ impl Database {
         extracted_text: &str,
         category: &str,
     ) -> Result<()> {
-        sqlx::query(
+        match sqlx::query(
             r#"
             UPDATE screenshots
             SET extracted_text = ?,
@@ -464,10 +595,14 @@ impl Database {
         .bind(category)
         .bind(screenshot_id)
         .execute(&self.pool)
-        .await
-        .context("Failed to update screenshot AI results")?;
-
-        Ok(())
+        .await {
+            Ok(_) => Ok(()),
+            Err(e) => {
+                tracing::error!("Failed to update screenshot AI results for {}: category='{}', error: {:?}",
+                    screenshot_id, category, e);
+                Err(anyhow::anyhow!("Failed to update screenshot AI results: {}", e))
+            }
+        }
     }
 
     pub async fn get_pending_screenshots(&self, limit: i64) -> Result<Vec<Screenshot>> {
@@ -909,6 +1044,64 @@ impl Database {
         Ok(())
     }
 
+    /// Get comprehensive text for a screenshot (for embedding generation)
+    /// Includes: extracted_text + user_notes + task titles and descriptions
+    pub async fn get_screenshot_searchable_text(&self, screenshot_id: &str) -> Result<String> {
+        // Get screenshot text and notes
+        let screenshot_data: Option<(Option<String>, Option<String>, Option<String>)> = sqlx::query_as(
+            "SELECT extracted_text, user_notes, ai_summary FROM screenshots WHERE id = ?"
+        )
+        .bind(screenshot_id)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        let (extracted_text, user_notes, ai_summary) = match screenshot_data {
+            Some(data) => data,
+            None => return Err(anyhow::anyhow!("Screenshot not found")),
+        };
+
+        let mut searchable_text = String::new();
+
+        // Add extracted text
+        if let Some(text) = extracted_text {
+            searchable_text.push_str(&text);
+        }
+
+        // Add summary
+        if let Some(summary) = ai_summary {
+            searchable_text.push_str("\n");
+            searchable_text.push_str(&summary);
+        }
+
+        // Add user notes
+        if let Some(notes) = user_notes {
+            if !notes.is_empty() {
+                searchable_text.push_str("\n");
+                searchable_text.push_str(&notes);
+            }
+        }
+
+        // Get all tasks for this screenshot
+        let task_texts: Vec<(String, Option<String>)> = sqlx::query_as(
+            "SELECT title, description FROM tasks WHERE screenshot_id = ?"
+        )
+        .bind(screenshot_id)
+        .fetch_all(&self.pool)
+        .await?;
+
+        // Add task titles and descriptions
+        for (title, description) in task_texts {
+            searchable_text.push_str("\n");
+            searchable_text.push_str(&title);
+            if let Some(desc) = description {
+                searchable_text.push_str(" ");
+                searchable_text.push_str(&desc);
+            }
+        }
+
+        Ok(searchable_text)
+    }
+
     /// Get screenshot notes
     pub async fn get_screenshot_notes(&self, screenshot_id: &str) -> Result<Option<String>> {
         let notes: Option<String> = sqlx::query_scalar(
@@ -978,9 +1171,117 @@ impl Database {
         }
     }
 
+    /// Search screenshots using LIKE queries (FTS disabled temporarily)
+    pub async fn search_by_text(&self, query: &str, limit: i64) -> Result<Vec<Screenshot>> {
+        if query.trim().is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let query_pattern = format!("%{}%", query);
+
+        // Search in screenshots table
+        let screenshot_rows = sqlx::query(
+            r#"
+            SELECT id, file_path, filename, file_size_bytes, taken_at, status,
+                   extracted_text, category, source, user_notes, created_at
+            FROM screenshots
+            WHERE NOT is_archived
+              AND (
+                extracted_text LIKE ? OR
+                filename LIKE ? OR
+                user_notes LIKE ? OR
+                category LIKE ?
+              )
+            ORDER BY taken_at DESC
+            LIMIT ?
+            "#
+        )
+        .bind(&query_pattern)
+        .bind(&query_pattern)
+        .bind(&query_pattern)
+        .bind(&query_pattern)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await
+        .unwrap_or_default();
+
+        let mut screenshots: Vec<Screenshot> = screenshot_rows.iter().map(|row| Screenshot {
+            id: row.get("id"),
+            file_path: row.get("file_path"),
+            filename: row.get("filename"),
+            file_size_bytes: row.get("file_size_bytes"),
+            taken_at: row.get("taken_at"),
+            status: row.get("status"),
+            extracted_text: row.get("extracted_text"),
+            category: row.get("category"),
+            source: row.get("source"),
+            user_notes: row.get("user_notes"),
+            created_at: row.get("created_at"),
+        }).collect();
+
+        // Also search in tasks and include their screenshots
+        if screenshots.len() < limit as usize {
+            let task_screenshot_ids: Vec<String> = sqlx::query_scalar(
+                "SELECT DISTINCT screenshot_id FROM tasks WHERE (title LIKE ? OR description LIKE ?) AND screenshot_id IS NOT NULL"
+            )
+            .bind(&query_pattern)
+            .bind(&query_pattern)
+            .fetch_all(&self.pool)
+            .await
+            .unwrap_or_default();
+
+            if !task_screenshot_ids.is_empty() {
+                let existing_ids: std::collections::HashSet<String> = screenshots.iter().map(|s| s.id.clone()).collect();
+
+                let placeholders = task_screenshot_ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+                let query_str = format!(
+                    r#"
+                    SELECT id, file_path, filename, file_size_bytes, taken_at, status,
+                           extracted_text, category, source, user_notes, created_at
+                    FROM screenshots
+                    WHERE id IN ({}) AND NOT is_archived
+                    ORDER BY taken_at DESC
+                    "#,
+                    placeholders
+                );
+
+                let mut query = sqlx::query(&query_str);
+                for id in &task_screenshot_ids {
+                    query = query.bind(id);
+                }
+
+                let rows = query.fetch_all(&self.pool).await.unwrap_or_default();
+
+                for row in rows {
+                    let id: String = row.get("id");
+                    if !existing_ids.contains(&id) {
+                        screenshots.push(Screenshot {
+                            id,
+                            file_path: row.get("file_path"),
+                            filename: row.get("filename"),
+                            file_size_bytes: row.get("file_size_bytes"),
+                            taken_at: row.get("taken_at"),
+                            status: row.get("status"),
+                            extracted_text: row.get("extracted_text"),
+                            category: row.get("category"),
+                            source: row.get("source"),
+                            user_notes: row.get("user_notes"),
+                            created_at: row.get("created_at"),
+                        });
+                    }
+                }
+            }
+        }
+
+        // Limit results
+        screenshots.truncate(limit as usize);
+
+        Ok(screenshots)
+    }
+
     /// Search screenshots by similarity to query embedding
     pub async fn search_by_embedding(&self, query_embedding: &[f32], limit: i64) -> Result<Vec<Screenshot>> {
-        // Get all screenshots with embeddings
+        // Get all screenshots with embeddings (less restrictive filtering)
         let rows = sqlx::query(
             r#"
             SELECT s.id, s.file_path, s.filename, s.file_size_bytes, s.taken_at, s.status,
@@ -988,7 +1289,7 @@ impl Database {
                    e.embedding_data
             FROM screenshots s
             INNER JOIN screenshot_embeddings e ON s.id = e.screenshot_id
-            WHERE NOT s.is_archived AND s.source = 'watcher' AND s.status = 'processed'
+            WHERE NOT s.is_archived
             "#
         )
         .fetch_all(&self.pool)

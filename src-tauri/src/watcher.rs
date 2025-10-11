@@ -47,6 +47,8 @@ async fn handle_new_screenshot(
     state: &AppState,
     path: &Path,
 ) -> Result<()> {
+    use crate::PendingScreenshot;
+
     let path_str = path.to_string_lossy().to_string();
     let filename = path
         .file_name()
@@ -59,47 +61,59 @@ async fn handle_new_screenshot(
     // Get file size
     let file_size = std::fs::metadata(path).ok().map(|m| m.len() as i64);
 
-    // Try to insert into database with source="watcher"
-    let db = state.db.lock().await;
-    let insert_result = db
-        .insert_screenshot(&path_str, &filename, file_size, "watcher")
-        .await;
+    // Generate a unique ID for this pending screenshot
+    let pending_id = uuid::Uuid::new_v4().to_string();
 
-    let (screenshot_id, is_new) = match insert_result {
-        Ok((id, is_new)) => {
-            if is_new {
-                tracing::info!("✅ New screenshot inserted with ID: {}", id);
-            } else {
-                tracing::info!("📋 Screenshot already exists with ID: {} (duplicate file system event, skipping processing)", id);
-            }
-            (id, is_new)
-        }
-        Err(e) => {
-            // Some error occurred
-            drop(db);
-            return Err(e).context("Failed to insert screenshot");
-        }
+    // Store as pending screenshot instead of auto-adding to database
+    let pending_screenshot = PendingScreenshot {
+        file_path: path_str.clone(),
+        filename: filename.clone(),
+        file_size,
     };
 
-    drop(db);
+    // Check if this screenshot is already pending (handle duplicate filesystem events)
+    {
+        let mut pending = state.pending_screenshots.lock().await;
 
-    // Only emit event and queue for processing if this is a NEW screenshot
-    if is_new {
-        // Emit event to frontend to refresh the screenshot list
-        if let Err(e) = app_handle.emit("screenshot-detected", screenshot_id.clone()) {
-            tracing::warn!("Failed to emit screenshot-detected event: {}", e);
-        } else {
-            tracing::info!("✅ Emitted screenshot-detected event");
+        // Check if we already have a pending screenshot with the same file path
+        let already_pending = pending.values().any(|ps| ps.file_path == path_str);
+
+        if already_pending {
+            tracing::info!("Screenshot already pending review, skipping duplicate event");
+            return Ok(());
         }
 
-        tracing::info!("Screenshot registered with ID: {}", screenshot_id);
+        pending.insert(pending_id.clone(), pending_screenshot);
+        tracing::info!("✅ Added screenshot to pending review with ID: {}", pending_id);
+    }
 
-        // Queue for auto-processing if API key is configured
-        if let Err(e) = state.processor.queue_screenshot(screenshot_id.clone(), path_str.clone()).await {
-            tracing::warn!("Failed to queue screenshot for auto-processing: {}", e);
+    // Emit event to frontend to show the modal with action buttons
+    // This MUST happen before the notification to ensure the modal is ready
+    if let Err(e) = app_handle.emit("screenshot-pending-review", serde_json::json!({
+        "id": pending_id,
+        "filename": filename,
+        "file_path": path_str,
+    })) {
+        tracing::warn!("Failed to emit screenshot-pending-review event: {}", e);
+    } else {
+        tracing::info!("✅ Emitted screenshot-pending-review event");
+    }
+
+    // Focus the app window
+    use tauri::Manager;
+    if let Some(window) = app_handle.get_webview_window("main") {
+        if let Err(e) = window.set_focus() {
+            tracing::warn!("Failed to focus window: {}", e);
         } else {
-            tracing::info!("Screenshot queued for auto-processing");
+            tracing::info!("✅ Window focused");
         }
+
+        // Also try to show and unminimize
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_always_on_top(true);
+        // Immediately disable always on top so it doesn't stay on top
+        let _ = window.set_always_on_top(false);
     }
 
     Ok(())

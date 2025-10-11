@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import UnifiedDetail from "./UnifiedDetail";
 import TaskForm from "./TaskForm";
+import { linkifyText } from "../utils/linkify";
 
 interface Task {
   id: string;
@@ -499,7 +500,7 @@ export default function TaskList() {
                     </div>
 
                     {task.description && (
-                      <p className="text-sm text-text-secondary mt-1">{task.description}</p>
+                      <p className="text-sm text-text-secondary mt-1">{linkifyText(task.description)}</p>
                     )}
 
                     {/* Metadata */}

@@ -8,6 +8,7 @@ import NotificationContainer from "./components/NotificationContainer";
 import { NotificationData } from "./components/Notification";
 import Search from "./components/Search";
 import KeyboardShortcuts from "./components/KeyboardShortcuts";
+import PendingScreenshotPrompt from "./components/PendingScreenshotPrompt";
 
 interface Screenshot {
   id: string;
@@ -54,6 +55,7 @@ interface CustomCategory {
   name: string;
   prompt: string;
   creates_tasks: boolean;
+  color: string;
   created_at: string;
   updated_at: string;
 }
@@ -62,7 +64,6 @@ function App() {
   const [allScreenshots, setAllScreenshots] = useState<Screenshot[]>([]); // All screenshots loaded
   const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
   const [isWatching, setIsWatching] = useState(true); // Auto-started by backend
-  const [newScreenshotId, setNewScreenshotId] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [processing, setProcessing] = useState<string | null>(null);
   const [processingResult, setProcessingResult] = useState<AnalysisResult | null>(null);
@@ -78,6 +79,7 @@ function App() {
   const [showVaultTooltip, setShowVaultTooltip] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
   const [showKeyboardShortcuts, setShowKeyboardShortcuts] = useState(false);
+  const [pendingScreenshot, setPendingScreenshot] = useState<{id: string, filename: string, file_path: string} | null>(null);
 
   const addNotification = (notification: Omit<NotificationData, "id" | "timestamp">) => {
     const newNotification: NotificationData = {
@@ -128,7 +130,6 @@ function App() {
     // Listen for new screenshot events
     const screenshotUnlisten = listen("screenshot-detected", (event) => {
       console.log("New screenshot detected:", event.payload);
-      setNewScreenshotId(event.payload as string);
 
       // Reset to page 1 and clear filters to see the new screenshot
       // This will trigger the useEffect to reload
@@ -137,13 +138,6 @@ function App() {
 
       // Force immediate reload in addition to useEffect
       setTimeout(() => loadScreenshots(), 100);
-
-      // Show notification for new screenshot
-      addNotification({
-        title: "New Screenshot Detected",
-        message: "Screenshot is being processed...",
-        type: "processing",
-      });
     });
 
     // Listen for screenshot processing completion
@@ -156,7 +150,7 @@ function App() {
       await loadScreenshots();
       // Tasks will reload via their own event listener
 
-      // Fetch screenshot details to show in notification
+      // If this screenshot is currently open in detail view, update it
       try {
         const allScreenshotsData = await invoke<Screenshot[]>("get_screenshots", {
           limit: 10000,
@@ -164,25 +158,11 @@ function App() {
         });
         const screenshot = allScreenshotsData.find((s) => s.id === screenshotId);
 
-        if (screenshot) {
-          // If this screenshot is currently open in detail view, update it
-          if (selectedScreenshot && selectedScreenshot.id === screenshotId) {
-            console.log("Updating currently open screenshot in detail view");
-            setSelectedScreenshot(screenshot);
+        if (screenshot && selectedScreenshot && selectedScreenshot.id === screenshotId) {
+          console.log("Updating currently open screenshot in detail view");
+          setSelectedScreenshot(screenshot);
 
-            // Reload tasks for the screenshot
-            const allTasks = await invoke<Task[]>("get_tasks", {
-              status: null,
-              limit: 100,
-              offset: 0,
-            });
-            const screenshotTasks = allTasks.filter(
-              (task) => task.screenshot_id === screenshotId
-            );
-            setSelectedScreenshotTasks(screenshotTasks);
-          }
-
-          // Get tasks for notification
+          // Reload tasks for the screenshot
           const allTasks = await invoke<Task[]>("get_tasks", {
             status: null,
             limit: 100,
@@ -191,31 +171,10 @@ function App() {
           const screenshotTasks = allTasks.filter(
             (task) => task.screenshot_id === screenshotId
           );
-
-          console.log(`✅ Found screenshot: ${screenshot.filename}, tasks: ${screenshotTasks.length}`);
-
-          // Show notification
-          addNotification({
-            title: "Screenshot Processed",
-            message: screenshot.filename,
-            type: "success",
-            details: {
-              category: screenshot.category || undefined,
-              tasksCount: screenshotTasks.length,
-              extractedText: screenshot.extracted_text || undefined,
-            },
-          });
-        } else {
-          console.warn("⚠️ Screenshot not found in database after processing");
+          setSelectedScreenshotTasks(screenshotTasks);
         }
       } catch (error) {
-        console.error("Failed to fetch screenshot details for notification:", error);
-        // Still show a basic notification
-        addNotification({
-          title: "Screenshot Processed",
-          message: "A screenshot has been processed successfully",
-          type: "success",
-        });
+        console.error("Failed to update screenshot details:", error);
       }
     });
 
@@ -277,6 +236,30 @@ function App() {
       });
     });
 
+    // Listen for pending screenshot review prompts
+    const pendingScreenshotUnlisten = listen("screenshot-pending-review", (event) => {
+      console.log("📸 Pending screenshot review event received:", event);
+      console.log("📸 Event payload:", event.payload);
+      console.log("📸 Payload type:", typeof event.payload);
+
+      // Handle both string and object payloads
+      let data;
+      if (typeof event.payload === 'string') {
+        try {
+          data = JSON.parse(event.payload);
+        } catch (e) {
+          console.error("Failed to parse payload:", e);
+          return;
+        }
+      } else {
+        data = event.payload;
+      }
+
+      console.log("📸 Parsed data:", data);
+      console.log("📸 Setting pending screenshot state...");
+      setPendingScreenshot(data as {id: string, filename: string, file_path: string});
+    });
+
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("focus", handleFocus);
@@ -287,6 +270,7 @@ function App() {
       categoriesUnlisten.then((fn) => fn());
       notesUnlisten.then((fn) => fn());
       reminderUnlisten.then((fn) => fn());
+      pendingScreenshotUnlisten.then((fn) => fn());
     };
   }, []);
 
@@ -379,10 +363,6 @@ function App() {
       setProcessingResult(result);
       // Reload screenshots to show updated status
       await loadScreenshots();
-      // Clear notification after successful processing
-      if (newScreenshotId === screenshotId) {
-        setNewScreenshotId(null);
-      }
     } catch (error) {
       console.error("Failed to process screenshot:", error);
       alert(`Failed to process screenshot: ${error}`);
@@ -427,6 +407,12 @@ function App() {
       other: "badge-other",
     };
     return colors[category || "other"] || colors.other;
+  };
+
+  // Get category object by name to access its color
+  const getCategoryByName = (categoryName: string | null): CustomCategory | undefined => {
+    if (!categoryName) return undefined;
+    return categories.find(cat => cat.name === categoryName);
   };
 
   // Filter screenshots by category
@@ -518,15 +504,6 @@ function App() {
       {/* Main Content */}
       <main className="flex-1 overflow-auto p-6">
         <div className="max-w-7xl mx-auto space-y-6">
-          {/* New Screenshot Notification */}
-          {newScreenshotId && (
-            <div className="p-3 bg-success-bg border border-success/20 rounded-lg">
-              <p className="text-sm text-success">
-                ✨ New screenshot detected! ID: {newScreenshotId.substring(0, 8)}...
-              </p>
-            </div>
-          )}
-
           {/* Processing Result */}
           {processingResult && (
             <div className="card">
@@ -741,21 +718,6 @@ function App() {
                               }}
                             />
 
-                            {/* Status Badge - Top Right - Subtle */}
-                            <div className="absolute top-2 right-2">
-                              <span
-                                className={`px-2 py-0.5 text-xs rounded font-medium shadow-sm backdrop-blur-sm ${
-                                  screenshot.status === "processed"
-                                    ? "bg-bg-elevated/80 text-success border border-success/30"
-                                    : screenshot.status === "processing"
-                                    ? "bg-bg-elevated/80 text-info border border-info/30"
-                                    : "bg-bg-elevated/80 text-warning border border-warning/30"
-                                }`}
-                              >
-                                {screenshot.status === "pending_ai" ? "pending" : screenshot.status}
-                              </span>
-                            </div>
-
                             {/* Process Button (for pending) - Center on hover */}
                             {screenshot.status === "pending_ai" && (
                               <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
@@ -779,15 +741,24 @@ function App() {
                               <span className="text-xs text-text-tertiary truncate">
                                 {new Date(screenshot.taken_at).toLocaleDateString()}
                               </span>
-                              {screenshot.category && (
-                                <span
-                                  className={`text-xs px-2 py-0.5 rounded capitalize ${getCategoryBadgeColor(
-                                    screenshot.category
-                                  )}`}
-                                >
-                                  {screenshot.category}
-                                </span>
-                              )}
+                              {screenshot.category && (() => {
+                                const categoryObj = getCategoryByName(screenshot.category);
+                                const bgColor = categoryObj?.color || "#6b7280";
+                                // Calculate a lighter background with opacity
+                                return (
+                                  <span
+                                    className="text-xs px-2 py-0.5 rounded capitalize font-medium flex-shrink-0 truncate max-w-[100px]"
+                                    style={{
+                                      backgroundColor: `${bgColor}20`,
+                                      color: bgColor,
+                                      border: `1px solid ${bgColor}40`
+                                    }}
+                                    title={screenshot.category}
+                                  >
+                                    {screenshot.category}
+                                  </span>
+                                );
+                              })()}
                             </div>
                           </div>
                         </div>
@@ -870,6 +841,14 @@ function App() {
           onSelectScreenshot={(screenshot) => {
             openScreenshotDetail(screenshot);
           }}
+        />
+      )}
+
+      {/* Pending Screenshot Prompt */}
+      {pendingScreenshot && (
+        <PendingScreenshotPrompt
+          data={pendingScreenshot}
+          onClose={() => setPendingScreenshot(null)}
         />
       )}
     </div>

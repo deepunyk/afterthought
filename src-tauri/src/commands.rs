@@ -399,9 +399,10 @@ pub async fn add_custom_category(
     name: String,
     prompt: String,
     creates_tasks: bool,
+    color: String,
 ) -> Result<i64, String> {
     let db = state.db.lock().await;
-    let id = db.add_custom_category(&name, &prompt, creates_tasks)
+    let id = db.add_custom_category(&name, &prompt, creates_tasks, &color)
         .await
         .map_err(|e| format!("Failed to add custom category: {}", e))?;
 
@@ -423,9 +424,10 @@ pub async fn update_custom_category(
     name: String,
     prompt: String,
     creates_tasks: bool,
+    color: String,
 ) -> Result<(), String> {
     let db = state.db.lock().await;
-    db.update_custom_category(id, &name, &prompt, creates_tasks)
+    db.update_custom_category(id, &name, &prompt, creates_tasks, &color)
         .await
         .map_err(|e| format!("Failed to update custom category: {}", e))?;
 
@@ -723,4 +725,108 @@ pub async fn get_task_by_id(
         .map_err(|e| format!("Failed to get tasks: {}", e))?;
 
     Ok(tasks.into_iter().find(|t| t.id == task_id))
+}
+
+/// Add a pending screenshot to vault (insert to DB and queue for processing)
+#[tauri::command]
+pub async fn add_pending_screenshot_to_vault(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    pending_id: String,
+    notes: Option<String>,
+) -> Result<String, String> {
+    // Get the pending screenshot
+    let pending_screenshot = {
+        let mut pending = state.pending_screenshots.lock().await;
+        pending.remove(&pending_id)
+            .ok_or_else(|| "Pending screenshot not found".to_string())?
+    };
+
+    tracing::info!("Adding pending screenshot to vault: {}", pending_screenshot.filename);
+
+    // Insert into database
+    let db = state.db.lock().await;
+    let (screenshot_id, _is_new) = db
+        .insert_screenshot(
+            &pending_screenshot.file_path,
+            &pending_screenshot.filename,
+            pending_screenshot.file_size,
+            "watcher"
+        )
+        .await
+        .map_err(|e| format!("Failed to insert screenshot: {}", e))?;
+
+    // Save notes if provided
+    if let Some(notes_text) = notes {
+        if !notes_text.is_empty() {
+            db.update_screenshot_notes(&screenshot_id, &notes_text)
+                .await
+                .map_err(|e| format!("Failed to save notes: {}", e))?;
+            tracing::info!("✅ Notes saved for screenshot");
+        }
+    }
+
+    drop(db);
+
+    tracing::info!("✅ Screenshot added to vault with ID: {}", screenshot_id);
+
+    // Emit event to frontend to refresh the screenshot list
+    if let Err(e) = app.emit("screenshot-detected", screenshot_id.clone()) {
+        tracing::warn!("Failed to emit screenshot-detected event: {}", e);
+    }
+
+    // Queue for processing
+    if let Err(e) = state
+        .processor
+        .queue_screenshot(screenshot_id.clone(), pending_screenshot.file_path.clone())
+        .await
+    {
+        tracing::warn!("Failed to queue screenshot for processing: {}", e);
+    } else {
+        tracing::info!("Screenshot queued for processing");
+    }
+
+    Ok(screenshot_id)
+}
+
+/// Dismiss a pending screenshot (remove from pending list, optionally delete file)
+#[tauri::command]
+pub async fn dismiss_pending_screenshot(
+    state: State<'_, AppState>,
+    pending_id: String,
+    delete_file: bool,
+) -> Result<(), String> {
+    // Get and remove the pending screenshot
+    let pending_screenshot = {
+        let mut pending = state.pending_screenshots.lock().await;
+        pending.remove(&pending_id)
+            .ok_or_else(|| "Pending screenshot not found".to_string())?
+    };
+
+    tracing::info!("Dismissing pending screenshot: {}", pending_screenshot.filename);
+
+    // Optionally delete the file
+    if delete_file {
+        match std::fs::remove_file(&pending_screenshot.file_path) {
+            Ok(_) => tracing::info!("Deleted screenshot file: {}", pending_screenshot.file_path),
+            Err(e) => tracing::warn!("Failed to delete screenshot file: {}", e),
+        }
+    }
+
+    tracing::info!("✅ Pending screenshot dismissed");
+    Ok(())
+}
+
+/// Minimize the main window
+#[tauri::command]
+pub async fn minimize_window(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri::Manager;
+
+    if let Some(window) = app.get_webview_window("main") {
+        window.minimize()
+            .map_err(|e| format!("Failed to minimize window: {}", e))?;
+        tracing::info!("✅ Window minimized");
+    }
+
+    Ok(())
 }

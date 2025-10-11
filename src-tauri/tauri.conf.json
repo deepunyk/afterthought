@@ -33,7 +33,21 @@
           "$PICTURE/**",
           "$USERPROFILE/OneDrive/Pictures/**"
         ]
-      }
+      },
+      "capabilities": [
+        {
+          "identifier": "main-capability",
+          "windows": ["main"],
+          "permissions": [
+            "core:default",
+            "core:event:allow-listen",
+            "core:event:allow-emit",
+            "shell:default",
+            "shell:allow-open",
+            "notification:default"
+          ]
+        }
+      ]
     }
   },
   "bundle": {

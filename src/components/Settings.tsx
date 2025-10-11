@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
+import ColorPicker from "./ColorPicker";
 
 interface SettingsData {
   id: number;
@@ -17,9 +18,22 @@ interface CustomCategory {
   name: string;
   prompt: string;
   creates_tasks: boolean;
+  color: string;
   created_at: string;
   updated_at: string;
 }
+
+// Predefined color palette for random selection
+const COLOR_PALETTE = [
+  "#6b7280", "#ef4444", "#f97316", "#f59e0b", "#eab308", "#84cc16",
+  "#10b981", "#059669", "#14b8a6", "#06b6d4", "#0ea5e9", "#3b82f6",
+  "#6366f1", "#8b5cf6", "#a855f7", "#d946ef", "#ec4899", "#f43f5e"
+];
+
+// Function to get a random color from the palette
+const getRandomColor = () => {
+  return COLOR_PALETTE[Math.floor(Math.random() * COLOR_PALETTE.length)];
+};
 
 interface SettingsProps {
   onClose: () => void;
@@ -39,6 +53,7 @@ export default function Settings({ onClose }: SettingsProps) {
   const [newCategoryName, setNewCategoryName] = useState("");
   const [newCategoryPrompt, setNewCategoryPrompt] = useState("");
   const [newCategoryCreatesTasks, setNewCategoryCreatesTasks] = useState(false);
+  const [newCategoryColor, setNewCategoryColor] = useState(getRandomColor());
   const [showAddCategory, setShowAddCategory] = useState(false);
 
   useEffect(() => {
@@ -152,11 +167,13 @@ export default function Settings({ onClose }: SettingsProps) {
         name: newCategoryName.trim().toLowerCase(),
         prompt: newCategoryPrompt.trim(),
         createsTasks: newCategoryCreatesTasks,
+        color: newCategoryColor,
       });
       setMessage({ type: "success", text: "Category added successfully!" });
       setNewCategoryName("");
       setNewCategoryPrompt("");
       setNewCategoryCreatesTasks(false);
+      setNewCategoryColor(getRandomColor()); // Get a new random color for next category
       setShowAddCategory(false);
       await loadCategories();
       // Emit event to notify other components
@@ -176,6 +193,7 @@ export default function Settings({ onClose }: SettingsProps) {
         name: editingCategory.name.trim().toLowerCase(),
         prompt: editingCategory.prompt.trim(),
         createsTasks: editingCategory.creates_tasks,
+        color: editingCategory.color,
       });
       setMessage({ type: "success", text: "Category updated successfully!" });
       setEditingCategory(null);
@@ -319,7 +337,7 @@ export default function Settings({ onClose }: SettingsProps) {
                 >
                   {editingCategory?.id === category.id ? (
                     // Edit mode
-                    <div className="space-y-2">
+                    <div className="space-y-3">
                       <input
                         type="text"
                         value={editingCategory.name}
@@ -336,6 +354,13 @@ export default function Settings({ onClose }: SettingsProps) {
                         }
                         className="input text-sm min-h-[60px]"
                         placeholder="Prompt describing this category..."
+                      />
+                      <ColorPicker
+                        label="Category Color"
+                        value={editingCategory.color}
+                        onChange={(color) =>
+                          setEditingCategory({ ...editingCategory, color })
+                        }
                       />
                       <label className="flex items-center gap-2 text-sm">
                         <input
@@ -369,6 +394,11 @@ export default function Settings({ onClose }: SettingsProps) {
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex-1">
                           <div className="flex items-center gap-2 mb-1">
+                            <div
+                              className="w-4 h-4 rounded border border-border-subtle flex-shrink-0"
+                              style={{ backgroundColor: category.color }}
+                              title="Category color"
+                            />
                             <span className="font-medium text-text-primary capitalize">
                               {category.name}
                             </span>
@@ -405,7 +435,7 @@ export default function Settings({ onClose }: SettingsProps) {
 
             {/* Add New Category */}
             {showAddCategory ? (
-              <div className="border border-border-emphasis rounded-lg p-3 bg-bg-secondary space-y-2">
+              <div className="border border-border-emphasis rounded-lg p-3 bg-bg-secondary space-y-3">
                 <input
                   type="text"
                   value={newCategoryName}
@@ -418,6 +448,11 @@ export default function Settings({ onClose }: SettingsProps) {
                   onChange={(e) => setNewCategoryPrompt(e.target.value)}
                   className="input text-sm min-h-[60px]"
                   placeholder="Describe what this category includes..."
+                />
+                <ColorPicker
+                  label="Category Color"
+                  value={newCategoryColor}
+                  onChange={setNewCategoryColor}
                 />
                 <label className="flex items-center gap-2 text-sm">
                   <input
@@ -438,6 +473,7 @@ export default function Settings({ onClose }: SettingsProps) {
                       setNewCategoryName("");
                       setNewCategoryPrompt("");
                       setNewCategoryCreatesTasks(false);
+                      setNewCategoryColor(getRandomColor());
                     }}
                     className="btn-secondary text-xs"
                   >

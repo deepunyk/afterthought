@@ -12,7 +12,9 @@
       "Bash(netstat:*)",
       "Bash(findstr:*)",
       "Bash(npm install:*)",
-      "Bash(npm run tauri:build:*)"
+      "Bash(npm run tauri:build:*)",
+      "Bash(Select-String -Pattern \"error|warning|Finished\")",
+      "Bash(Select-Object -First 50)"
     ],
     "deny": [],
     "ask": []

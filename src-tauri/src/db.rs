@@ -53,6 +53,7 @@ pub struct CustomCategory {
     pub name: String,
     pub prompt: String,
     pub creates_tasks: bool,
+    pub color: String, // Hex color code like #6366f1
     pub created_at: String,
     pub updated_at: String,
 }
@@ -281,6 +282,49 @@ impl Database {
             }
 
             tracing::info!("Inserted default custom categories");
+        }
+
+        // Migration: Add color column to custom_categories if it doesn't exist
+        let color_column_exists: bool = sqlx::query_scalar(
+            "SELECT COUNT(*) > 0 FROM pragma_table_info('custom_categories') WHERE name='color'"
+        )
+        .fetch_one(pool)
+        .await?;
+
+        if !color_column_exists {
+            tracing::info!("Adding 'color' column to custom_categories table");
+            sqlx::query(
+                r#"
+                ALTER TABLE custom_categories
+                ADD COLUMN color TEXT DEFAULT '#6B7280'
+                "#
+            )
+            .execute(pool)
+            .await?;
+
+            // Update existing categories with nice default colors
+            let default_colors = vec![
+                ("bug_report", "#ef4444"),      // Red
+                ("feature_request", "#8b5cf6"), // Purple
+                ("support_ticket", "#f59e0b"),  // Amber
+                ("code_review", "#3b82f6"),     // Blue
+                ("meeting_notes", "#10b981"),   // Green
+                ("documentation", "#6366f1"),   // Indigo
+                ("reference", "#06b6d4"),       // Cyan
+                ("other", "#6b7280"),           // Gray
+            ];
+
+            for (name, color) in default_colors {
+                sqlx::query(
+                    "UPDATE custom_categories SET color = ? WHERE name = ?"
+                )
+                .bind(color)
+                .bind(name)
+                .execute(pool)
+                .await.ok(); // Ignore errors if category doesn't exist
+            }
+
+            tracing::info!("Successfully added 'color' column and updated default colors");
         }
 
         // Migration: Remove category CHECK constraint to support custom categories
@@ -808,7 +852,7 @@ impl Database {
     pub async fn get_custom_categories(&self) -> Result<Vec<CustomCategory>> {
         let rows = sqlx::query(
             r#"
-            SELECT id, name, prompt, creates_tasks, created_at, updated_at
+            SELECT id, name, prompt, creates_tasks, color, created_at, updated_at
             FROM custom_categories
             ORDER BY name ASC
             "#
@@ -823,6 +867,7 @@ impl Database {
                 name: row.get("name"),
                 prompt: row.get("prompt"),
                 creates_tasks: row.get("creates_tasks"),
+                color: row.get("color"),
                 created_at: row.get("created_at"),
                 updated_at: row.get("updated_at"),
             }
@@ -836,21 +881,23 @@ impl Database {
         name: &str,
         prompt: &str,
         creates_tasks: bool,
+        color: &str,
     ) -> Result<i64> {
         let result = sqlx::query(
             r#"
-            INSERT INTO custom_categories (name, prompt, creates_tasks)
-            VALUES (?, ?, ?)
+            INSERT INTO custom_categories (name, prompt, creates_tasks, color)
+            VALUES (?, ?, ?, ?)
             "#
         )
         .bind(name)
         .bind(prompt)
         .bind(creates_tasks)
+        .bind(color)
         .execute(&self.pool)
         .await
         .context("Failed to insert custom category")?;
 
-        tracing::info!("Added custom category: {}", name);
+        tracing::info!("Added custom category: {} with color {}", name, color);
 
         Ok(result.last_insert_rowid())
     }
@@ -861,6 +908,7 @@ impl Database {
         name: &str,
         prompt: &str,
         creates_tasks: bool,
+        color: &str,
     ) -> Result<()> {
         sqlx::query(
             r#"
@@ -868,6 +916,7 @@ impl Database {
             SET name = ?,
                 prompt = ?,
                 creates_tasks = ?,
+                color = ?,
                 updated_at = CURRENT_TIMESTAMP
             WHERE id = ?
             "#
@@ -875,12 +924,13 @@ impl Database {
         .bind(name)
         .bind(prompt)
         .bind(creates_tasks)
+        .bind(color)
         .bind(id)
         .execute(&self.pool)
         .await
         .context("Failed to update custom category")?;
 
-        tracing::info!("Updated custom category: {} (id: {})", name, id);
+        tracing::info!("Updated custom category: {} (id: {}) with color {}", name, id, color);
 
         Ok(())
     }

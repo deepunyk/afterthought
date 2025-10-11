@@ -3,6 +3,8 @@ import { listen } from "@tauri-apps/api/event";
 import { useEffect, useState } from "react";
 import ReminderInput from "./ReminderInput";
 import DateTimePicker from "./DateTimePicker";
+import { renderMarkdownWithLinks, linkifyText } from "../utils/linkify";
+import { open } from "@tauri-apps/plugin-shell";
 
 interface Screenshot {
   id: string;
@@ -387,18 +389,32 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, o
     }
   };
 
-  // Simple markdown renderer (basic)
-  const renderMarkdown = (text: string) => {
-    // Replace **bold** with <strong>
-    let html = text.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
-    // Replace *italic* with <em>
-    html = html.replace(/\*(.+?)\*/g, '<em>$1</em>');
-    // Replace line breaks with <br>
-    html = html.replace(/\n/g, '<br>');
-    // Replace [link](url) with <a>
-    html = html.replace(/\[(.+?)\]\((.+?)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer" class="text-accent hover:underline">$1</a>');
-    return html;
-  };
+  // Handle clicks on linkified URLs
+  useEffect(() => {
+    const handleLinkClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement;
+      console.log("Click detected on:", target.tagName, target.className);
+
+      if (target.tagName === "A" && target.classList.contains("linkified-url")) {
+        e.preventDefault();
+        e.stopPropagation();
+        const url = target.getAttribute("data-url");
+        console.log("Opening URL:", url);
+
+        if (url) {
+          open(url)
+            .then(() => console.log("URL opened successfully"))
+            .catch((err) => {
+              console.error("Failed to open URL:", err);
+              alert(`Failed to open URL: ${err}`);
+            });
+        }
+      }
+    };
+
+    document.addEventListener("click", handleLinkClick, true); // Use capture phase
+    return () => document.removeEventListener("click", handleLinkClick, true);
+  }, []);
 
   // Determine what to display
   const displayScreenshot = screenshot || relatedScreenshot;
@@ -548,7 +564,13 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, o
                     </div>
                   ) : (
                     <div
-                      onClick={() => setIsEditingNotes(true)}
+                      onClick={(e) => {
+                        // Don't enter edit mode if clicking on a link
+                        if ((e.target as HTMLElement).tagName === "A") {
+                          return;
+                        }
+                        setIsEditingNotes(true);
+                      }}
                       className={`rounded-lg p-4 text-sm cursor-pointer transition-all border border-transparent ${
                         notes
                           ? "bg-bg-tertiary text-text-primary hover:bg-bg-elevated hover:border-border"
@@ -557,7 +579,7 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, o
                       title="Click to edit notes"
                     >
                       {notes ? (
-                        <div dangerouslySetInnerHTML={{ __html: renderMarkdown(notes) }} />
+                        <div dangerouslySetInnerHTML={{ __html: renderMarkdownWithLinks(notes) }} />
                       ) : (
                         "Click to add notes..."
                       )}
@@ -657,7 +679,7 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, o
                           disabled={savingTask}
                         />
                       ) : primaryTask.description ? (
-                        <p className="text-sm text-text-primary">{primaryTask.description}</p>
+                        <p className="text-sm text-text-primary">{linkifyText(primaryTask.description)}</p>
                       ) : (
                         <p className="text-sm text-text-tertiary italic">No description</p>
                       )}
@@ -856,7 +878,7 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, o
                             </p>
                             {t.description && (
                               <p className="text-xs text-text-secondary mt-1 line-clamp-2">
-                                {t.description}
+                                {linkifyText(t.description)}
                               </p>
                             )}
                           </div>

@@ -8,15 +8,24 @@ mod processor;
 mod reminder_checker;
 mod watcher;
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use tauri::Manager;
 use tokio::sync::Mutex;
 use tracing_subscriber;
 
+#[derive(Debug, Clone)]
+pub struct PendingScreenshot {
+    pub file_path: String,
+    pub filename: String,
+    pub file_size: Option<i64>,
+}
+
 #[derive(Clone)]
 pub struct AppState {
     pub db: Arc<Mutex<db::Database>>,
     pub processor: Arc<processor::BackgroundProcessor>,
+    pub pending_screenshots: Arc<Mutex<HashMap<String, PendingScreenshot>>>,
 }
 
 #[tokio::main]
@@ -60,6 +69,9 @@ async fn main() {
             commands::get_screenshot_notes,
             commands::search_screenshots,
             commands::get_task_by_id,
+            commands::add_pending_screenshot_to_vault,
+            commands::dismiss_pending_screenshot,
+            commands::minimize_window,
         ])
         .setup(move |app| {
             // Get app handle
@@ -71,6 +83,7 @@ async fn main() {
             let app_state = AppState {
                 db: db_arc.clone(),
                 processor: Arc::new(processor),
+                pending_screenshots: Arc::new(Mutex::new(HashMap::new())),
             };
 
             // Manage the state

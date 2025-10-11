@@ -25,6 +25,7 @@ pub struct Screenshot {
     pub extracted_text: Option<String>,
     pub category: Option<String>,
     pub source: String,
+    pub user_notes: Option<String>,
     pub created_at: String,
 }
 
@@ -392,7 +393,7 @@ impl Database {
         let rows = sqlx::query(
             r#"
             SELECT id, file_path, filename, file_size_bytes, taken_at, status,
-                   extracted_text, category, source, created_at
+                   extracted_text, category, source, user_notes, created_at
             FROM screenshots
             WHERE NOT is_archived AND source = 'watcher'
             ORDER BY taken_at DESC
@@ -415,6 +416,7 @@ impl Database {
             extracted_text: row.get("extracted_text"),
             category: row.get("category"),
             source: row.get("source"),
+            user_notes: row.get("user_notes"),
             created_at: row.get("created_at"),
         }).collect();
 
@@ -452,7 +454,7 @@ impl Database {
         let rows = sqlx::query(
             r#"
             SELECT id, file_path, filename, file_size_bytes, taken_at, status,
-                   extracted_text, category, source, created_at
+                   extracted_text, category, source, user_notes, created_at
             FROM screenshots
             WHERE status = 'pending_ai' AND source = 'watcher'
             ORDER BY taken_at DESC
@@ -474,6 +476,7 @@ impl Database {
             extracted_text: row.get("extracted_text"),
             category: row.get("category"),
             source: row.get("source"),
+            user_notes: row.get("user_notes"),
             created_at: row.get("created_at"),
         }).collect();
 

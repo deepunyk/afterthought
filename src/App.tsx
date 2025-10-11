@@ -210,6 +210,26 @@ function App() {
       loadScreenshots(); // Reload screenshots to refresh category counts
     });
 
+    const notesUnlisten = listen("screenshot-notes-updated", async (event) => {
+      console.log("Screenshot notes updated, refreshing data");
+      const screenshotId = event.payload as string;
+
+      // Reload screenshots
+      await loadScreenshots();
+
+      // If the updated screenshot is currently open, update it
+      if (selectedScreenshot && selectedScreenshot.id === screenshotId) {
+        const allScreenshotsData = await invoke<Screenshot[]>("get_screenshots", {
+          limit: 10000,
+          offset: 0,
+        });
+        const updatedScreenshot = allScreenshotsData.find((s) => s.id === screenshotId);
+        if (updatedScreenshot) {
+          setSelectedScreenshot(updatedScreenshot);
+        }
+      }
+    });
+
     return () => {
       window.removeEventListener("focus", handleFocus);
       screenshotUnlisten.then((fn) => fn());
@@ -217,6 +237,7 @@ function App() {
       deleteUnlisten.then((fn) => fn());
       bulkDeleteUnlisten.then((fn) => fn());
       categoriesUnlisten.then((fn) => fn());
+      notesUnlisten.then((fn) => fn());
     };
   }, []);
 
@@ -276,6 +297,18 @@ function App() {
   const closeScreenshotDetail = () => {
     setSelectedScreenshot(null);
     setSelectedScreenshotTasks([]);
+  };
+
+  const navigateScreenshot = (direction: 'next' | 'prev') => {
+    if (!selectedScreenshot) return;
+
+    const currentIndex = filteredScreenshots.findIndex(s => s.id === selectedScreenshot.id);
+    if (currentIndex === -1) return;
+
+    const newIndex = direction === 'next' ? currentIndex + 1 : currentIndex - 1;
+    if (newIndex >= 0 && newIndex < filteredScreenshots.length) {
+      openScreenshotDetail(filteredScreenshots[newIndex]);
+    }
   };
 
   const processScreenshot = async (screenshotId: string) => {
@@ -720,6 +753,10 @@ function App() {
           screenshot={selectedScreenshot}
           tasks={selectedScreenshotTasks}
           onClose={closeScreenshotDetail}
+          onNext={() => navigateScreenshot('next')}
+          onPrev={() => navigateScreenshot('prev')}
+          hasNext={selectedScreenshot && filteredScreenshots.findIndex(s => s.id === selectedScreenshot.id) < filteredScreenshots.length - 1}
+          hasPrev={selectedScreenshot && filteredScreenshots.findIndex(s => s.id === selectedScreenshot.id) > 0}
         />
       )}
 

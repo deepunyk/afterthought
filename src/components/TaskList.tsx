@@ -32,7 +32,6 @@ export default function TaskList() {
   const tasksPerPage = 10;
   const [showTasksTooltip, setShowTasksTooltip] = useState(false);
   const [showTaskForm, setShowTaskForm] = useState(false);
-  const [editingTask, setEditingTask] = useState<Task | null>(null);
 
   const loadTasks = useCallback(async () => {
     setLoading(true);
@@ -101,6 +100,18 @@ export default function TaskList() {
       setBulkSelectMode(false);
     });
 
+    // Listen for task updates
+    const updateUnlisten = listen("task-updated", () => {
+      console.log("TaskList: task-updated event received");
+      loadTasks();
+    });
+
+    // Listen for task creation
+    const createUnlisten = listen("task-created", () => {
+      console.log("TaskList: task-created event received");
+      loadTasks();
+    });
+
     // Listen for when a screenshot detail is opened - refresh tasks then too
     const screenshotDetailUnlisten = listen("screenshot-detail-opened", (event) => {
       console.log("TaskList: screenshot-detail-opened event received!", event);
@@ -112,6 +123,8 @@ export default function TaskList() {
       processUnlisten.then((fn) => fn());
       deleteUnlisten.then((fn) => fn());
       bulkDeleteUnlisten.then((fn) => fn());
+      updateUnlisten.then((fn) => fn());
+      createUnlisten.then((fn) => fn());
       screenshotDetailUnlisten.then((fn) => fn());
     };
   }, [loadTasks, filter]);
@@ -176,6 +189,18 @@ export default function TaskList() {
       other: "badge-other",
     };
     return colors[category || "other"] || colors.other;
+  };
+
+  const navigateTask = (direction: 'next' | 'prev') => {
+    if (!selectedTask) return;
+
+    const currentIndex = tasks.findIndex(t => t.id === selectedTask.id);
+    if (currentIndex === -1) return;
+
+    const newIndex = direction === 'next' ? currentIndex + 1 : currentIndex - 1;
+    if (newIndex >= 0 && newIndex < tasks.length) {
+      setSelectedTask(tasks[newIndex]);
+    }
   };
 
   const pendingCount = allTasks.filter((t) => t.status === "pending").length;
@@ -463,31 +488,22 @@ export default function TaskList() {
         )}
       </div>
 
-      {/* Unified Detail Modal */}
+      {/* Unified Detail Modal - with inline editing */}
       {selectedTask && (
         <UnifiedDetail
           task={selectedTask}
           onClose={() => setSelectedTask(null)}
-          onEdit={(task) => {
-            setEditingTask(task);
-            setSelectedTask(null);
-          }}
+          onNext={() => navigateTask('next')}
+          onPrev={() => navigateTask('prev')}
+          hasNext={selectedTask && tasks.findIndex(t => t.id === selectedTask.id) < tasks.length - 1}
+          hasPrev={selectedTask && tasks.findIndex(t => t.id === selectedTask.id) > 0}
         />
       )}
 
-      {/* Task Form Modal */}
+      {/* Task Form Modal - for creating new tasks only */}
       {showTaskForm && (
         <TaskForm
           onClose={() => setShowTaskForm(false)}
-          onSuccess={loadTasks}
-        />
-      )}
-
-      {/* Edit Task Form Modal */}
-      {editingTask && (
-        <TaskForm
-          task={editingTask}
-          onClose={() => setEditingTask(null)}
           onSuccess={loadTasks}
         />
       )}

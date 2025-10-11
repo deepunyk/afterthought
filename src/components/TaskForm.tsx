@@ -37,7 +37,7 @@ export default function TaskForm({ task, screenshotId, onClose, onSuccess }: Tas
   const [description, setDescription] = useState(task?.description || "");
   const [category, setCategory] = useState(task?.category || "");
   const [dueDate, setDueDate] = useState(task?.due_date || "");
-  const [priority, setPriority] = useState(task?.priority || 0);
+  const [priority, setPriority] = useState(task?.priority || 1); // Default to Low priority
   const [status, setStatus] = useState(task?.status || "pending");
   const [categories, setCategories] = useState<CustomCategory[]>([]);
   const [loading, setLoading] = useState(false);
@@ -173,7 +173,7 @@ export default function TaskForm({ task, screenshotId, onClose, onSuccess }: Tas
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                className="input"
+                className="input pr-8"
               >
                 <option value="">None</option>
                 {categories.map((cat) => (
@@ -202,21 +202,20 @@ export default function TaskForm({ task, screenshotId, onClose, onSuccess }: Tas
               <label className="block text-sm font-medium text-text-secondary mb-2">
                 Priority
               </label>
-              <div className="flex gap-2">
+              <div className="inline-flex rounded-lg border border-border overflow-hidden w-full">
                 {[
-                  { value: 0, label: "None" },
-                  { value: 1, label: "Low" },
-                  { value: 2, label: "Medium" },
-                  { value: 3, label: "High" },
+                  { value: 1, label: "Low", color: "text-priority-low", bgActive: "bg-priority-low/10 border-priority-low" },
+                  { value: 2, label: "Medium", color: "text-priority-medium", bgActive: "bg-priority-medium/10 border-priority-medium" },
+                  { value: 3, label: "High", color: "text-priority-high", bgActive: "bg-priority-high/10 border-priority-high" },
                 ].map((p) => (
                   <button
                     key={p.value}
                     type="button"
                     onClick={() => setPriority(p.value)}
-                    className={`flex-1 px-4 py-2 rounded-lg border transition-all ${
+                    className={`flex-1 px-4 py-2 text-sm font-medium transition-all border-r last:border-r-0 border-border ${
                       priority === p.value
-                        ? "bg-accent border-accent text-white"
-                        : "bg-bg-tertiary border-border hover:border-border-emphasis text-text-secondary"
+                        ? `${p.bgActive} ${p.color} border-l border-r`
+                        : "bg-bg-primary text-text-secondary hover:bg-bg-tertiary hover:text-text-primary"
                     }`}
                   >
                     {p.label}
@@ -234,7 +233,7 @@ export default function TaskForm({ task, screenshotId, onClose, onSuccess }: Tas
                 <select
                   value={status}
                   onChange={(e) => setStatus(e.target.value)}
-                  className="input"
+                  className="input pr-8"
                 >
                   <option value="pending">Pending</option>
                   <option value="done">Done</option>

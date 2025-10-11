@@ -32,16 +32,30 @@ interface UnifiedDetailProps {
   task?: Task | null;
   tasks?: Task[];  // Tasks linked to screenshot
   onClose: () => void;
-  onEdit?: (task: Task) => void;
+  onNext?: () => void;
+  onPrev?: () => void;
+  hasNext?: boolean;
+  hasPrev?: boolean;
 }
 
-export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, onEdit }: UnifiedDetailProps) {
+export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, onNext, onPrev, hasNext = false, hasPrev = false }: UnifiedDetailProps) {
   const [relatedScreenshot, setRelatedScreenshot] = useState<Screenshot | null>(null);
   const [relatedTasks, setRelatedTasks] = useState<Task[]>(tasks);
   const [loading, setLoading] = useState(false);
   const [notes, setNotes] = useState<string>("");
   const [isEditingNotes, setIsEditingNotes] = useState(false);
   const [savingNotes, setSavingNotes] = useState(false);
+
+  // Task editing state
+  const [isEditingTask, setIsEditingTask] = useState(false);
+  const [editedTitle, setEditedTitle] = useState("");
+  const [editedDescription, setEditedDescription] = useState("");
+  const [editedCategory, setEditedCategory] = useState("");
+  const [editedDueDate, setEditedDueDate] = useState("");
+  const [editedPriority, setEditedPriority] = useState(1);
+  const [editedStatus, setEditedStatus] = useState("pending");
+  const [categories, setCategories] = useState<any[]>([]);
+  const [savingTask, setSavingTask] = useState(false);
 
   // If we have a task but no screenshot, try to load the related screenshot
   useEffect(() => {
@@ -65,17 +79,103 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, o
     }
   }, [screenshot, relatedScreenshot]);
 
-  // Handle ESC key press
+  // Load categories for task editing
   useEffect(() => {
-    const handleEscape = (e: KeyboardEvent) => {
+    loadCategories();
+  }, []);
+
+  // Initialize task editing fields
+  useEffect(() => {
+    if (task) {
+      setEditedTitle(task.title);
+      setEditedDescription(task.description || "");
+      setEditedCategory(task.category || "");
+      setEditedDueDate(task.due_date || "");
+      setEditedPriority(task.priority);
+      setEditedStatus(task.status);
+    }
+  }, [task]);
+
+  const loadCategories = async () => {
+    try {
+      const result = await invoke("get_custom_categories");
+      setCategories(result as any[]);
+    } catch (error) {
+      console.error("Failed to load categories:", error);
+    }
+  };
+
+  // Determine what to display (declare early for use in effects)
+  const primaryTask = task;
+
+  // Handle ESC key press and keyboard shortcuts
+  useEffect(() => {
+    const handleKeydown = (e: KeyboardEvent) => {
+      // Don't handle shortcuts if user is typing in an input/textarea
+      const isTyping = (e.target as HTMLElement)?.tagName === 'INPUT' ||
+                       (e.target as HTMLElement)?.tagName === 'TEXTAREA' ||
+                       (e.target as HTMLElement)?.tagName === 'SELECT';
+
+      // ESC to close modal or cancel editing
       if (e.key === "Escape") {
-        onClose();
+        if (isEditingNotes) {
+          const currentScreenshot = screenshot || relatedScreenshot;
+          setNotes(currentScreenshot?.user_notes || "");
+          setIsEditingNotes(false);
+          e.preventDefault();
+        } else if (isEditingTask) {
+          cancelTaskEdit();
+          e.preventDefault();
+        } else {
+          onClose();
+        }
+      }
+
+      // Ctrl+Enter to save
+      if (e.ctrlKey && e.key === "Enter") {
+        if (isEditingNotes) {
+          e.preventDefault();
+          saveNotes();
+        } else if (isEditingTask) {
+          e.preventDefault();
+          saveTask();
+        }
+      }
+
+      // Arrow keys for navigation (only when not editing)
+      if (!isTyping && !isEditingNotes && !isEditingTask) {
+        if (e.key === "ArrowRight" && hasNext && onNext) {
+          e.preventDefault();
+          onNext();
+        } else if (e.key === "ArrowLeft" && hasPrev && onPrev) {
+          e.preventDefault();
+          onPrev();
+        }
+      }
+
+      // 'd' to mark task as done (only when viewing task and not editing)
+      if (!isTyping && !isEditingNotes && !isEditingTask && e.key === "d" && primaryTask) {
+        e.preventDefault();
+        toggleTaskDone();
+      }
+
+      // 'e' to start editing task (only when viewing task and not already editing)
+      if (!isTyping && !isEditingNotes && !isEditingTask && e.key === "e" && primaryTask) {
+        e.preventDefault();
+        setIsEditingTask(true);
+      }
+
+      // Number keys (1-3) for priority when editing task (1=Low, 2=Med, 3=High)
+      if (!isTyping && isEditingTask && ['1', '2', '3'].includes(e.key)) {
+        e.preventDefault();
+        const priorityMap: Record<string, number> = { '1': 1, '2': 2, '3': 3 };
+        setEditedPriority(priorityMap[e.key]);
       }
     };
 
-    window.addEventListener("keydown", handleEscape);
-    return () => window.removeEventListener("keydown", handleEscape);
-  }, [onClose]);
+    window.addEventListener("keydown", handleKeydown);
+    return () => window.removeEventListener("keydown", handleKeydown);
+  }, [onClose, isEditingNotes, isEditingTask, notes, editedTitle, editedDescription, editedCategory, editedDueDate, editedPriority, editedStatus, onNext, onPrev, hasNext, hasPrev, primaryTask]);
 
   const loadRelatedScreenshot = async (screenshotId: string) => {
     setLoading(true);
@@ -141,12 +241,87 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, o
         screenshotId: currentScreenshot.id,
         notes,
       });
+
+      // Update local screenshot object to reflect changes immediately
+      currentScreenshot.user_notes = notes;
+
+      // If we're using relatedScreenshot, update that state too
+      if (relatedScreenshot) {
+        setRelatedScreenshot({ ...relatedScreenshot, user_notes: notes });
+      }
+
       setIsEditingNotes(false);
     } catch (error) {
       console.error("Failed to save notes:", error);
       alert(`Failed to save notes: ${error}`);
     } finally {
       setSavingNotes(false);
+    }
+  };
+
+  const saveTask = async () => {
+    if (!task) return;
+
+    setSavingTask(true);
+    try {
+      await invoke("update_task", {
+        taskId: task.id,
+        title: editedTitle !== task.title ? editedTitle : null,
+        description: editedDescription !== task.description ? (editedDescription || null) : null,
+        category: editedCategory !== task.category ? (editedCategory || null) : null,
+        dueDate: editedDueDate !== task.due_date ? (editedDueDate || null) : null,
+        priority: editedPriority !== task.priority ? editedPriority : null,
+        status: editedStatus !== task.status ? editedStatus : null,
+      });
+
+      // Update local task object to reflect changes immediately
+      Object.assign(task, {
+        title: editedTitle,
+        description: editedDescription || null,
+        category: editedCategory || null,
+        due_date: editedDueDate || null,
+        priority: editedPriority,
+        status: editedStatus,
+      });
+
+      setIsEditingTask(false);
+    } catch (error) {
+      console.error("Failed to save task:", error);
+      alert(`Failed to save task: ${error}`);
+    } finally {
+      setSavingTask(false);
+    }
+  };
+
+  const cancelTaskEdit = () => {
+    if (task) {
+      setEditedTitle(task.title);
+      setEditedDescription(task.description || "");
+      setEditedCategory(task.category || "");
+      setEditedDueDate(task.due_date || "");
+      setEditedPriority(task.priority);
+      setEditedStatus(task.status);
+    }
+    setIsEditingTask(false);
+  };
+
+  const toggleTaskDone = async () => {
+    if (!task) return;
+
+    const newStatus = task.status === "done" ? "pending" : "done";
+
+    try {
+      await invoke("update_task_status", {
+        taskId: task.id,
+        status: newStatus,
+      });
+
+      // Update local task object
+      task.status = newStatus;
+      setEditedStatus(newStatus);
+    } catch (error) {
+      console.error("Failed to toggle task status:", error);
+      alert(`Failed to update task: ${error}`);
     }
   };
 
@@ -166,7 +341,6 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, o
   // Determine what to display
   const displayScreenshot = screenshot || relatedScreenshot;
   const displayTasks = relatedTasks.length > 0 ? relatedTasks : (task ? [task] : []);
-  const primaryTask = task;
 
   return (
     <div
@@ -178,7 +352,20 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, o
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="border-b border-border-subtle px-6 py-4 flex items-center justify-between">
+        <div className="border-b border-border-subtle px-6 py-4 flex items-center justify-between gap-4">
+          {/* Left: Navigation Arrow */}
+          <button
+            onClick={onPrev}
+            disabled={!hasPrev}
+            className="p-2 text-text-secondary hover:text-text-primary hover:bg-bg-tertiary rounded-lg transition-all disabled:opacity-30 disabled:cursor-not-allowed flex-shrink-0"
+            title="Previous (←)"
+          >
+            <svg className="w-5 h-5" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
+              <path d="M15 19l-7-7 7-7"></path>
+            </svg>
+          </button>
+
+          {/* Center: Title */}
           <div className="flex-1 min-w-0">
             <h2 className="text-xl font-semibold text-text-primary truncate">
               {primaryTask ? primaryTask.title : displayScreenshot?.filename || "Details"}
@@ -191,19 +378,47 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, o
                   : ""}
             </p>
           </div>
-          <div className="flex items-center gap-3">
+
+          {/* Right: Actions */}
+          <div className="flex items-center gap-3 flex-shrink-0">
             {(primaryTask?.category || displayScreenshot?.category) && (
               <span className={getCategoryBadgeColor(primaryTask?.category || displayScreenshot?.category || null)}>
                 {primaryTask?.category || displayScreenshot?.category}
               </span>
             )}
+            {primaryTask && (
+              <button
+                onClick={toggleTaskDone}
+                className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${
+                  primaryTask.status === "done"
+                    ? "bg-success/10 text-success hover:bg-success/20"
+                    : "bg-bg-tertiary text-text-secondary hover:bg-bg-elevated hover:text-text-primary"
+                }`}
+                title="Toggle done (press 'd')"
+              >
+                {primaryTask.status === "done" ? "✓ Done" : "Mark Done"}
+              </button>
+            )}
             <button
               onClick={onClose}
               className="text-text-tertiary hover:text-text-primary text-2xl leading-none transition-colors"
+              title="Close (Esc)"
             >
               ×
             </button>
           </div>
+
+          {/* Right: Navigation Arrow */}
+          <button
+            onClick={onNext}
+            disabled={!hasNext}
+            className="p-2 text-text-secondary hover:text-text-primary hover:bg-bg-tertiary rounded-lg transition-all disabled:opacity-30 disabled:cursor-not-allowed flex-shrink-0"
+            title="Next (→)"
+          >
+            <svg className="w-5 h-5" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
+              <path d="M9 5l7 7-7 7"></path>
+            </svg>
+          </button>
         </div>
 
         {/* Content (scrollable) */}
@@ -228,6 +443,50 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, o
                   />
                 </div>
 
+                {/* User Notes - Click to edit */}
+                <div className="mt-4">
+                  <h4 className="text-sm font-medium text-text-secondary mb-2">
+                    Notes
+                    {isEditingNotes && (
+                      <span className="ml-2 text-xs text-text-tertiary font-normal">
+                        (Ctrl+Enter to save, Esc to cancel)
+                      </span>
+                    )}
+                  </h4>
+                  {isEditingNotes ? (
+                    <div className="space-y-2">
+                      <textarea
+                        value={notes}
+                        onChange={(e) => setNotes(e.target.value)}
+                        placeholder="Add your notes... (supports **bold**, *italic*, [links](url))"
+                        className="w-full px-3 py-2 bg-bg-primary border border-accent rounded-lg text-text-primary placeholder:text-text-placeholder focus:outline-none focus:ring-2 focus:ring-accent/20 transition-all duration-150 resize-none disabled:opacity-50"
+                        rows={6}
+                        autoFocus
+                        disabled={savingNotes}
+                      />
+                      <p className="text-xs text-text-tertiary">
+                        {savingNotes ? "Saving..." : "Markdown: **bold**, *italic*, [link](url)"}
+                      </p>
+                    </div>
+                  ) : (
+                    <div
+                      onClick={() => setIsEditingNotes(true)}
+                      className={`rounded-lg p-4 text-sm cursor-pointer transition-all border border-transparent ${
+                        notes
+                          ? "bg-bg-tertiary text-text-primary hover:bg-bg-elevated hover:border-border"
+                          : "bg-bg-tertiary text-text-tertiary italic hover:bg-bg-elevated hover:border-border"
+                      }`}
+                      title="Click to edit notes"
+                    >
+                      {notes ? (
+                        <div dangerouslySetInnerHTML={{ __html: renderMarkdown(notes) }} />
+                      ) : (
+                        "Click to add notes..."
+                      )}
+                    </div>
+                  )}
+                </div>
+
                 {/* Extracted Text */}
                 {displayScreenshot.extracted_text && (
                   <div className="mt-4">
@@ -241,65 +500,6 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, o
                     </div>
                   </div>
                 )}
-
-                {/* User Notes */}
-                <div className="mt-4">
-                  <div className="flex items-center justify-between mb-2">
-                    <h4 className="text-sm font-medium text-text-secondary">
-                      Notes
-                    </h4>
-                    {!isEditingNotes ? (
-                      <button
-                        onClick={() => setIsEditingNotes(true)}
-                        className="text-xs text-accent hover:text-accent-hover transition-colors"
-                      >
-                        {notes ? "Edit" : "Add Notes"}
-                      </button>
-                    ) : (
-                      <div className="flex gap-2">
-                        <button
-                          onClick={() => {
-                            setNotes(displayScreenshot.user_notes || "");
-                            setIsEditingNotes(false);
-                          }}
-                          className="text-xs text-text-tertiary hover:text-text-secondary transition-colors"
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          onClick={saveNotes}
-                          disabled={savingNotes}
-                          className="text-xs text-accent hover:text-accent-hover transition-colors disabled:opacity-50"
-                        >
-                          {savingNotes ? "Saving..." : "Save"}
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                  {isEditingNotes ? (
-                    <div className="space-y-2">
-                      <textarea
-                        value={notes}
-                        onChange={(e) => setNotes(e.target.value)}
-                        placeholder="Add your notes here... (supports **bold**, *italic*, [links](url))"
-                        className="w-full px-3 py-2 bg-bg-primary border border-border rounded-lg text-text-primary placeholder:text-text-placeholder focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent/20 transition-all duration-150 resize-none"
-                        rows={6}
-                      />
-                      <p className="text-xs text-text-tertiary">
-                        Markdown supported: **bold**, *italic*, [link](url)
-                      </p>
-                    </div>
-                  ) : notes ? (
-                    <div
-                      className="bg-bg-tertiary rounded-lg p-4 text-sm text-text-primary"
-                      dangerouslySetInnerHTML={{ __html: renderMarkdown(notes) }}
-                    />
-                  ) : (
-                    <div className="bg-bg-tertiary rounded-lg p-4 text-sm text-text-tertiary italic">
-                      No notes yet. Click "Add Notes" to get started.
-                    </div>
-                  )}
-                </div>
 
                 {/* Screenshot Metadata */}
                 <div className="mt-4">
@@ -328,33 +528,165 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, o
             <div>
               {primaryTask && (
                 <>
-                  <h3 className="text-sm font-medium text-text-secondary mb-3">
-                    Task Details
-                  </h3>
-                  <div className="space-y-3">
-                    {primaryTask.description && (
-                      <div>
-                        <span className="text-xs text-text-tertiary">Description</span>
-                        <p className="text-sm text-text-primary mt-1">{primaryTask.description}</p>
-                      </div>
-                    )}
-
-                    <div className="flex flex-wrap gap-4">
-                      {primaryTask.priority > 0 && (
-                        <div>
-                          <span className="text-xs text-text-tertiary block mb-1">Priority</span>
-                          <span
-                            className={`px-2 py-0.5 text-xs rounded font-medium ${
-                              getPriorityBadge(primaryTask.priority).className
-                            }`}
-                          >
-                            {getPriorityBadge(primaryTask.priority).text}
-                          </span>
-                        </div>
+                  <div className="mb-3">
+                    <h3 className="text-sm font-medium text-text-secondary">
+                      Task Details
+                      {isEditingTask && (
+                        <span className="ml-2 text-xs text-text-tertiary font-normal">
+                          {savingTask ? "(Saving...)" : "(Ctrl+Enter to save, Esc to cancel)"}
+                        </span>
                       )}
+                    </h3>
+                    {!isEditingTask && (
+                      <button
+                        onClick={() => setIsEditingTask(true)}
+                        className="text-xs text-accent hover:text-accent-hover transition-colors mt-1 underline-offset-2 hover:underline"
+                        title="Press 'e' to edit"
+                      >
+                        Edit
+                      </button>
+                    )}
+                  </div>
 
-                      <div>
-                        <span className="text-xs text-text-tertiary block mb-1">Status</span>
+                  <div className="space-y-4">
+                    {/* Title */}
+                    <div>
+                      <span className="text-xs text-text-tertiary block mb-1">Title</span>
+                      {isEditingTask ? (
+                        <input
+                          type="text"
+                          value={editedTitle}
+                          onChange={(e) => setEditedTitle(e.target.value)}
+                          className="input text-sm"
+                          placeholder="Task title"
+                          disabled={savingTask}
+                        />
+                      ) : (
+                        <p className="text-sm text-text-primary font-medium">{primaryTask.title}</p>
+                      )}
+                    </div>
+
+                    {/* Description */}
+                    <div>
+                      <span className="text-xs text-text-tertiary block mb-1">Description</span>
+                      {isEditingTask ? (
+                        <textarea
+                          value={editedDescription}
+                          onChange={(e) => setEditedDescription(e.target.value)}
+                          className="input text-sm resize-none"
+                          placeholder="Task description (optional)"
+                          rows={3}
+                          disabled={savingTask}
+                        />
+                      ) : primaryTask.description ? (
+                        <p className="text-sm text-text-primary">{primaryTask.description}</p>
+                      ) : (
+                        <p className="text-sm text-text-tertiary italic">No description</p>
+                      )}
+                    </div>
+
+                    {/* Category */}
+                    <div>
+                      <span className="text-xs text-text-tertiary block mb-1">Category</span>
+                      {isEditingTask ? (
+                        <select
+                          value={editedCategory}
+                          onChange={(e) => setEditedCategory(e.target.value)}
+                          className="input text-sm pr-8"
+                          disabled={savingTask}
+                        >
+                          <option value="">None</option>
+                          {categories.map((cat: any) => (
+                            <option key={cat.id} value={cat.name}>
+                              {cat.name.charAt(0).toUpperCase() + cat.name.slice(1)}
+                            </option>
+                          ))}
+                        </select>
+                      ) : primaryTask.category ? (
+                        <span className={getCategoryBadgeColor(primaryTask.category)}>
+                          {primaryTask.category}
+                        </span>
+                      ) : (
+                        <span className="text-sm text-text-tertiary italic">No category</span>
+                      )}
+                    </div>
+
+                    {/* Due Date */}
+                    <div>
+                      <span className="text-xs text-text-tertiary block mb-1">Due Date</span>
+                      {isEditingTask ? (
+                        <input
+                          type="datetime-local"
+                          value={editedDueDate}
+                          onChange={(e) => setEditedDueDate(e.target.value)}
+                          className="input text-sm"
+                          disabled={savingTask}
+                        />
+                      ) : primaryTask.due_date ? (
+                        <p className="text-sm text-text-primary">
+                          {new Date(primaryTask.due_date).toLocaleString()}
+                        </p>
+                      ) : (
+                        <span className="text-sm text-text-tertiary italic">No due date</span>
+                      )}
+                    </div>
+
+                    {/* Priority */}
+                    <div>
+                      <span className="text-xs text-text-tertiary block mb-2">
+                        Priority
+                        {isEditingTask && (
+                          <span className="ml-2 text-text-tertiary font-normal">(Press 1-3)</span>
+                        )}
+                      </span>
+                      {isEditingTask ? (
+                        <div className="inline-flex rounded-lg border border-border overflow-hidden">
+                          {[
+                            { value: 1, label: "Low", color: "text-priority-low", bgActive: "bg-priority-low/10 border-priority-low" },
+                            { value: 2, label: "Med", color: "text-priority-medium", bgActive: "bg-priority-medium/10 border-priority-medium" },
+                            { value: 3, label: "High", color: "text-priority-high", bgActive: "bg-priority-high/10 border-priority-high" },
+                          ].map((p) => (
+                            <button
+                              key={p.value}
+                              type="button"
+                              onClick={() => setEditedPriority(p.value)}
+                              disabled={savingTask}
+                              className={`px-4 py-2 text-sm font-medium transition-all border-r last:border-r-0 border-border disabled:opacity-50 ${
+                                editedPriority === p.value
+                                  ? `${p.bgActive} ${p.color} border-l border-r`
+                                  : "bg-bg-primary text-text-secondary hover:bg-bg-tertiary hover:text-text-primary"
+                              }`}
+                            >
+                              {p.label}
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <span
+                          className={`px-2 py-0.5 text-xs rounded font-medium ${
+                            getPriorityBadge(primaryTask.priority).className
+                          }`}
+                        >
+                          {getPriorityBadge(primaryTask.priority).text}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Status */}
+                    <div>
+                      <span className="text-xs text-text-tertiary block mb-1">Status</span>
+                      {isEditingTask ? (
+                        <select
+                          value={editedStatus}
+                          onChange={(e) => setEditedStatus(e.target.value)}
+                          className="input text-sm pr-8"
+                          disabled={savingTask}
+                        >
+                          <option value="pending">Pending</option>
+                          <option value="done">Done</option>
+                          <option value="archived">Archived</option>
+                        </select>
+                      ) : (
                         <span
                           className={`px-2 py-0.5 text-xs rounded font-medium ${
                             primaryTask.status === "done" ? "badge-success" : "badge-warning"
@@ -362,17 +694,18 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, o
                         >
                           {primaryTask.status}
                         </span>
-                      </div>
-
-                      {primaryTask.ai_extracted && primaryTask.ai_confidence && (
-                        <div>
-                          <span className="text-xs text-text-tertiary block mb-1">AI Confidence</span>
-                          <span className="text-sm text-text-primary">
-                            {(primaryTask.ai_confidence * 100).toFixed(0)}%
-                          </span>
-                        </div>
                       )}
                     </div>
+
+                    {/* AI Confidence (read-only) */}
+                    {primaryTask.ai_extracted && primaryTask.ai_confidence && (
+                      <div>
+                        <span className="text-xs text-text-tertiary block mb-1">AI Confidence</span>
+                        <span className="text-sm text-text-primary">
+                          {(primaryTask.ai_confidence * 100).toFixed(0)}%
+                        </span>
+                      </div>
+                    )}
                   </div>
                 </>
               )}
@@ -440,18 +773,7 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, o
         </div>
 
         {/* Footer */}
-        <div className="border-t border-border-subtle px-6 py-4 flex justify-end gap-3">
-          {primaryTask && onEdit && (
-            <button
-              onClick={() => {
-                onEdit(primaryTask);
-                onClose();
-              }}
-              className="btn-primary"
-            >
-              Edit Task
-            </button>
-          )}
+        <div className="border-t border-border-subtle px-6 py-4 flex justify-end">
           <button onClick={onClose} className="btn-secondary">
             Close
           </button>

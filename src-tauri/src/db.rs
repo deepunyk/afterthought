@@ -24,6 +24,7 @@ pub struct Screenshot {
     pub status: String,
     pub extracted_text: Option<String>,
     pub category: Option<String>,
+    pub source: String,
     pub created_at: String,
 }
 
@@ -101,6 +102,26 @@ impl Database {
             .execute(pool)
             .await?;
 
+        // Migration: Add source column if it doesn't exist
+        let column_exists: bool = sqlx::query_scalar(
+            "SELECT COUNT(*) > 0 FROM pragma_table_info('screenshots') WHERE name='source'"
+        )
+        .fetch_one(pool)
+        .await?;
+
+        if !column_exists {
+            tracing::info!("Adding 'source' column to screenshots table");
+            sqlx::query(
+                r#"
+                ALTER TABLE screenshots
+                ADD COLUMN source TEXT DEFAULT 'initial_scan' CHECK(source IN ('watcher', 'initial_scan', 'manual'))
+                "#
+            )
+            .execute(pool)
+            .await?;
+            tracing::info!("Successfully added 'source' column");
+        }
+
         // Create settings table
         sqlx::query(
             r#"
@@ -156,6 +177,7 @@ impl Database {
                 user_notes TEXT,
                 device_type TEXT,
                 screen_resolution TEXT,
+                source TEXT DEFAULT 'initial_scan' CHECK(source IN ('watcher', 'initial_scan', 'manual')),
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP,
                 updated_at TEXT DEFAULT CURRENT_TIMESTAMP
             )
@@ -310,48 +332,60 @@ impl Database {
         Ok(())
     }
 
-    pub async fn insert_screenshot(&self, file_path: &str, filename: &str, file_size: Option<i64>) -> Result<String> {
+    pub async fn insert_screenshot(&self, file_path: &str, filename: &str, file_size: Option<i64>, source: &str) -> Result<String> {
         let id = uuid::Uuid::new_v4().to_string();
         let taken_at = chrono::Utc::now().to_rfc3339();
 
-        sqlx::query!(
+        sqlx::query(
             r#"
-            INSERT INTO screenshots (id, file_path, filename, file_size_bytes, taken_at, status, device_type)
-            VALUES (?, ?, ?, ?, ?, 'pending_ai', 'windows')
-            "#,
-            id,
-            file_path,
-            filename,
-            file_size,
-            taken_at
+            INSERT INTO screenshots (id, file_path, filename, file_size_bytes, taken_at, status, device_type, source)
+            VALUES (?, ?, ?, ?, ?, 'pending_ai', 'windows', ?)
+            "#
         )
+        .bind(&id)
+        .bind(file_path)
+        .bind(filename)
+        .bind(file_size)
+        .bind(&taken_at)
+        .bind(source)
         .execute(&self.pool)
         .await
         .context("Failed to insert screenshot")?;
 
-        tracing::info!("Inserted screenshot: {} ({})", filename, id);
+        tracing::info!("Inserted screenshot: {} ({}) [source: {}]", filename, id, source);
 
         Ok(id)
     }
 
     pub async fn get_screenshots(&self, limit: i64, offset: i64) -> Result<Vec<Screenshot>> {
-        let screenshots = sqlx::query_as!(
-            Screenshot,
+        let rows = sqlx::query(
             r#"
-            SELECT id as "id!", file_path as "file_path!", filename as "filename!",
-                   file_size_bytes, taken_at as "taken_at!", status as "status!",
-                   extracted_text, category, created_at as "created_at!"
+            SELECT id, file_path, filename, file_size_bytes, taken_at, status,
+                   extracted_text, category, source, created_at
             FROM screenshots
-            WHERE NOT is_archived
+            WHERE NOT is_archived AND source = 'watcher'
             ORDER BY taken_at DESC
             LIMIT ? OFFSET ?
-            "#,
-            limit,
-            offset
+            "#
         )
+        .bind(limit)
+        .bind(offset)
         .fetch_all(&self.pool)
         .await
         .context("Failed to fetch screenshots")?;
+
+        let screenshots: Vec<Screenshot> = rows.iter().map(|row| Screenshot {
+            id: row.get("id"),
+            file_path: row.get("file_path"),
+            filename: row.get("filename"),
+            file_size_bytes: row.get("file_size_bytes"),
+            taken_at: row.get("taken_at"),
+            status: row.get("status"),
+            extracted_text: row.get("extracted_text"),
+            category: row.get("category"),
+            source: row.get("source"),
+            created_at: row.get("created_at"),
+        }).collect();
 
         Ok(screenshots)
     }
@@ -362,7 +396,7 @@ impl Database {
         extracted_text: &str,
         category: &str,
     ) -> Result<()> {
-        sqlx::query!(
+        sqlx::query(
             r#"
             UPDATE screenshots
             SET extracted_text = ?,
@@ -371,11 +405,11 @@ impl Database {
                 processed_at = CURRENT_TIMESTAMP,
                 updated_at = CURRENT_TIMESTAMP
             WHERE id = ?
-            "#,
-            extracted_text,
-            category,
-            screenshot_id
+            "#
         )
+        .bind(extracted_text)
+        .bind(category)
+        .bind(screenshot_id)
         .execute(&self.pool)
         .await
         .context("Failed to update screenshot AI results")?;
@@ -384,22 +418,33 @@ impl Database {
     }
 
     pub async fn get_pending_screenshots(&self, limit: i64) -> Result<Vec<Screenshot>> {
-        let screenshots = sqlx::query_as!(
-            Screenshot,
+        let rows = sqlx::query(
             r#"
-            SELECT id as "id!", file_path as "file_path!", filename as "filename!",
-                   file_size_bytes, taken_at as "taken_at!", status as "status!",
-                   extracted_text, category, created_at as "created_at!"
+            SELECT id, file_path, filename, file_size_bytes, taken_at, status,
+                   extracted_text, category, source, created_at
             FROM screenshots
-            WHERE status = 'pending_ai'
+            WHERE status = 'pending_ai' AND source = 'watcher'
             ORDER BY taken_at DESC
             LIMIT ?
-            "#,
-            limit
+            "#
         )
+        .bind(limit)
         .fetch_all(&self.pool)
         .await
         .context("Failed to fetch pending screenshots")?;
+
+        let screenshots: Vec<Screenshot> = rows.iter().map(|row| Screenshot {
+            id: row.get("id"),
+            file_path: row.get("file_path"),
+            filename: row.get("filename"),
+            file_size_bytes: row.get("file_size_bytes"),
+            taken_at: row.get("taken_at"),
+            status: row.get("status"),
+            extracted_text: row.get("extracted_text"),
+            category: row.get("category"),
+            source: row.get("source"),
+            created_at: row.get("created_at"),
+        }).collect();
 
         Ok(screenshots)
     }
@@ -497,13 +542,13 @@ impl Database {
     }
 
     pub async fn delete_screenshot(&self, screenshot_id: &str) -> Result<()> {
-        sqlx::query!(
+        sqlx::query(
             r#"
             DELETE FROM screenshots
             WHERE id = ?
-            "#,
-            screenshot_id
+            "#
         )
+        .bind(screenshot_id)
         .execute(&self.pool)
         .await
         .context("Failed to delete screenshot")?;

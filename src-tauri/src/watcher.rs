@@ -59,10 +59,10 @@ async fn handle_new_screenshot(
     // Get file size
     let file_size = std::fs::metadata(path).ok().map(|m| m.len() as i64);
 
-    // Try to insert into database
+    // Try to insert into database with source="watcher"
     let db = state.db.lock().await;
     let insert_result = db
-        .insert_screenshot(&path_str, &filename, file_size)
+        .insert_screenshot(&path_str, &filename, file_size, "watcher")
         .await;
 
     let screenshot_id = match insert_result {
@@ -148,8 +148,8 @@ async fn scan_existing_screenshots(state: &AppState) -> Result<usize> {
 
                     let file_size = fs::metadata(&path).ok().map(|m| m.len() as i64);
 
-                    // Try to insert (will fail silently if already exists due to UNIQUE constraint)
-                    if db.insert_screenshot(&path_str, &filename, file_size).await.is_ok() {
+                    // Try to insert with source="initial_scan" (will fail silently if already exists due to UNIQUE constraint)
+                    if db.insert_screenshot(&path_str, &filename, file_size, "initial_scan").await.is_ok() {
                         count += 1;
                     }
                 }

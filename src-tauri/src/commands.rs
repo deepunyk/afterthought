@@ -273,8 +273,8 @@ pub async fn scan_for_screenshots(state: State<'_, AppState>) -> Result<usize, S
                             // Get file size and modified time
                             let file_size = fs::metadata(&path).ok().map(|m| m.len() as i64);
 
-                            // Try to insert (will fail if already exists due to UNIQUE constraint)
-                            if db.insert_screenshot(&path_str, &filename, file_size).await.is_ok() {
+                            // Try to insert with source="manual" (will fail if already exists due to UNIQUE constraint)
+                            if db.insert_screenshot(&path_str, &filename, file_size, "manual").await.is_ok() {
                                 count += 1;
                             }
                         }

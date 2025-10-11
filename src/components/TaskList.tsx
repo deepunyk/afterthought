@@ -29,6 +29,7 @@ export default function TaskList() {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalTasks, setTotalTasks] = useState(0);
   const tasksPerPage = 10;
+  const [showTasksTooltip, setShowTasksTooltip] = useState(false);
 
   useEffect(() => {
     loadTasks();
@@ -174,12 +175,24 @@ export default function TaskList() {
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-lg font-semibold text-text-primary">Tasks</h2>
-              <span
-                className="text-text-tertiary text-sm cursor-help"
-                title="Tasks extracted from your screenshots using AI. Mark them as complete or manage them here."
+              <div
+                className="relative"
+                onMouseEnter={() => setShowTasksTooltip(true)}
+                onMouseLeave={() => setShowTasksTooltip(false)}
               >
-                ℹ️
-              </span>
+                <svg
+                  className="w-4 h-4 text-text-tertiary cursor-help hover:text-text-secondary transition-colors"
+                  fill="currentColor"
+                  viewBox="0 0 20 20"
+                >
+                  <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clipRule="evenodd" />
+                </svg>
+                {showTasksTooltip && (
+                  <div className="absolute left-0 top-6 z-50 w-64 p-2 bg-bg-elevated border border-border-subtle rounded-lg shadow-lg text-xs text-text-secondary">
+                    Tasks extracted from your screenshots using AI. Mark them as complete or manage them here.
+                  </div>
+                )}
+              </div>
             </div>
             <p className="text-sm text-text-tertiary mt-1">
               {pendingCount} pending, {doneCount} completed

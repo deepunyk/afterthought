@@ -1,4 +1,5 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { useEffect, useState } from "react";
 import ReminderInput from "./ReminderInput";
 import DateTimePicker from "./DateTimePicker";
@@ -62,6 +63,7 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, o
   const [editedStatus, setEditedStatus] = useState("pending");
   const [categories, setCategories] = useState<any[]>([]);
   const [savingTask, setSavingTask] = useState(false);
+  const [expandedScreenshot, setExpandedScreenshot] = useState(false);
 
   // If we have a task but no screenshot, try to load the related screenshot
   useEffect(() => {
@@ -88,6 +90,16 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, o
   // Load categories for task editing
   useEffect(() => {
     loadCategories();
+
+    // Listen for category updates
+    const categoryUpdateUnlisten = listen("categories-updated", () => {
+      console.log("UnifiedDetail: categories-updated event received");
+      loadCategories();
+    });
+
+    return () => {
+      categoryUpdateUnlisten.then((fn) => fn());
+    };
   }, []);
 
   // Initialize task editing fields
@@ -135,7 +147,10 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, o
           return;
         }
 
-        if (isEditingNotes) {
+        if (expandedScreenshot) {
+          setExpandedScreenshot(false);
+          e.preventDefault();
+        } else if (isEditingNotes) {
           const currentScreenshot = screenshot || relatedScreenshot;
           setNotes(currentScreenshot?.user_notes || "");
           setIsEditingNotes(false);
@@ -185,7 +200,7 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, o
 
     window.addEventListener("keydown", handleKeydown);
     return () => window.removeEventListener("keydown", handleKeydown);
-  }, [onClose, isEditingNotes, isEditingTask, notes, editedTitle, editedDescription, editedCategory, editedDueDate, editedPriority, editedStatus, onNext, onPrev, hasNext, hasPrev, primaryTask]);
+  }, [onClose, isEditingNotes, isEditingTask, notes, editedTitle, editedDescription, editedCategory, editedDueDate, editedPriority, editedStatus, onNext, onPrev, hasNext, hasPrev, primaryTask, expandedScreenshot]);
 
   const loadRelatedScreenshot = async (screenshotId: string) => {
     setLoading(true);
@@ -313,7 +328,8 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, o
         description: editedDescription !== task.description ? (editedDescription || null) : null,
         category: editedCategory !== task.category ? (editedCategory || null) : null,
         dueDate: editedDueDate !== task.due_date ? (editedDueDate || null) : null,
-        reminderAt: editedReminderAt !== task.reminder_at ? editedReminderAt : undefined,
+        // Always send reminder value to ensure it gets updated properly
+        reminderAt: editedReminderAt,
         priority: editedPriority !== task.priority ? editedPriority : null,
         status: editedStatus !== task.status ? editedStatus : null,
       });
@@ -473,10 +489,26 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, o
             {/* Screenshot Column */}
             {displayScreenshot && (
               <div>
-                <h3 className="text-sm font-medium text-text-secondary mb-3">
-                  Screenshot
-                </h3>
-                <div className="bg-bg-tertiary rounded-lg overflow-hidden border border-border-subtle">
+                <div className="flex items-center justify-between mb-3">
+                  <h3 className="text-sm font-medium text-text-secondary">
+                    Screenshot
+                  </h3>
+                  <button
+                    onClick={() => setExpandedScreenshot(true)}
+                    className="text-xs text-accent hover:text-accent-hover transition-colors flex items-center gap-1"
+                    title="View full size"
+                  >
+                    <svg className="w-4 h-4" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
+                      <path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0zM10 7v6m3-3H7"></path>
+                    </svg>
+                    Expand
+                  </button>
+                </div>
+                <div
+                  className="bg-bg-tertiary rounded-lg overflow-hidden border border-border-subtle cursor-pointer hover:border-accent transition-colors"
+                  onClick={() => setExpandedScreenshot(true)}
+                  title="Click to expand"
+                >
                   <img
                     src={convertFileSrc(displayScreenshot.file_path)}
                     alt={displayScreenshot.filename}
@@ -881,6 +913,30 @@ export default function UnifiedDetail({ screenshot, task, tasks = [], onClose, o
           </button>
         </div>
       </div>
+
+      {/* Expanded Screenshot Lightbox */}
+      {expandedScreenshot && displayScreenshot && (
+        <div
+          className="fixed inset-0 bg-black/95 backdrop-blur-sm flex items-center justify-center z-[60] p-4"
+          onClick={() => setExpandedScreenshot(false)}
+        >
+          <div className="relative max-w-full max-h-full flex items-center justify-center">
+            <button
+              onClick={() => setExpandedScreenshot(false)}
+              className="absolute top-4 right-4 text-white hover:text-gray-300 text-3xl leading-none transition-colors z-10"
+              title="Close (Esc)"
+            >
+              ×
+            </button>
+            <img
+              src={convertFileSrc(displayScreenshot.file_path)}
+              alt={displayScreenshot.filename}
+              className="max-w-full max-h-[90vh] object-contain"
+              onClick={(e) => e.stopPropagation()}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

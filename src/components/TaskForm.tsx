@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import ReminderInput from "./ReminderInput";
 import DateTimePicker from "./DateTimePicker";
 
@@ -52,17 +53,21 @@ export default function TaskForm({ task, screenshotId, onClose, onSuccess }: Tas
 
   useEffect(() => {
     loadCategories();
+
+    // Listen for category updates
+    const categoryUpdateUnlisten = listen("categories-updated", () => {
+      console.log("TaskForm: categories-updated event received");
+      loadCategories();
+    });
+
+    return () => {
+      categoryUpdateUnlisten.then((fn) => fn());
+    };
   }, []);
 
   // Handle ESC key press, Ctrl+Enter for submit, and 1/2/3 for priority
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Don't trigger shortcuts if user is typing in a textarea/input (except for Ctrl+Enter)
-      const isTyping = (e.target as HTMLElement)?.tagName === 'TEXTAREA' ||
-                       ((e.target as HTMLElement)?.tagName === 'INPUT' &&
-                        (e.target as HTMLInputElement)?.type !== 'button' &&
-                        (e.target as HTMLInputElement)?.type !== 'submit');
-
       if (e.key === "Escape") {
         // Check if a date picker is open or we're focused on a date picker input
         const datePickerOpen = document.querySelector('.react-datepicker-popper');
@@ -114,7 +119,8 @@ export default function TaskForm({ task, screenshotId, onClose, onSuccess }: Tas
           dueDate: dueDate !== task.due_date ? (dueDate || null) : null,
           priority: priority !== task.priority ? priority : null,
           status: status !== task.status ? status : null,
-          reminderAt: reminderAt !== task.reminder_at ? reminderAt : undefined,
+          // Always send reminder value to ensure it gets updated properly
+          reminderAt: reminderAt,
         });
       } else {
         // Create new task

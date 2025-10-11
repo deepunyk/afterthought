@@ -173,6 +173,7 @@ pub async fn get_tasks(
 
 #[tauri::command]
 pub async fn update_task_status(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     task_id: String,
     status: String,
@@ -180,7 +181,16 @@ pub async fn update_task_status(
     let db = state.db.lock().await;
     db.update_task_status(&task_id, &status)
         .await
-        .map_err(|e| format!("Failed to update task: {}", e))
+        .map_err(|e| format!("Failed to update task: {}", e))?;
+
+    drop(db);
+
+    // Emit event to refresh UI
+    if let Err(e) = app.emit("task-updated", &task_id) {
+        tracing::warn!("Failed to emit task-updated event: {}", e);
+    }
+
+    Ok(())
 }
 
 #[tauri::command]

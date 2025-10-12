@@ -201,6 +201,33 @@
              success-glow 0.8s ease-out;
 }
 
+@keyframes task-complete-smooth {
+  0% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  20% {
+    transform: scale(1.01);
+    opacity: 0.95;
+  }
+  40% {
+    transform: scale(0.99);
+    opacity: 0.9;
+  }
+  60% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-task-complete-smooth {
+  animation: task-complete-smooth 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
 .animate-checkmark-pop {
   animation: checkmark-pop 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
 }

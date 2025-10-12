@@ -752,8 +752,8 @@ function App() {
                       {paginatedScreenshots.map((screenshot) => (
                         <div
                           key={screenshot.id}
-                          className={`group relative rounded-lg overflow-hidden cursor-pointer transition-all hover:ring-2 hover:ring-accent ${
-                            selectedScreenshots.has(screenshot.id) ? 'ring-2 ring-accent' : ''
+                          className={`group relative rounded-lg overflow-hidden cursor-pointer transition-all hover:ring-1 hover:ring-accent/50 ${
+                            selectedScreenshots.has(screenshot.id) ? 'ring-1 ring-accent/50' : ''
                           }`}
                           onClick={() => !bulkSelectMode && openScreenshotDetail(screenshot)}
                         >

@@ -365,7 +365,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
 
     setSavingTask(true);
     try {
-      // Build the update object
+      // Build the update object - match TaskForm's approach for consistency
       const updatePayload: any = {
         taskId: task.id,
         title: editedTitle !== task.title ? editedTitle : null,
@@ -374,16 +374,10 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
         category: editedCategory !== (task.category || "") ? (editedCategory || null) : null,
         priority: editedPriority !== task.priority ? editedPriority : null,
         status: editedStatus !== task.status ? editedStatus : null,
+        dueDate: editedDueDate !== task.due_date ? (editedDueDate || null) : null,
+        // Always send reminder value to ensure it gets updated properly
+        reminderAt: editedReminderAt,
       };
-
-      // Always include dueDate and reminderAt if they changed (Option<Option<T>> pattern)
-      // This ensures proper handling of null values
-      if (editedDueDate !== (task.due_date || null)) {
-        updatePayload.dueDate = editedDueDate;
-      }
-      if (editedReminderAt !== (task.reminder_at || null)) {
-        updatePayload.reminderAt = editedReminderAt;
-      }
 
       console.log("Saving task with payload:", updatePayload);
       console.log("Current task reminder_at:", task.reminder_at);

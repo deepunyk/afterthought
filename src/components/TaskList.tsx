@@ -53,6 +53,7 @@ export default function TaskList() {
   const [focusedTaskIndex, setFocusedTaskIndex] = useState<number>(-1);
   const [hoveredTaskId, setHoveredTaskId] = useState<string | null>(null);
   const [completingTaskIds, setCompletingTaskIds] = useState<Set<string>>(new Set());
+  const [checkboxTooltipId, setCheckboxTooltipId] = useState<string | null>(null);
 
   const isToday = (dateString: string | null): boolean => {
     if (!dateString) return false;
@@ -709,14 +710,14 @@ export default function TaskList() {
               return (
                 <div
                 key={task.id}
-                className={`group border rounded-lg p-4 hover:bg-surface-hover transition-all cursor-pointer ${
+                className={`group border rounded-lg p-4 hover:bg-surface-hover transition-all duration-200 cursor-pointer ${
                   task.status === "done" ? "border-border-subtle opacity-75" :
                   taskOverdue ? "border-error/40 bg-error/5" :
                   taskToday ? "border-info/40 bg-info/5" :
                   "border-border-subtle"
                 } ${selectedTasks.has(task.id) ? 'bg-accent/5 border-accent' : ''}
-                  ${isFocused ? 'ring-2 ring-accent border-accent' : ''}
-                  ${isCompleting ? 'animate-task-complete' : ''}`}
+                  ${isFocused ? 'ring-1 ring-accent/50 border-accent/50' : ''}
+                  ${isCompleting ? 'animate-task-complete-smooth' : ''}`}
                 onClick={() => {
                   if (!bulkSelectMode) {
                     setFocusedTaskIndex(index);
@@ -744,31 +745,41 @@ export default function TaskList() {
 
                   {/* Completion Checkbox */}
                   {!bulkSelectMode && (
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        toggleTask(task.id, task.status);
-                      }}
-                      className={`mt-1 flex-shrink-0 w-5 h-5 rounded border-2 flex items-center justify-center transition-all ${
-                        task.status === "done"
-                          ? "bg-success border-success"
-                          : "border-border-emphasis hover:border-accent"
-                      }`}
-                    >
-                      {task.status === "done" && (
-                        <svg
-                          className={`w-3 h-3 text-white ${isCompleting ? 'animate-checkmark-pop' : ''}`}
-                          fill="none"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth="2"
-                          viewBox="0 0 24 24"
-                          stroke="currentColor"
-                        >
-                          <path d="M5 13l4 4L19 7"></path>
-                        </svg>
+                    <div className="relative">
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleTask(task.id, task.status);
+                        }}
+                        onMouseEnter={() => setCheckboxTooltipId(task.id)}
+                        onMouseLeave={() => setCheckboxTooltipId(null)}
+                        className={`mt-1 flex-shrink-0 w-5 h-5 rounded border-2 flex items-center justify-center transition-all ${
+                          task.status === "done"
+                            ? "bg-success border-success"
+                            : "border-border-emphasis hover:border-accent"
+                        }`}
+                      >
+                        {task.status === "done" && (
+                          <svg
+                            className={`w-3 h-3 text-white ${isCompleting ? 'animate-checkmark-pop' : ''}`}
+                            fill="none"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            strokeWidth="2"
+                            viewBox="0 0 24 24"
+                            stroke="currentColor"
+                          >
+                            <path d="M5 13l4 4L19 7"></path>
+                          </svg>
+                        )}
+                      </button>
+                      {checkboxTooltipId === task.id && (
+                        <div className="absolute left-0 top-8 z-50 px-2 py-1 bg-bg-elevated border border-border-subtle rounded shadow-lg text-xs text-text-secondary">
+                          <div className="whitespace-nowrap">{task.status === "done" ? "Mark as pending" : "Mark as done"}</div>
+                          <div className="text-[10px] text-text-tertiary mt-0.5">Press <kbd className="px-1 py-0.5 bg-bg-tertiary rounded border border-border-subtle font-mono">D</kbd></div>
+                        </div>
                       )}
-                    </button>
+                    </div>
                   )}
 
                   {/* Task Content */}
@@ -784,9 +795,20 @@ export default function TaskList() {
                         </h3>
                       </div>
 
-                      {/* Quick Actions (visible on hover) */}
-                      {hoveredTaskId === task.id && !bulkSelectMode && (
-                        <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <div className="flex items-center gap-2">
+                        {/* Priority Badge */}
+                        {task.priority > 0 && (
+                          <span
+                            className={`px-2 py-0.5 text-xs rounded flex-shrink-0 font-medium ${
+                              getPriorityBadge(task.priority).className
+                            }`}
+                          >
+                            {getPriorityBadge(task.priority).text}
+                          </span>
+                        )}
+
+                        {/* Delete Button (visible on hover) */}
+                        {hoveredTaskId === task.id && !bulkSelectMode && (
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
@@ -794,26 +816,15 @@ export default function TaskList() {
                                 deleteTask(task.id);
                               }
                             }}
-                            className="p-1 hover:bg-error/10 rounded text-error transition-colors"
+                            className="p-1 text-error/70 hover:text-error hover:bg-error/10 rounded transition-all opacity-0 group-hover:opacity-100"
                             title="Delete task (Del)"
                           >
                             <svg className="w-4 h-4" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
                               <path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
                             </svg>
                           </button>
-                        </div>
-                      )}
-
-                      {/* Priority Badge */}
-                      {task.priority > 0 && (
-                        <span
-                          className={`px-2 py-0.5 text-xs rounded flex-shrink-0 font-medium ${
-                            getPriorityBadge(task.priority).className
-                          }`}
-                        >
-                          {getPriorityBadge(task.priority).text}
-                        </span>
-                      )}
+                        )}
+                      </div>
                     </div>
 
                     {task.description && (

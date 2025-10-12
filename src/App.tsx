@@ -508,49 +508,64 @@ function App() {
   return (
     <div className="flex flex-col h-screen bg-bg-primary">
       {/* Header */}
-      <header className="bg-bg-secondary border-b border-border-subtle">
-        <div className="px-6 py-4 flex items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-bold text-text-primary">Afterthought</h1>
-            <p className="text-sm text-text-tertiary mt-1">
-              Screenshots that remember, so you don't have to.
-            </p>
+      <header className="flex-shrink-0 bg-bg-secondary/95 backdrop-blur-md border-b border-border-subtle sticky top-0 z-10">
+        <div className="px-6 py-3.5 flex items-center justify-between">
+          {/* Left - Logo & Title */}
+          <div className="flex items-center gap-2.5">
+            <div className="w-7 h-7 rounded-md bg-gradient-to-br from-[#667eea] to-[#764ba2] flex items-center justify-center">
+              <svg className="w-4 h-4 text-white" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <rect x="5" y="4" width="14" height="14" rx="1.5" stroke="currentColor" strokeWidth="2.5" opacity="0.4"/>
+                <rect x="4" y="6" width="14" height="14" rx="1.5" stroke="currentColor" strokeWidth="2.5" opacity="0.7"/>
+                <rect x="6" y="8" width="14" height="14" rx="1.5" stroke="currentColor" strokeWidth="2.5"/>
+              </svg>
+            </div>
+            <h1 className="text-base font-semibold text-text-primary tracking-tight">
+              Afterthought
+            </h1>
           </div>
-          <div className="flex items-center gap-4">
+
+          {/* Right - Actions */}
+          <div className="flex items-center gap-2">
+            {/* Search Button */}
+            <button
+              onClick={() => setShowSearch(true)}
+              className="flex items-center gap-2 px-3 py-1.5 text-sm text-text-secondary hover:text-text-primary bg-bg-tertiary/50 hover:bg-bg-tertiary rounded-lg transition-all border border-border-subtle"
+              title="Search (Ctrl+K)"
+            >
+              <svg className="w-4 h-4" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
+                <path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+              </svg>
+              <span className="text-xs">Search</span>
+            </button>
+
+            {/* Divider */}
+            <div className="w-px h-5 bg-border-subtle"></div>
+
+            {/* Shortcuts Button */}
             <button
               onClick={() => setShowKeyboardShortcuts(true)}
-              className="p-2 text-text-secondary hover:text-text-primary hover:bg-bg-tertiary rounded-lg transition-all group"
-              title="Keyboard shortcuts (press '?')"
+              className="p-2 text-text-secondary hover:text-text-primary hover:bg-bg-tertiary rounded-lg transition-all"
+              title="Keyboard shortcuts (?)"
             >
-              <svg
-                className="w-5 h-5"
-                fill="none"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
+              <svg className="w-5 h-5" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
                 <rect x="2" y="5" width="20" height="14" rx="2" />
-                <line x1="6" y1="10" x2="6" y2="10" />
-                <line x1="10" y1="10" x2="10" y2="10" />
-                <line x1="14" y1="10" x2="14" y2="10" />
-                <line x1="18" y1="10" x2="18" y2="10" />
-                <line x1="6" y1="14" x2="6" y2="14" />
-                <line x1="10" y1="14" x2="10" y2="14" />
-                <line x1="14" y1="14" x2="14" y2="14" />
-                <line x1="18" y1="14" x2="18" y2="14" />
-                <line x1="8" y1="14" x2="16" y2="14" strokeWidth="3" />
+                <path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8" strokeWidth="2.5" />
               </svg>
             </button>
+
+            {/* Settings Button */}
             <button
               onClick={() => {
                 setShowSettings(true);
-                checkApiKey(); // Refresh status when opening settings
+                checkApiKey();
               }}
-              className="btn-ghost"
+              className="p-2 text-text-secondary hover:text-text-primary hover:bg-bg-tertiary rounded-lg transition-all"
+              title="Settings"
             >
-              ⚙️ Settings
+              <svg className="w-5 h-5" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
+                <path d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+                <path d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+              </svg>
             </button>
           </div>
         </div>
@@ -648,9 +663,12 @@ function App() {
                     {bulkSelectMode && selectedScreenshots.size > 0 && (
                       <button
                         onClick={deleteSelectedScreenshots}
-                        className="btn-ghost text-sm text-error"
+                        className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-error hover:bg-error/10 rounded-lg transition-all"
                       >
-                        🗑️ Delete ({selectedScreenshots.size})
+                        <svg className="w-4 h-4" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
+                          <path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                        </svg>
+                        Delete ({selectedScreenshots.size})
                       </button>
                     )}
                     <button
@@ -775,8 +793,8 @@ function App() {
                               onError={(e) => {
                                 e.currentTarget.style.display = 'none';
                                 const fallback = document.createElement('div');
-                                fallback.className = 'w-full h-full flex items-center justify-center text-text-tertiary text-4xl';
-                                fallback.textContent = '📷';
+                                fallback.className = 'w-full h-full flex items-center justify-center bg-bg-tertiary';
+                                fallback.innerHTML = `<svg class="w-12 h-12 text-text-tertiary" viewBox="0 0 24 24" fill="none"><rect x="4" y="3" width="16" height="16" rx="2" stroke="currentColor" stroke-width="2.2" opacity="0.35"/><rect x="3" y="6" width="16" height="16" rx="2" stroke="currentColor" stroke-width="2.2" opacity="0.65"/><rect x="5" y="9" width="16" height="16" rx="2" stroke="currentColor" stroke-width="2.4" opacity="1"/></svg>`;
                                 e.currentTarget.parentElement?.appendChild(fallback);
                               }}
                             />

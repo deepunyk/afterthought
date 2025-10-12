@@ -202,8 +202,8 @@ export default function TaskList() {
           return;
         }
 
-        // 'x' or Space - toggle completion
-        if ((e.key === 'x' || e.key === ' ') && focusedTaskIndex >= 0) {
+        // 'd' or Space - toggle completion
+        if ((e.key === 'd' || e.key === ' ') && focusedTaskIndex >= 0) {
           e.preventDefault();
           const task = tasks[focusedTaskIndex];
           if (task) {
@@ -490,9 +490,12 @@ export default function TaskList() {
             {bulkSelectMode && selectedTasks.size > 0 && (
               <button
                 onClick={deleteSelectedTasks}
-                className="btn-ghost text-sm text-error"
+                className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-error hover:bg-error/10 rounded-lg transition-all"
               >
-                🗑️ Delete ({selectedTasks.size})
+                <svg className="w-4 h-4" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
+                  <path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                </svg>
+                Delete ({selectedTasks.size})
               </button>
             )}
             <button
@@ -649,7 +652,7 @@ export default function TaskList() {
       </div>
 
       {/* Task List - Scrollable */}
-      <div className="flex-1 overflow-y-auto">
+      <div className="flex-1 overflow-y-auto p-0.5">
         {loading ? (
           <div className="empty-state">
             <div className="animate-pulse">Loading tasks...</div>
@@ -672,11 +675,11 @@ export default function TaskList() {
                   <span className="text-[11px]">New task</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <kbd className="px-2 py-1 bg-bg-tertiary rounded border border-border-subtle font-mono text-[10px]">J/K</kbd>
+                  <kbd className="px-2 py-1 bg-bg-tertiary rounded border border-border-subtle font-mono text-[10px]">↑/↓</kbd>
                   <span className="text-[11px]">Navigate</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <kbd className="px-2 py-1 bg-bg-tertiary rounded border border-border-subtle font-mono text-[10px]">X</kbd>
+                  <kbd className="px-2 py-1 bg-bg-tertiary rounded border border-border-subtle font-mono text-[10px]">D</kbd>
                   <span className="text-[11px]">Complete</span>
                 </div>
                 <div className="flex items-center gap-2">
@@ -695,7 +698,7 @@ export default function TaskList() {
             </div>
           </div>
         ) : (
-          <div className="space-y-3">
+          <div className="space-y-3 px-0.5">
             {tasks.map((task, index) => {
               const taskOverdue = isOverdue(task);
               const taskToday = isToday(task.due_date) && task.status !== "done";
@@ -712,6 +715,7 @@ export default function TaskList() {
                   taskToday ? "border-info/40 bg-info/5" :
                   "border-border-subtle"
                 } ${selectedTasks.has(task.id) ? 'bg-accent/5 border-accent' : ''}
+                  ${isFocused ? 'ring-2 ring-accent border-accent' : ''}
                   ${isCompleting ? 'animate-task-complete' : ''}`}
                 onClick={() => {
                   if (!bulkSelectMode) {
@@ -791,7 +795,7 @@ export default function TaskList() {
                               }
                             }}
                             className="p-1 hover:bg-error/10 rounded text-error transition-colors"
-                            title="Delete (Del)"
+                            title="Delete task (Del)"
                           >
                             <svg className="w-4 h-4" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
                               <path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>

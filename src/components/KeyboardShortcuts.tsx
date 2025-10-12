@@ -53,6 +53,20 @@ export default function KeyboardShortcuts({ onClose }: KeyboardShortcutsProps) {
             </div>
           </div>
 
+          {/* Task List */}
+          <div className="bg-bg-secondary rounded-lg p-4 border border-border-subtle">
+            <h3 className="text-sm font-semibold text-text-primary mb-3 flex items-center gap-2">
+              <span className="w-1.5 h-1.5 rounded-full bg-accent"></span>
+              Task List
+            </h3>
+            <div className="space-y-2">
+              <ShortcutRow keys={["↑", "↓"]} description="Navigate tasks" />
+              <ShortcutRow keys={["D"]} description="Toggle complete" />
+              <ShortcutRow keys={["Enter"]} description="Open task" />
+              <ShortcutRow keys={["Del"]} description="Delete task" />
+            </div>
+          </div>
+
           {/* Screenshot navigation */}
           <div className="bg-bg-secondary rounded-lg p-4 border border-border-subtle">
             <h3 className="text-sm font-semibold text-text-primary mb-3 flex items-center gap-2">

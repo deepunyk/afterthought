@@ -10,21 +10,18 @@
   <!-- Rounded square background -->
   <rect width="1024" height="1024" rx="200" fill="url(#grad)"/>
 
-  <!-- Brain/thought icon representation -->
-  <g transform="translate(312, 312)">
-    <!-- Brain outline -->
-    <path d="M200,50 C250,50 300,75 320,120 C340,165 330,220 300,250 C330,280 340,335 320,380 C300,425 250,450 200,450 C150,450 100,425 80,380 C60,335 70,280 100,250 C70,220 60,165 80,120 C100,75 150,50 200,50 Z"
-          fill="none" stroke="white" stroke-width="24" opacity="0.9"/>
+  <!-- Minimalist overlapping frames icon (representing layered screenshots/memories) -->
+  <g transform="translate(512, 512)">
+    <!-- Back frame (faded) -->
+    <rect x="-160" y="-200" width="380" height="380" rx="24"
+          fill="none" stroke="white" stroke-width="56" stroke-linecap="round" opacity="0.4"/>
 
-    <!-- Thought cloud circles -->
-    <circle cx="320" cy="100" r="30" fill="white" opacity="0.8"/>
-    <circle cx="360" cy="60" r="20" fill="white" opacity="0.7"/>
-    <circle cx="390" cy="30" r="12" fill="white" opacity="0.6"/>
+    <!-- Middle frame -->
+    <rect x="-190" y="-140" width="380" height="380" rx="24"
+          fill="none" stroke="white" stroke-width="56" stroke-linecap="round" opacity="0.7"/>
 
-    <!-- Inner brain details -->
-    <path d="M150,150 Q180,180 150,210" fill="none" stroke="white" stroke-width="16" opacity="0.7"/>
-    <path d="M250,150 Q220,180 250,210" fill="none" stroke="white" stroke-width="16" opacity="0.7"/>
-    <path d="M150,260 Q180,290 150,320" fill="none" stroke="white" stroke-width="16" opacity="0.7"/>
-    <path d="M250,260 Q220,290 250,320" fill="none" stroke="white" stroke-width="16" opacity="0.7"/>
+    <!-- Front frame (brightest) -->
+    <rect x="-160" y="-80" width="380" height="380" rx="24"
+          fill="none" stroke="white" stroke-width="60" stroke-linecap="round"/>
   </g>
 </svg>

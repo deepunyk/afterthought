@@ -79,7 +79,6 @@ function App() {
   const [showSearch, setShowSearch] = useState(false);
   const [showKeyboardShortcuts, setShowKeyboardShortcuts] = useState(false);
   const [pendingScreenshot, setPendingScreenshot] = useState<{id: string, filename: string, file_path: string} | null>(null);
-  const [apiKeyConfigured, setApiKeyConfigured] = useState<boolean | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   const addNotification = (notification: Omit<NotificationData, "id" | "timestamp">) => {
@@ -101,8 +100,7 @@ function App() {
       setIsLoading(true);
       await Promise.all([
         loadScreenshots(),
-        loadCategories(),
-        checkApiKey()
+        loadCategories()
       ]);
       setIsLoading(false);
     };
@@ -131,7 +129,7 @@ function App() {
 
     // Reload screenshots when window regains focus (for background app issue)
     // Use debouncing to avoid excessive reloads
-    let focusTimeout: NodeJS.Timeout;
+    let focusTimeout: number;
     const handleFocus = () => {
       clearTimeout(focusTimeout);
       focusTimeout = setTimeout(() => {
@@ -359,15 +357,6 @@ function App() {
     }
   };
 
-  const checkApiKey = async () => {
-    try {
-      const settings = await invoke<any>("get_settings");
-      setApiKeyConfigured(!!settings.openai_api_key);
-    } catch (error) {
-      console.error("Failed to check API key:", error);
-      setApiKeyConfigured(false);
-    }
-  };
 
   const openScreenshotDetail = async (screenshot: Screenshot) => {
     setSelectedScreenshot(screenshot);
@@ -555,10 +544,7 @@ function App() {
 
             {/* Settings Button */}
             <button
-              onClick={() => {
-                setShowSettings(true);
-                checkApiKey();
-              }}
+              onClick={() => setShowSettings(true)}
               className="p-2 text-text-secondary hover:text-text-primary hover:bg-bg-tertiary rounded-lg transition-all"
               title="Settings"
             >
@@ -881,10 +867,7 @@ function App() {
       </main>
 
       {/* Settings Modal */}
-      {showSettings && <Settings onClose={() => {
-        setShowSettings(false);
-        checkApiKey(); // Refresh API key status when closing settings
-      }} />}
+      {showSettings && <Settings onClose={() => setShowSettings(false)} />}
 
       {/* Keyboard Shortcuts Modal */}
       {showKeyboardShortcuts && (

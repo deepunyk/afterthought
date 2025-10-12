@@ -17,7 +17,8 @@
       "Bash(Select-Object -First 50)",
       "mcp__ide__getDiagnostics",
       "Bash(cargo check:*)",
-      "Bash(npx tsc:*)"
+      "Bash(npx tsc:*)",
+      "Bash(del:*)"
     ],
     "deny": [],
     "ask": []

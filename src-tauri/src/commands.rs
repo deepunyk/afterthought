@@ -511,18 +511,24 @@ pub async fn update_task(
     title: Option<String>,
     description: Option<String>,
     category: Option<String>,
-    due_date: Option<String>,
+    due_date: Option<Option<String>>,
     priority: Option<i64>,
     status: Option<String>,
     reminder_at: Option<Option<String>>,
 ) -> Result<(), String> {
+    tracing::info!(
+        "update_task called: task_id={}, reminder_at={:?}",
+        task_id,
+        reminder_at
+    );
+
     let db = state.db.lock().await;
     db.update_task_with_reminder(
         &task_id,
         title.as_deref(),
         description.as_deref(),
         category.as_deref(),
-        due_date.as_deref(),
+        due_date.as_ref().map(|d| d.as_deref()),
         priority,
         status.as_deref(),
         reminder_at.as_ref().map(|r| r.as_deref()),
@@ -833,6 +839,56 @@ pub async fn minimize_window(app: tauri::AppHandle) -> Result<(), String> {
             .map_err(|e| format!("Failed to minimize window: {}", e))?;
         tracing::info!("✅ Window minimized");
     }
+
+    Ok(())
+}
+
+/// Clear all screenshots and tasks (reset database)
+#[tauri::command]
+pub async fn clear_all_data(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let db = state.db.lock().await;
+
+    // Get all screenshot IDs before deletion
+    let screenshots = db.get_screenshots(10000, 0)
+        .await
+        .map_err(|e| format!("Failed to get screenshots: {}", e))?;
+
+    let screenshot_ids: Vec<String> = screenshots.iter().map(|s| s.id.clone()).collect();
+
+    // Get all task IDs
+    let tasks = db.get_tasks(None, 10000, 0)
+        .await
+        .map_err(|e| format!("Failed to get tasks: {}", e))?;
+
+    let task_ids: Vec<String> = tasks.iter().map(|t| t.id.clone()).collect();
+
+    // Delete all tasks
+    if !task_ids.is_empty() {
+        db.delete_tasks(&task_ids)
+            .await
+            .map_err(|e| format!("Failed to delete tasks: {}", e))?;
+        tracing::info!("Deleted {} tasks", task_ids.len());
+    }
+
+    // Delete all screenshots
+    if !screenshot_ids.is_empty() {
+        db.delete_screenshots(&screenshot_ids)
+            .await
+            .map_err(|e| format!("Failed to delete screenshots: {}", e))?;
+        tracing::info!("Deleted {} screenshots", screenshot_ids.len());
+    }
+
+    drop(db);
+
+    // Emit events to refresh UI
+    if let Err(e) = app.emit("data-cleared", ()) {
+        tracing::warn!("Failed to emit data-cleared event: {}", e);
+    }
+
+    tracing::info!("✅ All data cleared successfully");
 
     Ok(())
 }

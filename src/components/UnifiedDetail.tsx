@@ -59,13 +59,14 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
   const [editedTitle, setEditedTitle] = useState("");
   const [editedDescription, setEditedDescription] = useState("");
   const [editedCategory, setEditedCategory] = useState("");
-  const [editedDueDate, setEditedDueDate] = useState("");
+  const [editedDueDate, setEditedDueDate] = useState<string | null>(null);
   const [editedReminderAt, setEditedReminderAt] = useState<string | null>(null);
   const [editedPriority, setEditedPriority] = useState(1);
   const [editedStatus, setEditedStatus] = useState("pending");
   const [categories, setCategories] = useState<any[]>([]);
   const [savingTask, setSavingTask] = useState(false);
   const [expandedScreenshot, setExpandedScreenshot] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
 
   // If we have a task but no screenshot, try to load the related screenshot
   useEffect(() => {
@@ -106,7 +107,13 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
 
     // Listen for task updates to refresh the current task if it was updated elsewhere
     const taskUpdateUnlisten = listen("task-updated", async () => {
-      console.log("UnifiedDetail: task-updated event received");
+      console.log("UnifiedDetail: task-updated event received, justSaved:", justSaved);
+
+      // Skip refresh if we just saved (to prevent overwriting local changes)
+      if (justSaved) {
+        console.log("Skipping refresh because we just saved");
+        return;
+      }
 
       // If we're viewing a task, refresh it from backend to get latest data
       // BUT: Don't update editing fields if user is currently editing to avoid interference
@@ -127,7 +134,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
             setEditedTitle(updatedTask.title);
             setEditedDescription(updatedTask.description || "");
             setEditedCategory(updatedTask.category || "");
-            setEditedDueDate(updatedTask.due_date || "");
+            setEditedDueDate(updatedTask.due_date || null);
             setEditedReminderAt(updatedTask.reminder_at || null);
             setEditedPriority(updatedTask.priority);
             setEditedStatus(updatedTask.status);
@@ -142,7 +149,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
       categoryUpdateUnlisten.then((fn) => fn());
       taskUpdateUnlisten.then((fn) => fn());
     };
-  }, [task, isEditingTask]);
+  }, [task, isEditingTask, justSaved]);
 
   // Initialize task editing fields
   useEffect(() => {
@@ -150,7 +157,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
       setEditedTitle(task.title);
       setEditedDescription(task.description || "");
       setEditedCategory(task.category || "");
-      setEditedDueDate(task.due_date || "");
+      setEditedDueDate(task.due_date || null);
       setEditedReminderAt(task.reminder_at || null);
       setEditedPriority(task.priority);
       setEditedStatus(task.status);
@@ -358,37 +365,54 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
 
     setSavingTask(true);
     try {
-      await invoke("update_task", {
+      // Build the update object
+      const updatePayload: any = {
         taskId: task.id,
         title: editedTitle !== task.title ? editedTitle : null,
         // Normalize null to empty string for comparison to avoid unnecessary updates
         description: editedDescription !== (task.description || "") ? (editedDescription || null) : null,
         category: editedCategory !== (task.category || "") ? (editedCategory || null) : null,
-        dueDate: editedDueDate !== (task.due_date || "") ? (editedDueDate || null) : null,
         priority: editedPriority !== task.priority ? editedPriority : null,
         status: editedStatus !== task.status ? editedStatus : null,
-        // Conditionally include reminderAt only if it changed to ensure proper Option<Option<T>> handling
-        ...(editedReminderAt !== (task.reminder_at || null) ? { reminderAt: editedReminderAt } : {}),
-      });
+      };
+
+      // Always include dueDate and reminderAt if they changed (Option<Option<T>> pattern)
+      // This ensures proper handling of null values
+      if (editedDueDate !== (task.due_date || null)) {
+        updatePayload.dueDate = editedDueDate;
+      }
+      if (editedReminderAt !== (task.reminder_at || null)) {
+        updatePayload.reminderAt = editedReminderAt;
+      }
+
+      console.log("Saving task with payload:", updatePayload);
+      console.log("Current task reminder_at:", task.reminder_at);
+      console.log("Edited reminder_at:", editedReminderAt);
+
+      await invoke("update_task", updatePayload);
 
       // Update local task object to reflect changes immediately
-      const updates: Partial<Task> = {
+      Object.assign(task, {
         title: editedTitle,
         description: editedDescription || null,
         category: editedCategory || null,
-        due_date: editedDueDate || null,
+        due_date: editedDueDate,
+        reminder_at: editedReminderAt,
         priority: editedPriority,
         status: editedStatus,
-      };
+      });
 
-      // Only update reminder_at if it changed
-      if (editedReminderAt !== (task.reminder_at || null)) {
-        updates.reminder_at = editedReminderAt;
-      }
+      console.log("Task updated locally, new reminder_at:", task.reminder_at);
 
-      Object.assign(task, updates);
-
+      // Set flag to prevent immediate refresh from backend
+      setJustSaved(true);
       setIsEditingTask(false);
+
+      // Clear the flag after a short delay to allow normal refreshes again
+      setTimeout(() => {
+        setJustSaved(false);
+        console.log("justSaved flag cleared, normal refreshes enabled");
+      }, 1000);
     } catch (error) {
       console.error("Failed to save task:", error);
       alert(`Failed to save task: ${error}`);
@@ -402,7 +426,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
       setEditedTitle(task.title);
       setEditedDescription(task.description || "");
       setEditedCategory(task.category || "");
-      setEditedDueDate(task.due_date || "");
+      setEditedDueDate(task.due_date || null);
       setEditedReminderAt(task.reminder_at || null);
       setEditedPriority(task.priority);
       setEditedStatus(task.status);
@@ -866,7 +890,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                         {isEditingTask ? (
                           <DateTimePicker
                             selected={editedDueDate ? new Date(editedDueDate) : null}
-                            onChange={(date) => setEditedDueDate(date ? date.toISOString() : "")}
+                            onChange={(date) => setEditedDueDate(date ? date.toISOString() : null)}
                             placeholderText="Select due date and time"
                             disabled={savingTask}
                             className="text-sm"

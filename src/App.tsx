@@ -63,7 +63,6 @@ interface CustomCategory {
 function App() {
   const [allScreenshots, setAllScreenshots] = useState<Screenshot[]>([]); // All screenshots loaded
   const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
-  const [isWatching] = useState(true); // Auto-started by backend (read-only)
   const [showSettings, setShowSettings] = useState(false);
   const [processing, setProcessing] = useState<string | null>(null);
   const [processingResult, setProcessingResult] = useState<AnalysisResult | null>(null);
@@ -286,6 +285,20 @@ function App() {
       });
     });
 
+    // Listen for data clearing
+    const dataClearedUnlisten = listen("data-cleared", () => {
+      console.log("Data cleared, refreshing everything");
+      loadScreenshots();
+      // Close any open details
+      setSelectedScreenshot(null);
+      setSelectedTask(null);
+      setSelectedScreenshotTasks([]);
+      setSelectedScreenshots(new Set());
+      setBulkSelectMode(false);
+      setScreenshotsPage(1);
+      setCategoryFilter(null);
+    });
+
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("focus", handleFocus);
@@ -298,6 +311,7 @@ function App() {
       reminderUnlisten.then((fn) => fn());
       pendingScreenshotUnlisten.then((fn) => fn());
       taskUpdatedUnlisten.then((fn) => fn());
+      dataClearedUnlisten.then((fn) => fn());
     };
   }, []);
 
@@ -477,20 +491,6 @@ function App() {
             </p>
           </div>
           <div className="flex items-center gap-4">
-            {/* Watcher Status (read-only display) */}
-            <div
-              className="flex items-center gap-2 text-xs px-3 py-1.5"
-              title="Screenshot watcher is always active"
-            >
-              <div
-                className={`h-2 w-2 rounded-full ${
-                  isWatching ? "bg-success animate-pulse" : "bg-warning"
-                }`}
-              ></div>
-              <span className="text-text-tertiary">
-                {isWatching ? "Watching" : "Stopped"}
-              </span>
-            </div>
             <button
               onClick={() => setShowKeyboardShortcuts(true)}
               className="p-2 text-text-secondary hover:text-text-primary hover:bg-bg-tertiary rounded-lg transition-all group"

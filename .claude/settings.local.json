@@ -16,7 +16,8 @@
       "Bash(Select-String -Pattern \"error|warning|Finished\")",
       "Bash(Select-Object -First 50)",
       "mcp__ide__getDiagnostics",
-      "Bash(cargo check:*)"
+      "Bash(cargo check:*)",
+      "Bash(npx tsc:*)"
     ],
     "deny": [],
     "ask": []

@@ -1061,7 +1061,7 @@ impl Database {
         priority: Option<i64>,
         status: Option<&str>,
     ) -> Result<()> {
-        self.update_task_with_reminder(task_id, title, description, category, due_date, priority, status, None).await
+        self.update_task_with_reminder(task_id, title, description, category, due_date.map(Some), priority, status, None).await
     }
 
     /// Update an existing task with reminder
@@ -1071,7 +1071,7 @@ impl Database {
         title: Option<&str>,
         description: Option<&str>,
         category: Option<&str>,
-        due_date: Option<&str>,
+        due_date: Option<Option<&str>>,
         priority: Option<i64>,
         status: Option<&str>,
         reminder_at: Option<Option<&str>>,
@@ -1136,7 +1136,7 @@ impl Database {
 
         sql_query.execute(&self.pool).await?;
 
-        tracing::info!("Updated task: {} with reminder: {:?}", task_id, reminder_at);
+        tracing::info!("Updated task: {} with due_date: {:?}, reminder: {:?}", task_id, due_date, reminder_at);
 
         Ok(())
     }

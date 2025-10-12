@@ -56,6 +56,9 @@ export default function Settings({ onClose }: SettingsProps) {
   const [newCategoryColor, setNewCategoryColor] = useState(getRandomColor());
   const [showAddCategory, setShowAddCategory] = useState(false);
 
+  // Clear data state
+  const [clearingData, setClearingData] = useState(false);
+
   useEffect(() => {
     loadSettings();
     loadCategories();
@@ -221,6 +224,37 @@ export default function Settings({ onClose }: SettingsProps) {
     }
   };
 
+  const handleClearAllData = async () => {
+    const confirmation = window.confirm(
+      "⚠️ WARNING: This will permanently delete ALL screenshots and tasks from your database.\n\nThis action CANNOT be undone!\n\nAre you absolutely sure you want to continue?"
+    );
+
+    if (!confirmation) return;
+
+    // Second confirmation
+    const doubleCheck = window.confirm(
+      "This is your final warning. All data will be permanently deleted.\n\nClick OK to proceed with deletion."
+    );
+
+    if (!doubleCheck) return;
+
+    setClearingData(true);
+    setMessage(null);
+
+    try {
+      await invoke("clear_all_data");
+      setMessage({ type: "success", text: "✅ All data has been cleared successfully!" });
+
+      // Emit event to refresh UI
+      await emit("data-cleared");
+    } catch (error) {
+      console.error("Failed to clear data:", error);
+      setMessage({ type: "error", text: `Failed to clear data: ${error}` });
+    } finally {
+      setClearingData(false);
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50"
@@ -240,6 +274,21 @@ export default function Settings({ onClose }: SettingsProps) {
             ×
           </button>
         </div>
+
+        {/* Status Message - Sticky at top */}
+        {message && (
+          <div className="sticky top-0 z-10 px-6 pt-4">
+            <div
+              className={`p-4 rounded-lg border shadow-lg ${
+                message.type === "success"
+                  ? "bg-success-bg border-success/20 text-success"
+                  : "bg-error-bg border-error/20 text-error"
+              }`}
+            >
+              {message.text}
+            </div>
+          </div>
+        )}
 
         {/* Content (scrollable) */}
         <div className="flex-1 overflow-y-auto px-6 py-4 space-y-6">
@@ -297,19 +346,6 @@ export default function Settings({ onClose }: SettingsProps) {
             </div>
           </div>
 
-          {/* Status Message */}
-          {message && (
-            <div
-              className={`p-4 rounded-lg border ${
-                message.type === "success"
-                  ? "bg-success-bg border-success/20 text-success"
-                  : "bg-error-bg border-error/20 text-error"
-              }`}
-            >
-              {message.text}
-            </div>
-          )}
-
           {/* Info Section */}
           <div className="bg-info-bg border border-info/20 rounded-lg p-4">
             <h4 className="text-sm font-medium text-info mb-2">How it works</h4>
@@ -333,7 +369,7 @@ export default function Settings({ onClose }: SettingsProps) {
               {categories.map((category) => (
                 <div
                   key={category.id}
-                  className="border border-border-subtle rounded-lg p-3 bg-bg-tertiary"
+                  className="group border border-border-subtle rounded-lg p-3 bg-bg-tertiary hover:bg-bg-secondary hover:border-border transition-all"
                 >
                   {editingCategory?.id === category.id ? (
                     // Edit mode
@@ -346,6 +382,7 @@ export default function Settings({ onClose }: SettingsProps) {
                         }
                         className="input text-sm"
                         placeholder="Category name"
+                        autoFocus
                       />
                       <textarea
                         value={editingCategory.prompt}
@@ -362,7 +399,7 @@ export default function Settings({ onClose }: SettingsProps) {
                           setEditingCategory({ ...editingCategory, color })
                         }
                       />
-                      <label className="flex items-center gap-2 text-sm">
+                      <label className="flex items-center gap-2 text-sm cursor-pointer">
                         <input
                           type="checkbox"
                           checked={editingCategory.creates_tasks}
@@ -372,17 +409,17 @@ export default function Settings({ onClose }: SettingsProps) {
                               creates_tasks: e.target.checked,
                             })
                           }
-                          className="w-4 h-4"
+                          className="w-4 h-4 cursor-pointer"
                         />
                         <span className="text-text-secondary">Create tasks for this category</span>
                       </label>
                       <div className="flex gap-2">
-                        <button onClick={handleUpdateCategory} className="btn-primary text-xs">
-                          Save
+                        <button onClick={handleUpdateCategory} className="btn-primary text-sm flex-1">
+                          Save Changes
                         </button>
                         <button
                           onClick={() => setEditingCategory(null)}
-                          className="btn-secondary text-xs"
+                          className="btn-secondary text-sm"
                         >
                           Cancel
                         </button>
@@ -390,42 +427,56 @@ export default function Settings({ onClose }: SettingsProps) {
                     </div>
                   ) : (
                     // View mode
-                    <div>
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex-1">
-                          <div className="flex items-center gap-2 mb-1">
-                            <div
-                              className="w-4 h-4 rounded border border-border-subtle flex-shrink-0"
-                              style={{ backgroundColor: category.color }}
-                              title="Category color"
-                            />
-                            <span className="font-medium text-text-primary capitalize">
-                              {category.name}
+                    <div className="flex items-start justify-between gap-3">
+                      <div
+                        className="flex-1 cursor-pointer"
+                        onClick={() => setEditingCategory(category)}
+                        title="Click to edit"
+                      >
+                        <div className="flex items-center gap-2 mb-1">
+                          <div
+                            className="w-3 h-3 rounded-full flex-shrink-0 ring-1 ring-border-subtle"
+                            style={{ backgroundColor: category.color }}
+                            title="Category color"
+                          />
+                          <span className="font-medium text-text-primary capitalize text-sm">
+                            {category.name}
+                          </span>
+                          {category.creates_tasks && (
+                            <span className="px-2 py-0.5 text-[10px] rounded-full bg-success/10 text-success border border-success/20 font-medium">
+                              Creates Tasks
                             </span>
-                            {category.creates_tasks && (
-                              <span className="px-2 py-0.5 text-xs rounded bg-success-bg text-success">
-                                Creates Tasks
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-xs text-text-secondary">{category.prompt}</p>
+                          )}
                         </div>
-                        <div className="flex gap-1">
-                          <button
-                            onClick={() => setEditingCategory(category)}
-                            className="text-xs text-accent hover:underline"
-                            title="Edit"
-                          >
-                            ✏️
-                          </button>
-                          <button
-                            onClick={() => handleDeleteCategory(category.id)}
-                            className="text-xs text-error hover:underline"
-                            title="Delete"
-                          >
-                            🗑️
-                          </button>
-                        </div>
+                        <p className="text-xs text-text-secondary leading-relaxed pl-5">{category.prompt}</p>
+                      </div>
+
+                      {/* Actions - visible on hover */}
+                      <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setEditingCategory(category);
+                          }}
+                          className="p-1.5 hover:bg-bg-elevated rounded transition-colors text-text-tertiary hover:text-accent"
+                          title="Edit category"
+                        >
+                          <svg className="w-4 h-4" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
+                            <path d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path>
+                          </svg>
+                        </button>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeleteCategory(category.id);
+                          }}
+                          className="p-1.5 hover:bg-error/10 rounded transition-colors text-text-tertiary hover:text-error"
+                          title="Delete category"
+                        >
+                          <svg className="w-4 h-4" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
+                            <path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+                          </svg>
+                        </button>
                       </div>
                     </div>
                   )}
@@ -489,6 +540,32 @@ export default function Settings({ onClose }: SettingsProps) {
                 + Add Custom Category
               </button>
             )}
+          </div>
+
+          {/* Danger Zone */}
+          <div className="pt-4 border-t border-border-subtle">
+            <h3 className="text-lg font-medium text-error mb-2">⚠️ Danger Zone</h3>
+            <p className="text-sm text-text-tertiary mb-4">
+              These actions are permanent and cannot be undone.
+            </p>
+
+            <div className="border border-error/30 rounded-lg p-4 bg-error-bg/20">
+              <div className="flex items-start justify-between gap-4">
+                <div className="flex-1">
+                  <h4 className="text-sm font-medium text-text-primary mb-1">Clear All Data</h4>
+                  <p className="text-xs text-text-secondary">
+                    Permanently delete all screenshots and tasks from the database. This will not delete the actual screenshot files from your computer.
+                  </p>
+                </div>
+                <button
+                  onClick={handleClearAllData}
+                  disabled={clearingData}
+                  className="btn-secondary bg-error/10 hover:bg-error/20 text-error border-error/30 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+                >
+                  {clearingData ? "Clearing..." : "Clear All Data"}
+                </button>
+              </div>
+            </div>
           </div>
 
           {/* Current Settings Info */}

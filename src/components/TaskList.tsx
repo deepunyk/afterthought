@@ -190,6 +190,16 @@ export default function TaskList() {
       loadCategories();
     });
 
+    // Listen for data clearing
+    const dataClearedUnlisten = listen("data-cleared", () => {
+      console.log("TaskList: data-cleared event received");
+      // Reset to page 1 and reload tasks
+      setCurrentPage(1);
+      loadTasks();
+      setSelectedTasks(new Set());
+      setBulkSelectMode(false);
+    });
+
     return () => {
       console.log("TaskList: Cleaning up event listeners");
       processUnlisten.then((fn) => fn());
@@ -199,6 +209,7 @@ export default function TaskList() {
       createUnlisten.then((fn) => fn());
       screenshotDetailUnlisten.then((fn) => fn());
       categoriesUnlisten.then((fn) => fn());
+      dataClearedUnlisten.then((fn) => fn());
     };
   }, [loadTasks, filter]);
 

@@ -72,6 +72,7 @@ async fn main() {
             commands::add_pending_screenshot_to_vault,
             commands::dismiss_pending_screenshot,
             commands::minimize_window,
+            commands::clear_all_data,
         ])
         .setup(move |app| {
             // Get app handle

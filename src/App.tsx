@@ -79,6 +79,8 @@ function App() {
   const [showSearch, setShowSearch] = useState(false);
   const [showKeyboardShortcuts, setShowKeyboardShortcuts] = useState(false);
   const [pendingScreenshot, setPendingScreenshot] = useState<{id: string, filename: string, file_path: string} | null>(null);
+  const [apiKeyConfigured, setApiKeyConfigured] = useState<boolean | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
 
   const addNotification = (notification: Omit<NotificationData, "id" | "timestamp">) => {
     const newNotification: NotificationData = {
@@ -95,8 +97,16 @@ function App() {
 
   useEffect(() => {
     // Load initial data
-    loadScreenshots();
-    loadCategories();
+    const initializeApp = async () => {
+      setIsLoading(true);
+      await Promise.all([
+        loadScreenshots(),
+        loadCategories(),
+        checkApiKey()
+      ]);
+      setIsLoading(false);
+    };
+    initializeApp();
 
     // Keyboard shortcuts
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -120,9 +130,14 @@ function App() {
     window.addEventListener("keydown", handleKeyDown);
 
     // Reload screenshots when window regains focus (for background app issue)
+    // Use debouncing to avoid excessive reloads
+    let focusTimeout: NodeJS.Timeout;
     const handleFocus = () => {
-      console.log("Window focused, reloading screenshots...");
-      loadScreenshots();
+      clearTimeout(focusTimeout);
+      focusTimeout = setTimeout(() => {
+        console.log("Window focused, reloading screenshots...");
+        loadScreenshots();
+      }, 500); // Wait 500ms after focus to reload
     };
     window.addEventListener("focus", handleFocus);
 
@@ -302,6 +317,7 @@ function App() {
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("focus", handleFocus);
+      if (focusTimeout) clearTimeout(focusTimeout);
       screenshotUnlisten.then((fn) => fn());
       processingUnlisten.then((fn) => fn());
       deleteUnlisten.then((fn) => fn());
@@ -340,6 +356,16 @@ function App() {
       setCategories(result);
     } catch (error) {
       console.error("Failed to load categories:", error);
+    }
+  };
+
+  const checkApiKey = async () => {
+    try {
+      const settings = await invoke<any>("get_settings");
+      setApiKeyConfigured(!!settings.openai_api_key);
+    } catch (error) {
+      console.error("Failed to check API key:", error);
+      setApiKeyConfigured(false);
     }
   };
 
@@ -518,7 +544,10 @@ function App() {
               </svg>
             </button>
             <button
-              onClick={() => setShowSettings(true)}
+              onClick={() => {
+                setShowSettings(true);
+                checkApiKey(); // Refresh status when opening settings
+              }}
               className="btn-ghost"
             >
               ⚙️ Settings
@@ -529,6 +558,14 @@ function App() {
 
       {/* Main Content */}
       <main className="flex-1 overflow-auto p-6">
+        {isLoading ? (
+          <div className="flex items-center justify-center h-full">
+            <div className="text-center">
+              <div className="animate-spin h-12 w-12 border-4 border-accent border-t-transparent rounded-full mx-auto mb-4"></div>
+              <p className="text-text-secondary">Loading your screenshots...</p>
+            </div>
+          </div>
+        ) : (
         <div className="max-w-7xl mx-auto space-y-6">
           {/* Processing Result */}
           {processingResult && (
@@ -822,10 +859,14 @@ function App() {
             <TaskList />
           </div>
         </div>
+        )}
       </main>
 
       {/* Settings Modal */}
-      {showSettings && <Settings onClose={() => setShowSettings(false)} />}
+      {showSettings && <Settings onClose={() => {
+        setShowSettings(false);
+        checkApiKey(); // Refresh API key status when closing settings
+      }} />}
 
       {/* Keyboard Shortcuts Modal */}
       {showKeyboardShortcuts && (

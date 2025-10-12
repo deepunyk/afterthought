@@ -32,11 +32,15 @@ interface CustomCategory {
   updated_at: string;
 }
 
+type FilterType = "all" | "pending" | "done" | "today" | "overdue";
+type SortType = "created" | "priority" | "due_date";
+
 export default function TaskList() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [allTasks, setAllTasks] = useState<Task[]>([]); // For accurate counts
   const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState<"all" | "pending" | "done">("pending");
+  const [filter, setFilter] = useState<FilterType>("pending");
+  const [sortBy, setSortBy] = useState<SortType>("created");
   const [selectedTasks, setSelectedTasks] = useState<Set<string>>(new Set());
   const [bulkSelectMode, setBulkSelectMode] = useState(false);
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
@@ -46,21 +50,73 @@ export default function TaskList() {
   const [showTasksTooltip, setShowTasksTooltip] = useState(false);
   const [showTaskForm, setShowTaskForm] = useState(false);
   const [categories, setCategories] = useState<CustomCategory[]>([]);
+  const [focusedTaskIndex, setFocusedTaskIndex] = useState<number>(-1);
+  const [hoveredTaskId, setHoveredTaskId] = useState<string | null>(null);
+  const [completingTaskIds, setCompletingTaskIds] = useState<Set<string>>(new Set());
+
+  const isToday = (dateString: string | null): boolean => {
+    if (!dateString) return false;
+    const date = new Date(dateString);
+    const today = new Date();
+    return date.toDateString() === today.toDateString();
+  };
+
+  const isOverdue = (task: Task): boolean => {
+    if (!task.due_date || task.status === "done") return false;
+    const dueDate = new Date(task.due_date);
+    const now = new Date();
+    return dueDate < now;
+  };
+
+  const sortTasks = (tasks: Task[], sortType: SortType): Task[] => {
+    const sorted = [...tasks];
+    switch (sortType) {
+      case "priority":
+        sorted.sort((a, b) => b.priority - a.priority);
+        break;
+      case "due_date":
+        sorted.sort((a, b) => {
+          if (!a.due_date) return 1;
+          if (!b.due_date) return -1;
+          return new Date(a.due_date).getTime() - new Date(b.due_date).getTime();
+        });
+        break;
+      case "created":
+      default:
+        sorted.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+        break;
+    }
+    return sorted;
+  };
+
+  const filterTasks = (tasks: Task[], filterType: FilterType): Task[] => {
+    let filtered = tasks;
+
+    switch (filterType) {
+      case "pending":
+        filtered = tasks.filter(t => t.status === "pending");
+        break;
+      case "done":
+        filtered = tasks.filter(t => t.status === "done");
+        break;
+      case "today":
+        filtered = tasks.filter(t => t.status !== "done" && isToday(t.due_date));
+        break;
+      case "overdue":
+        filtered = tasks.filter(t => isOverdue(t));
+        break;
+      case "all":
+      default:
+        break;
+    }
+
+    return filtered;
+  };
 
   const loadTasks = useCallback(async () => {
     setLoading(true);
     try {
-      const statusFilter = filter === "all" ? null : filter;
-      const offset = (currentPage - 1) * tasksPerPage;
-
-      const result = await invoke<Task[]>("get_tasks", {
-        status: statusFilter,
-        limit: tasksPerPage,
-        offset: offset,
-      });
-      setTasks(result);
-
-      // Also load all tasks for accurate counts and total
+      // Load all tasks
       const allResult = await invoke<Task[]>("get_tasks", {
         status: null,
         limit: 10000,
@@ -68,19 +124,22 @@ export default function TaskList() {
       });
       setAllTasks(allResult);
 
-      // Get filtered count for pagination
-      const filteredResult = await invoke<Task[]>("get_tasks", {
-        status: statusFilter,
-        limit: 10000,
-        offset: 0,
-      });
-      setTotalTasks(filteredResult.length);
+      // Filter and sort tasks
+      let filtered = filterTasks(allResult, filter);
+      let sorted = sortTasks(filtered, sortBy);
+
+      setTotalTasks(sorted.length);
+
+      // Paginate
+      const offset = (currentPage - 1) * tasksPerPage;
+      const paginated = sorted.slice(offset, offset + tasksPerPage);
+      setTasks(paginated);
     } catch (error) {
       console.error("Failed to load tasks:", error);
     } finally {
       setLoading(false);
     }
-  }, [filter, currentPage]);
+  }, [filter, sortBy, currentPage]);
 
   const loadCategories = async () => {
     try {
@@ -110,7 +169,7 @@ export default function TaskList() {
     setCurrentPage(1);
   }, [filter]);
 
-  // Keyboard shortcut for creating new task
+  // Keyboard shortcuts for task management
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       // Don't trigger if user is typing in an input/textarea
@@ -118,16 +177,66 @@ export default function TaskList() {
                        (e.target as HTMLElement)?.tagName === 'TEXTAREA' ||
                        (e.target as HTMLElement)?.tagName === 'SELECT';
 
+      if (isTyping) return;
+
       // Press 'n' to create new task
-      if (!isTyping && e.key === 'n' && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
+      if (e.key === 'n' && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
         e.preventDefault();
         setShowTaskForm(true);
+        return;
+      }
+
+      // Keyboard navigation for tasks (j/k like vim)
+      if (tasks.length > 0 && !selectedTask) {
+        // 'j' or Down Arrow - move down
+        if (e.key === 'j' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          setFocusedTaskIndex(prev => Math.min(prev + 1, tasks.length - 1));
+          return;
+        }
+
+        // 'k' or Up Arrow - move up
+        if (e.key === 'k' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          setFocusedTaskIndex(prev => Math.max(prev - 1, 0));
+          return;
+        }
+
+        // 'x' or Space - toggle completion
+        if ((e.key === 'x' || e.key === ' ') && focusedTaskIndex >= 0) {
+          e.preventDefault();
+          const task = tasks[focusedTaskIndex];
+          if (task) {
+            toggleTask(task.id, task.status);
+          }
+          return;
+        }
+
+        // 'Enter' - open task detail
+        if (e.key === 'Enter' && focusedTaskIndex >= 0) {
+          e.preventDefault();
+          const task = tasks[focusedTaskIndex];
+          if (task) {
+            setSelectedTask(task);
+          }
+          return;
+        }
+
+        // 'Delete' or 'Backspace' - delete task
+        if ((e.key === 'Delete' || e.key === 'Backspace') && focusedTaskIndex >= 0) {
+          e.preventDefault();
+          const task = tasks[focusedTaskIndex];
+          if (task && confirm(`Delete task "${task.title}"?`)) {
+            deleteTask(task.id);
+          }
+          return;
+        }
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [tasks, focusedTaskIndex, selectedTask]);
 
   useEffect(() => {
     console.log("TaskList: Setting up event listeners...");
@@ -215,6 +324,21 @@ export default function TaskList() {
 
   const toggleTask = async (taskId: string, currentStatus: string) => {
     const newStatus = currentStatus === "done" ? "pending" : "done";
+
+    // If marking as done, add to completing set for animation
+    if (newStatus === "done") {
+      setCompletingTaskIds(prev => new Set(prev).add(taskId));
+
+      // Clear animation state after animation completes
+      setTimeout(() => {
+        setCompletingTaskIds(prev => {
+          const newSet = new Set(prev);
+          newSet.delete(taskId);
+          return newSet;
+        });
+      }, 800);
+    }
+
     try {
       await invoke("update_task_status", {
         taskId,
@@ -224,6 +348,16 @@ export default function TaskList() {
       await loadTasks();
     } catch (error) {
       console.error("Failed to update task:", error);
+    }
+  };
+
+  const deleteTask = async (taskId: string) => {
+    try {
+      await invoke("delete_tasks", { taskIds: [taskId] });
+      await loadTasks();
+    } catch (error) {
+      console.error("Failed to delete task:", error);
+      alert(`Failed to delete task: ${error}`);
     }
   };
 
@@ -299,6 +433,8 @@ export default function TaskList() {
 
   const pendingCount = allTasks.filter((t) => t.status === "pending").length;
   const doneCount = allTasks.filter((t) => t.status === "done").length;
+  const todayCount = allTasks.filter((t) => t.status !== "done" && isToday(t.due_date)).length;
+  const overdueCount = allTasks.filter((t) => isOverdue(t)).length;
   const totalPages = Math.ceil(totalTasks / tasksPerPage);
 
   return (
@@ -328,9 +464,27 @@ export default function TaskList() {
                 )}
               </div>
             </div>
-            <p className="text-sm text-text-tertiary mt-1">
-              {pendingCount} pending, {doneCount} completed
-            </p>
+            <div className="flex items-center gap-3 text-sm text-text-tertiary mt-1">
+              <span>{pendingCount} pending</span>
+              {todayCount > 0 && (
+                <>
+                  <span>•</span>
+                  <span className="text-info">{todayCount} today</span>
+                </>
+              )}
+              {overdueCount > 0 && (
+                <>
+                  <span>•</span>
+                  <span className="text-error">{overdueCount} overdue</span>
+                </>
+              )}
+              {doneCount > 0 && (
+                <>
+                  <span>•</span>
+                  <span className="text-success">{doneCount} completed</span>
+                </>
+              )}
+            </div>
           </div>
           <div className="flex items-center gap-2">
             {bulkSelectMode && selectedTasks.size > 0 && (
@@ -398,38 +552,99 @@ export default function TaskList() {
           </div>
         </div>
 
-        {/* Filter Tabs */}
-        <div className="flex gap-2 mt-4 p-1 bg-bg-tertiary rounded-lg">
-          <button
-            onClick={() => setFilter("all")}
-            className={`px-4 py-2 text-sm font-medium rounded-md transition-all ${
-              filter === "all"
-                ? "bg-surface text-text-primary"
-                : "text-text-tertiary hover:text-text-secondary"
-            }`}
-          >
-            All
-          </button>
-          <button
-            onClick={() => setFilter("pending")}
-            className={`px-4 py-2 text-sm font-medium rounded-md transition-all ${
-              filter === "pending"
-                ? "bg-surface text-text-primary"
-                : "text-text-tertiary hover:text-text-secondary"
-            }`}
-          >
-            Pending ({pendingCount})
-          </button>
-          <button
-            onClick={() => setFilter("done")}
-            className={`px-4 py-2 text-sm font-medium rounded-md transition-all ${
-              filter === "done"
-                ? "bg-surface text-text-primary"
-                : "text-text-tertiary hover:text-text-secondary"
-            }`}
-          >
-            Done ({doneCount})
-          </button>
+        {/* Filter Tabs and Sort */}
+        <div className="space-y-2 mt-4">
+          <div className="flex gap-2 p-1 bg-bg-tertiary rounded-lg flex-wrap">
+            <button
+              onClick={() => setFilter("all")}
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
+                filter === "all"
+                  ? "bg-surface text-text-primary"
+                  : "text-text-tertiary hover:text-text-secondary"
+              }`}
+            >
+              All
+            </button>
+            <button
+              onClick={() => setFilter("pending")}
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
+                filter === "pending"
+                  ? "bg-surface text-text-primary"
+                  : "text-text-tertiary hover:text-text-secondary"
+              }`}
+            >
+              Pending ({pendingCount})
+            </button>
+            {todayCount > 0 && (
+              <button
+                onClick={() => setFilter("today")}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
+                  filter === "today"
+                    ? "bg-surface text-text-primary"
+                    : "text-info/60 hover:text-info"
+                }`}
+              >
+                📅 Today ({todayCount})
+              </button>
+            )}
+            {overdueCount > 0 && (
+              <button
+                onClick={() => setFilter("overdue")}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
+                  filter === "overdue"
+                    ? "bg-surface text-text-primary"
+                    : "text-error/60 hover:text-error"
+                }`}
+              >
+                ⚠️ Overdue ({overdueCount})
+              </button>
+            )}
+            <button
+              onClick={() => setFilter("done")}
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
+                filter === "done"
+                  ? "bg-surface text-text-primary"
+                  : "text-text-tertiary hover:text-text-secondary"
+              }`}
+            >
+              Done ({doneCount})
+            </button>
+          </div>
+
+          {/* Sort Options */}
+          <div className="flex items-center gap-2 text-xs">
+            <span className="text-text-tertiary">Sort by:</span>
+            <button
+              onClick={() => setSortBy("created")}
+              className={`px-2 py-1 rounded transition-all ${
+                sortBy === "created"
+                  ? "bg-accent/10 text-accent"
+                  : "text-text-tertiary hover:text-text-primary"
+              }`}
+            >
+              Recent
+            </button>
+            <button
+              onClick={() => setSortBy("priority")}
+              className={`px-2 py-1 rounded transition-all ${
+                sortBy === "priority"
+                  ? "bg-accent/10 text-accent"
+                  : "text-text-tertiary hover:text-text-primary"
+              }`}
+            >
+              Priority
+            </button>
+            <button
+              onClick={() => setSortBy("due_date")}
+              className={`px-2 py-1 rounded transition-all ${
+                sortBy === "due_date"
+                  ? "bg-accent/10 text-accent"
+                  : "text-text-tertiary hover:text-text-primary"
+              }`}
+            >
+              Due Date
+            </button>
+          </div>
         </div>
       </div>
 
@@ -449,29 +664,67 @@ export default function TaskList() {
                 ? "No completed tasks yet"
                 : "No tasks in the system"}
             </p>
-            <div className="mt-4 text-xs text-text-tertiary space-y-3">
-              <p className="mb-2">Quick tip:</p>
-              <div className="flex items-center justify-center gap-2">
-                <kbd className="px-2 py-1 bg-bg-tertiary rounded border border-border-subtle font-mono">N</kbd>
-                <span>Create new task</span>
-              </div>
-              <div className="flex items-center justify-center gap-2">
-                <kbd className="px-2 py-1 bg-bg-tertiary rounded border border-border-subtle font-mono">Ctrl</kbd>
-                <span>+</span>
-                <kbd className="px-2 py-1 bg-bg-tertiary rounded border border-border-subtle font-mono">K</kbd>
-                <span>Search screenshots</span>
+            <div className="mt-6 text-xs text-text-tertiary space-y-3 max-w-sm mx-auto">
+              <p className="text-sm font-medium text-text-secondary mb-3 text-center">Keyboard Shortcuts</p>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="flex items-center gap-2">
+                  <kbd className="px-2 py-1 bg-bg-tertiary rounded border border-border-subtle font-mono text-[10px]">N</kbd>
+                  <span className="text-[11px]">New task</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <kbd className="px-2 py-1 bg-bg-tertiary rounded border border-border-subtle font-mono text-[10px]">J/K</kbd>
+                  <span className="text-[11px]">Navigate</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <kbd className="px-2 py-1 bg-bg-tertiary rounded border border-border-subtle font-mono text-[10px]">X</kbd>
+                  <span className="text-[11px]">Complete</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <kbd className="px-2 py-1 bg-bg-tertiary rounded border border-border-subtle font-mono text-[10px]">Enter</kbd>
+                  <span className="text-[11px]">Open</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <kbd className="px-2 py-1 bg-bg-tertiary rounded border border-border-subtle font-mono text-[10px]">Del</kbd>
+                  <span className="text-[11px]">Delete</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <kbd className="px-2 py-1 bg-bg-tertiary rounded border border-border-subtle font-mono text-[10px]">Ctrl+K</kbd>
+                  <span className="text-[11px]">Search</span>
+                </div>
               </div>
             </div>
           </div>
         ) : (
           <div className="space-y-3">
-            {tasks.map((task) => (
-              <div
+            {tasks.map((task, index) => {
+              const taskOverdue = isOverdue(task);
+              const taskToday = isToday(task.due_date) && task.status !== "done";
+
+              const isFocused = focusedTaskIndex === index;
+              const isCompleting = completingTaskIds.has(task.id);
+
+              return (
+                <div
                 key={task.id}
-                className={`border rounded-lg p-4 hover:bg-surface-hover transition-colors cursor-pointer ${
-                  task.status === "done" ? "border-border-subtle opacity-75" : "border-border-emphasis"
-                } ${selectedTasks.has(task.id) ? 'bg-accent/5 border-accent' : ''}`}
-                onClick={() => !bulkSelectMode && setSelectedTask(task)}
+                className={`group border rounded-lg p-4 hover:bg-surface-hover transition-all cursor-pointer ${
+                  task.status === "done" ? "border-border-subtle opacity-75" :
+                  taskOverdue ? "border-error/40 bg-error/5" :
+                  taskToday ? "border-info/40 bg-info/5" :
+                  "border-border-subtle"
+                } ${selectedTasks.has(task.id) ? 'bg-accent/5 border-accent' : ''}
+                  ${isCompleting ? 'animate-task-complete' : ''}`}
+                onClick={() => {
+                  if (!bulkSelectMode) {
+                    setFocusedTaskIndex(index);
+                    setSelectedTask(task);
+                  }
+                }}
+                onMouseEnter={() => {
+                  setHoveredTaskId(task.id);
+                  setFocusedTaskIndex(index);
+                }}
+                onMouseLeave={() => setHoveredTaskId(null)}
+                onDoubleClick={() => !bulkSelectMode && setSelectedTask(task)}
               >
                 <div className="flex items-start gap-3">
                   {/* Selection checkbox (in bulk select mode) */}
@@ -500,7 +753,7 @@ export default function TaskList() {
                     >
                       {task.status === "done" && (
                         <svg
-                          className="w-3 h-3 text-white"
+                          className={`w-3 h-3 text-white ${isCompleting ? 'animate-checkmark-pop' : ''}`}
                           fill="none"
                           strokeLinecap="round"
                           strokeLinejoin="round"
@@ -517,13 +770,35 @@ export default function TaskList() {
                   {/* Task Content */}
                   <div className="flex-1 min-w-0">
                     <div className="flex items-start justify-between gap-2">
-                      <h3
-                        className={`font-medium text-text-primary ${
-                          task.status === "done" ? "line-through text-text-tertiary" : ""
-                        }`}
-                      >
-                        {task.title}
-                      </h3>
+                      <div className="flex-1 min-w-0">
+                        <h3
+                          className={`font-medium text-text-primary ${
+                            task.status === "done" ? "line-through text-text-tertiary" : ""
+                          }`}
+                        >
+                          {task.title}
+                        </h3>
+                      </div>
+
+                      {/* Quick Actions (visible on hover) */}
+                      {hoveredTaskId === task.id && !bulkSelectMode && (
+                        <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (confirm(`Delete task "${task.title}"?`)) {
+                                deleteTask(task.id);
+                              }
+                            }}
+                            className="p-1 hover:bg-error/10 rounded text-error transition-colors"
+                            title="Delete (Del)"
+                          >
+                            <svg className="w-4 h-4" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
+                              <path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+                            </svg>
+                          </button>
+                        </div>
+                      )}
 
                       {/* Priority Badge */}
                       {task.priority > 0 && (
@@ -560,7 +835,19 @@ export default function TaskList() {
                         );
                       })()}
 
-                      {task.reminder_at && !task.reminder_sent && (
+                      {taskOverdue && (
+                        <span className="flex items-center gap-1 px-2 py-0.5 bg-error/10 text-error rounded border border-error/30 font-medium" title="Overdue!">
+                          ⚠️ Overdue
+                        </span>
+                      )}
+
+                      {taskToday && !taskOverdue && (
+                        <span className="flex items-center gap-1 px-2 py-0.5 bg-info/10 text-info rounded border border-info/30 font-medium" title="Due today">
+                          📅 Today
+                        </span>
+                      )}
+
+                      {task.reminder_at && !task.reminder_sent && !taskOverdue && !taskToday && (
                         <span className="flex items-center gap-1 px-2 py-0.5 bg-accent/10 text-accent rounded border border-accent/30" title={`Reminder: ${new Date(task.reminder_at).toLocaleString()}`}>
                           <span>🔔</span>
                           <span className="font-medium">{formatReminderDisplay(task.reminder_at)}</span>
@@ -580,7 +867,8 @@ export default function TaskList() {
                   </div>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

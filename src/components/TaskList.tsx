@@ -527,7 +527,7 @@ export default function TaskList() {
                     </div>
 
                     {task.description && (
-                      <p className="text-sm text-text-secondary mt-1">{linkifyText(task.description)}</p>
+                      <p className="text-sm text-text-secondary mt-1 line-clamp-2">{linkifyText(task.description)}</p>
                     )}
 
                     {/* Metadata */}

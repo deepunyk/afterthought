@@ -82,7 +82,7 @@ export default function PendingScreenshotPrompt({ data, onClose }: PendingScreen
       onClick={onClose}
     >
       <div
-        className="bg-bg-elevated border border-border-emphasis rounded-2xl shadow-modal max-w-2xl w-full overflow-hidden flex flex-col"
+        className="bg-bg-elevated border border-border-emphasis rounded-2xl shadow-modal max-w-2xl w-full max-h-[90vh] overflow-hidden flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -96,7 +96,7 @@ export default function PendingScreenshotPrompt({ data, onClose }: PendingScreen
         </div>
 
         {/* Content */}
-        <div className="p-6 space-y-4">
+        <div className="p-6 space-y-4 overflow-y-auto flex-1">
           {/* Screenshot Preview */}
           <div className="bg-bg-tertiary rounded-lg overflow-hidden border border-border-subtle">
             <img
@@ -136,10 +136,21 @@ export default function PendingScreenshotPrompt({ data, onClose }: PendingScreen
               id="notes"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="Add any notes about this screenshot..."
+              placeholder="Add context, priority, deadlines, or any other details..."
               className="w-full px-3 py-2 bg-bg-secondary border border-border-subtle rounded-lg text-text-primary placeholder-text-tertiary focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent resize-none"
               rows={3}
             />
+            <div className="mt-2 p-3 bg-bg-tertiary/50 border border-border-subtle rounded-lg">
+              <p className="text-xs text-text-secondary leading-relaxed">
+                <span className="font-medium text-text-primary">💡 Pro tips:</span> Add context to help AI understand your screenshot better:
+              </p>
+              <ul className="mt-2 space-y-1 text-xs text-text-tertiary">
+                <li>• Set priority: <code className="text-accent bg-bg-primary px-1 rounded">high priority</code>, <code className="text-accent bg-bg-primary px-1 rounded">urgent</code></li>
+                <li>• Add deadlines: <code className="text-accent bg-bg-primary px-1 rounded">due tomorrow</code>, <code className="text-accent bg-bg-primary px-1 rounded">deadline Friday</code></li>
+                <li>• Add context: <code className="text-accent bg-bg-primary px-1 rounded">follow up with client</code>, <code className="text-accent bg-bg-primary px-1 rounded">review before meeting</code></li>
+                <li>• Include relevant links for easy access later (e.g., URLs to related pages, tickets, or documents)</li>
+              </ul>
+            </div>
           </div>
         </div>
 

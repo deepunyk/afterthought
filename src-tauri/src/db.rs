@@ -707,12 +707,26 @@ impl Database {
         ai_confidence: Option<f64>,
         reminder_at: Option<&str>,
     ) -> Result<String> {
+        // Default priority to 1 (low) for backward compatibility
+        self.insert_task_with_reminder_and_priority(screenshot_id, title, description, category, ai_confidence, reminder_at, 1).await
+    }
+
+    pub async fn insert_task_with_reminder_and_priority(
+        &self,
+        screenshot_id: Option<&str>,
+        title: &str,
+        description: Option<&str>,
+        category: Option<&str>,
+        ai_confidence: Option<f64>,
+        reminder_at: Option<&str>,
+        priority: i64,
+    ) -> Result<String> {
         let id = uuid::Uuid::new_v4().to_string();
 
         sqlx::query!(
             r#"
-            INSERT INTO tasks (id, screenshot_id, title, description, category, ai_confidence, ai_extracted, reminder_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO tasks (id, screenshot_id, title, description, category, ai_confidence, ai_extracted, reminder_at, priority)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             "#,
             id,
             screenshot_id,
@@ -721,13 +735,14 @@ impl Database {
             category,
             ai_confidence,
             true,
-            reminder_at
+            reminder_at,
+            priority
         )
         .execute(&self.pool)
         .await
         .context("Failed to insert task")?;
 
-        tracing::info!("Inserted task: {} ({}) with reminder: {:?}", title, id, reminder_at);
+        tracing::info!("Inserted task: {} ({}) with reminder: {:?}, priority: {}", title, id, reminder_at, priority);
 
         Ok(id)
     }

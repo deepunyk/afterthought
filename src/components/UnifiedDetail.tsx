@@ -277,15 +277,9 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
     }
   };
 
-  const getCategoryBadgeColor = (category: string | null) => {
-    const colors: Record<string, string> = {
-      bug: "badge-bug",
-      feature: "badge-feature",
-      support: "badge-support",
-      docs: "badge-docs",
-      other: "badge-other",
-    };
-    return colors[category || "other"] || colors.other;
+  const getCategoryByName = (categoryName: string | null) => {
+    if (!categoryName) return undefined;
+    return categories.find(cat => cat.name === categoryName);
   };
 
   const getPriorityBadge = (priority: number) => {
@@ -371,22 +365,28 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
         description: editedDescription !== (task.description || "") ? (editedDescription || null) : null,
         category: editedCategory !== (task.category || "") ? (editedCategory || null) : null,
         dueDate: editedDueDate !== (task.due_date || "") ? (editedDueDate || null) : null,
-        // Always send reminder value to ensure it gets updated/cleared properly
-        reminderAt: editedReminderAt,
         priority: editedPriority !== task.priority ? editedPriority : null,
         status: editedStatus !== task.status ? editedStatus : null,
+        // Conditionally include reminderAt only if it changed to ensure proper Option<Option<T>> handling
+        ...(editedReminderAt !== (task.reminder_at || null) ? { reminderAt: editedReminderAt } : {}),
       });
 
       // Update local task object to reflect changes immediately
-      Object.assign(task, {
+      const updates: Partial<Task> = {
         title: editedTitle,
         description: editedDescription || null,
         category: editedCategory || null,
         due_date: editedDueDate || null,
-        reminder_at: editedReminderAt,
         priority: editedPriority,
         status: editedStatus,
-      });
+      };
+
+      // Only update reminder_at if it changed
+      if (editedReminderAt !== (task.reminder_at || null)) {
+        updates.reminder_at = editedReminderAt;
+      }
+
+      Object.assign(task, updates);
 
       setIsEditingTask(false);
     } catch (error) {
@@ -500,11 +500,23 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
 
           {/* Right: Actions */}
           <div className="flex items-center gap-3 flex-shrink-0">
-            {(primaryTask?.category || displayScreenshot?.category) && (
-              <span className={getCategoryBadgeColor(primaryTask?.category || displayScreenshot?.category || null)}>
-                {primaryTask?.category || displayScreenshot?.category}
-              </span>
-            )}
+            {(primaryTask?.category || displayScreenshot?.category) && (() => {
+              const categoryName = primaryTask?.category || displayScreenshot?.category || null;
+              const categoryObj = getCategoryByName(categoryName);
+              const bgColor = categoryObj?.color || "#6b7280";
+              return (
+                <span
+                  className="text-xs px-2 py-0.5 rounded capitalize font-medium"
+                  style={{
+                    backgroundColor: `${bgColor}20`,
+                    color: bgColor,
+                    border: `1px solid ${bgColor}40`
+                  }}
+                >
+                  {categoryName}
+                </span>
+              );
+            })()}
             {primaryTask && (
               <button
                 onClick={toggleTaskDone}
@@ -720,7 +732,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                           disabled={savingTask}
                         />
                       ) : primaryTask.description ? (
-                        <p className="text-sm text-text-primary">{linkifyText(primaryTask.description)}</p>
+                        <p className="text-sm text-text-primary whitespace-pre-wrap">{linkifyText(primaryTask.description)}</p>
                       ) : (
                         <p className="text-sm text-text-tertiary italic">No description</p>
                       )}
@@ -825,11 +837,22 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                               </svg>
                             </div>
                           </div>
-                        ) : primaryTask.category ? (
-                          <span className={getCategoryBadgeColor(primaryTask.category)}>
-                            {primaryTask.category}
-                          </span>
-                        ) : (
+                        ) : primaryTask.category ? (() => {
+                          const categoryObj = getCategoryByName(primaryTask.category);
+                          const bgColor = categoryObj?.color || "#6b7280";
+                          return (
+                            <span
+                              className="text-xs px-2 py-0.5 rounded capitalize font-medium"
+                              style={{
+                                backgroundColor: `${bgColor}20`,
+                                color: bgColor,
+                                border: `1px solid ${bgColor}40`
+                              }}
+                            >
+                              {primaryTask.category}
+                            </span>
+                          );
+                        })() : (
                           <span className="text-sm text-text-tertiary italic">No category</span>
                         )}
                       </div>

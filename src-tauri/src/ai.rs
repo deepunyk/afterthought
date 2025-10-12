@@ -97,7 +97,7 @@ impl AIClient {
         })
     }
 
-    pub async fn analyze_screenshot(&self, image_path: &Path, categories: &[(String, String, bool)]) -> Result<AnalysisResult> {
+    pub async fn analyze_screenshot(&self, image_path: &Path, categories: &[(String, String, bool)], user_notes: Option<&str>) -> Result<AnalysisResult> {
         tracing::info!("Analyzing screenshot: {:?}", image_path);
 
         // Read and encode image
@@ -108,20 +108,55 @@ impl AIClient {
         let base64_image = general_purpose::STANDARD.encode(&image_data);
         let image_url = format!("data:image/png;base64,{}", base64_image);
 
+        // Get current time in local timezone for reminder calculations
+        let now_local = chrono::Local::now();
+        let current_time_str = now_local.to_rfc3339();
+        let current_time_human = now_local.format("%A, %B %d, %Y at %I:%M %p %Z").to_string();
+
         // Build category list and descriptions from custom categories
         let category_names: Vec<String> = categories.iter().map(|(name, _, _)| name.clone()).collect();
         let category_descriptions: Vec<String> = categories.iter()
             .map(|(name, prompt, _)| format!("  - {}: {}", name, prompt))
             .collect();
 
+        // Build user notes section if provided
+        let user_notes_section = if let Some(notes) = user_notes {
+            format!(r#"
+
+USER INPUT:
+The user provided these notes about the screenshot: "{}"
+
+IMPORTANT: Parse the user's notes for:
+- Priority indicators: "high priority", "urgent", "low priority", "important" → set appropriate priority (1=low, 2=medium, 3=high)
+- Reminder timing: "in an hour", "in 2 hours", "tomorrow", "next week", "look at this later" → calculate and set reminder_at
+- If user mentions timing, prioritize it over screenshot content
+
+Examples of user input parsing (using current time as reference):
+- "look at this in an hour" → reminder_at = {} + 1 hour = "{}"
+- "this is high priority" → priority = 3
+- "remind me tomorrow at 9am" → reminder_at = tomorrow at 9am
+- "low priority, check next week" → priority = 1, reminder_at = 1 week from now
+
+"#, notes, current_time_str, (now_local + chrono::Duration::hours(1)).to_rfc3339())
+        } else {
+            String::new()
+        };
+
         // Create dynamic prompt for GPT-4 Vision
         let system_prompt = format!(r#"You are an AI assistant for product managers, support engineers, and developers. Extract:
 1. All visible text (OCR)
 2. Category: one of the predefined categories based on the screenshot content
-3. Any actionable tasks found in the screenshot
+3. ONE primary actionable task (if any) - combine multiple related items into a single task
 4. A brief summary
-5. Intelligent reminder times based on context
+5. Intelligent reminder times and priorities based on user input AND context
 
+IMPORTANT: Create ONLY ONE TASK per screenshot, not multiple tasks. If there are multiple actionable items, combine them into a single task with a comprehensive description.
+
+CURRENT TIME (User's Local Timezone):
+- ISO 8601 format: {}
+- Human readable: {}
+- Use this as your reference point for calculating all reminder times
+{}
 Respond ONLY with valid JSON in this exact format:
 {{
   "extracted_text": "All visible text here...",
@@ -144,19 +179,26 @@ Rules:
   Categories explained:
 {}
 - summary: One sentence describing what the screenshot shows
-- tasks: Only include if you find actionable items (due dates, TODOs, bug reports, support tickets, code reviews, meetings, etc.)
-- priority: 0=none, 1=low, 2=medium, 3=high
+- tasks: Include ONE task maximum. Combine multiple related items into a single comprehensive task with a detailed description listing all items.
+  Example: If screenshot shows "Fix bug #123, Update docs, Review PR" → Create ONE task: "Complete development tasks" with description listing all three items.
+- priority: 0=none, 1=low, 2=medium, 3=high (PRIORITIZE user input if they mention priority, otherwise infer from screenshot)
 - confidence: How confident you are this is a task (0.0-1.0)
-- reminder_at: ISO 8601 datetime when to remind about this task. Set intelligently based on:
-  * Meeting screenshots: 30 minutes before meeting time
-  * Deadlines: 1 day before the deadline
-  * Support tickets: 2 hours after creation if no explicit deadline
-  * Bug reports: 4 hours after if marked urgent, 1 day otherwise
-  * Code reviews: 6 hours after if waiting for review
-  * If no time context in image: null
+- reminder_at: ISO 8601 datetime when to remind about this task. **PRIORITIZE USER INPUT FIRST**
+  * If user mentioned timing (e.g., "in an hour", "tomorrow"), calculate from NOW and use that
+  * Current time reference: Use relative times from now (e.g., if user says "in 2 hours" and it's 2025-01-15T14:00:00Z, set to 2025-01-15T16:00:00Z)
+  * Fallback to screenshot context if user didn't mention timing:
+    - Meeting screenshots: 30 minutes before meeting time
+    - Deadlines: 1 day before the deadline
+    - Support tickets: 2 hours after creation if no explicit deadline
+    - Bug reports: 4 hours after if marked urgent, 1 day otherwise
+    - Code reviews: 6 hours after if waiting for review
+  * If no time context in image AND no user input: null
 
 If no tasks found, return empty array: "tasks": []
 If no reminder needed: set "reminder_at": null"#,
+            current_time_str,
+            current_time_human,
+            user_notes_section,
             category_names.first().unwrap_or(&"other".to_string()),
             category_names.join(", "),
             category_descriptions.join("\n")

@@ -236,14 +236,20 @@ impl BackgroundProcessor {
             .map(|c| (c.name.clone(), c.prompt.clone(), c.creates_tasks))
             .collect();
 
+        // Get user notes for this screenshot (if any)
+        let user_notes = db.get_screenshot_notes(&job.screenshot_id)
+            .await
+            .ok()
+            .flatten();
+
         // Create AI client
         let ai_client = AIClient::new(api_key)
             .map_err(|e| format!("Failed to create AI client: {}", e))?;
 
-        // Analyze screenshot
+        // Analyze screenshot with user notes
         let image_path = PathBuf::from(&job.file_path);
         let result = ai_client
-            .analyze_screenshot(&image_path, &categories)
+            .analyze_screenshot(&image_path, &categories, user_notes.as_deref())
             .await
             .map_err(|e| format!("Failed to analyze screenshot: {}", e))?;
 
@@ -308,12 +314,14 @@ impl BackgroundProcessor {
                 .map_err(|e| format!("Failed to insert default task: {}", e))?;
             } else {
                 for task in &result.tasks {
-                    db.insert_task(
+                    db.insert_task_with_reminder_and_priority(
                         Some(&job.screenshot_id),
                         &task.title,
                         task.description.as_deref(),
                         Some(&result.category),
                         Some(task.confidence),
+                        task.reminder_at.as_deref(),
+                        task.priority,
                     )
                     .await
                     .map_err(|e| format!("Failed to insert task: {}", e))?;

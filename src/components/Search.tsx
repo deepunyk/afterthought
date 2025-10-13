@@ -83,15 +83,20 @@ function Search({ onClose, onSelectScreenshot }: SearchProps) {
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation(); // Prevent ESC from propagating to parent components
       onClose();
     } else if (e.key === "ArrowDown") {
       e.preventDefault();
+      e.stopPropagation(); // Prevent arrow keys from propagating
       setSelectedIndex((prev) => Math.min(prev + 1, results.length - 1));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
+      e.stopPropagation(); // Prevent arrow keys from propagating
       setSelectedIndex((prev) => Math.max(prev - 1, 0));
     } else if (e.key === "Enter" && results.length > 0) {
       e.preventDefault();
+      e.stopPropagation(); // Prevent Enter from propagating to parent components
       onSelectScreenshot(results[selectedIndex]);
       onClose();
     }

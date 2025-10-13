@@ -226,12 +226,23 @@ export default function TaskList() {
   // Keyboard shortcuts for task management
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Don't trigger if user is typing in an input/textarea
-      const isTyping = (e.target as HTMLElement)?.tagName === 'INPUT' ||
-                       (e.target as HTMLElement)?.tagName === 'TEXTAREA' ||
-                       (e.target as HTMLElement)?.tagName === 'SELECT';
+      // Don't trigger if user is typing in an input/textarea (but allow checkboxes)
+      const target = e.target as HTMLElement;
+      const isInput = target?.tagName === 'INPUT' && (target as HTMLInputElement)?.type !== 'checkbox' && (target as HTMLInputElement)?.type !== 'radio';
+      const isTyping = isInput ||
+                       target?.tagName === 'TEXTAREA' ||
+                       target?.tagName === 'SELECT';
 
       if (isTyping) return;
+
+      // ESC to exit bulk select mode (but only if no modals are open)
+      if (e.key === "Escape" && bulkSelectMode && !showTaskForm && !selectedTask && !confirmDialog.isOpen) {
+        e.preventDefault();
+        e.stopPropagation(); // Prevent ESC from propagating to parent components
+        setBulkSelectMode(false);
+        setSelectedTasks(new Set());
+        return;
+      }
 
       // Press 'n' to create new task
       if (e.key === 'n' && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
@@ -298,7 +309,7 @@ export default function TaskList() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [tasks, focusedTaskIndex, selectedTask]);
+  }, [tasks, focusedTaskIndex, selectedTask, bulkSelectMode, showTaskForm, confirmDialog.isOpen]);
 
   useEffect(() => {
     console.log("TaskList: Setting up event listeners...");

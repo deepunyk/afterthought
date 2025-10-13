@@ -9,6 +9,8 @@ export default function KeyboardShortcuts({ onClose }: KeyboardShortcutsProps) {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation(); // Prevent ESC from propagating to parent components
         onClose();
       }
     };

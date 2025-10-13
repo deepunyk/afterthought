@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 
 interface ColorPickerProps {
   value: string;
@@ -32,6 +32,22 @@ export default function ColorPicker({ value, onChange, label }: ColorPickerProps
   const [isOpen, setIsOpen] = useState(false);
 
   const selectedColor = COLOR_PALETTE.find(c => c.value === value) || COLOR_PALETTE[0];
+
+  // Handle ESC key to close color picker dropdown
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation(); // Prevent ESC from propagating to parent components
+        setIsOpen(false);
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen]);
 
   return (
     <div className="relative">

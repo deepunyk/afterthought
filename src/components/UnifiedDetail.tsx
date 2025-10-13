@@ -213,6 +213,11 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
 
       // ESC to close modal or cancel editing
       if (e.key === "Escape") {
+        // Don't handle ESC if a confirm dialog is open
+        if (confirmDialog.isOpen) {
+          return;
+        }
+
         // Check if a date picker is open or we're focused on a date picker input
         const datePickerOpen = document.querySelector('.react-datepicker-popper');
         const datePickerInput = (e.target as HTMLElement)?.closest('.react-datepicker-wrapper');
@@ -226,26 +231,34 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
         if (expandedScreenshot) {
           setExpandedScreenshot(false);
           e.preventDefault();
+          e.stopPropagation(); // Prevent ESC from propagating to parent components
         } else if (isEditingNotes) {
           const currentScreenshot = screenshot || relatedScreenshot;
           setNotes(currentScreenshot?.user_notes || "");
           setIsEditingNotes(false);
           e.preventDefault();
+          e.stopPropagation(); // Prevent ESC from propagating to parent components
         } else if (isEditingTitle) {
           setEditedTitle(task?.title || "");
           setIsEditingTitle(false);
           e.preventDefault();
+          e.stopPropagation(); // Prevent ESC from propagating to parent components
         } else if (isEditingDescription) {
           setEditedDescription(task?.description || "");
           setIsEditingDescription(false);
           e.preventDefault();
+          e.stopPropagation(); // Prevent ESC from propagating to parent components
         } else if (isEditingDueDate) {
           setIsEditingDueDate(false);
           e.preventDefault();
+          e.stopPropagation(); // Prevent ESC from propagating to parent components
         } else if (isEditingReminder) {
           setIsEditingReminder(false);
           e.preventDefault();
+          e.stopPropagation(); // Prevent ESC from propagating to parent components
         } else {
+          e.preventDefault();
+          e.stopPropagation(); // Prevent ESC from propagating to parent components
           onClose();
         }
       }
@@ -285,7 +298,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
 
     window.addEventListener("keydown", handleKeydown);
     return () => window.removeEventListener("keydown", handleKeydown);
-  }, [onClose, isEditingNotes, isEditingTitle, isEditingDescription, isEditingDueDate, isEditingReminder, notes, editedTitle, editedDescription, editedStatus, editedPriority, editedCategory, editedDueDate, editedReminderAt, onNext, onPrev, hasNext, hasPrev, primaryTask, expandedScreenshot, task]);
+  }, [onClose, isEditingNotes, isEditingTitle, isEditingDescription, isEditingDueDate, isEditingReminder, notes, editedTitle, editedDescription, editedStatus, editedPriority, editedCategory, editedDueDate, editedReminderAt, onNext, onPrev, hasNext, hasPrev, primaryTask, expandedScreenshot, task, confirmDialog.isOpen]);
 
   const loadRelatedScreenshot = async (screenshotId: string) => {
     setLoading(true);

@@ -29,9 +29,11 @@ export default function ConfirmDialog({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
+        e.stopPropagation(); // Prevent ESC from propagating to parent components
         onCancel();
       } else if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
         e.preventDefault();
+        e.stopPropagation(); // Prevent Enter from propagating to parent components
         onConfirm();
       }
     };

@@ -63,11 +63,13 @@ export default function PendingScreenshotPrompt({ data, onClose }: PendingScreen
       // Esc to dismiss
       if (e.key === "Escape" && !processing) {
         e.preventDefault();
+        e.stopPropagation(); // Prevent ESC from propagating to parent components
         handleDismiss();
       }
       // Ctrl+Enter to add to vault
       if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !processing) {
         e.preventDefault();
+        e.stopPropagation(); // Prevent Enter from propagating to parent components
         handleAddToVault();
       }
     };

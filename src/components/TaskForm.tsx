@@ -78,12 +78,15 @@ export default function TaskForm({ task, screenshotId, onClose, onSuccess }: Tas
           e.stopPropagation();
           return;
         }
+        e.preventDefault();
+        e.stopPropagation(); // Prevent ESC from propagating to parent components
         onClose();
       }
 
       // Ctrl+Enter or Cmd+Enter to submit the form
       if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
         e.preventDefault();
+        e.stopPropagation(); // Prevent Enter from propagating to parent components
         if (title.trim() && !loading) {
           handleSubmit(e as any);
         }

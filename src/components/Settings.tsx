@@ -83,13 +83,19 @@ export default function Settings({ onClose }: SettingsProps) {
   useEffect(() => {
     const handleEscape = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        // Don't close Settings if a confirm dialog is open
+        if (confirmDialog.isOpen) {
+          return;
+        }
+        e.preventDefault();
+        e.stopPropagation(); // Prevent ESC from propagating to parent components
         onClose();
       }
     };
 
     window.addEventListener("keydown", handleEscape);
     return () => window.removeEventListener("keydown", handleEscape);
-  }, [onClose]);
+  }, [onClose, confirmDialog.isOpen]);
 
   const loadSettings = async () => {
     try {

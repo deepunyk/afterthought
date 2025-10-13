@@ -131,10 +131,21 @@ function App() {
 
     // Keyboard shortcuts
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Don't trigger if user is typing in an input/textarea
-      const isTyping = (e.target as HTMLElement)?.tagName === 'INPUT' ||
-                       (e.target as HTMLElement)?.tagName === 'TEXTAREA' ||
-                       (e.target as HTMLElement)?.tagName === 'SELECT';
+      // Don't trigger if user is typing in an input/textarea (but allow checkboxes)
+      const target = e.target as HTMLElement;
+      const isInput = target?.tagName === 'INPUT' && (target as HTMLInputElement)?.type !== 'checkbox' && (target as HTMLInputElement)?.type !== 'radio';
+      const isTyping = isInput ||
+                       target?.tagName === 'TEXTAREA' ||
+                       target?.tagName === 'SELECT';
+
+      // ESC to exit bulk select mode (but only if no modals are open)
+      if (!isTyping && e.key === "Escape" && bulkSelectMode && !showSettings && !showSearch && !showKeyboardShortcuts && !pendingScreenshot && !selectedScreenshot && !selectedTask && !confirmDialog.isOpen) {
+        e.preventDefault();
+        e.stopPropagation();
+        setBulkSelectMode(false);
+        setSelectedScreenshots(new Set());
+        return;
+      }
 
       // Ctrl+K or Cmd+K for search
       if ((e.ctrlKey || e.metaKey) && e.key === "k") {
@@ -426,7 +437,7 @@ function App() {
       taskUpdatedUnlisten.then((fn) => fn());
       dataClearedUnlisten.then((fn) => fn());
     };
-  }, []);
+  }, [bulkSelectMode, showSettings, showSearch, showKeyboardShortcuts, pendingScreenshot, selectedScreenshot, selectedTask, confirmDialog.isOpen]);
 
   useEffect(() => {
     // Reset to page 1 when category filter changes

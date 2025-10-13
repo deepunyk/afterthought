@@ -33,7 +33,7 @@ interface CustomCategory {
 }
 
 type FilterType = "all" | "pending" | "done" | "today" | "overdue";
-type SortType = "created" | "priority" | "due_date";
+type SortType = "created" | "priority" | "due_date" | "reminder";
 
 export default function TaskList() {
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -81,6 +81,13 @@ export default function TaskList() {
           if (!a.due_date) return 1;
           if (!b.due_date) return -1;
           return new Date(a.due_date).getTime() - new Date(b.due_date).getTime();
+        });
+        break;
+      case "reminder":
+        sorted.sort((a, b) => {
+          if (!a.reminder_at) return 1;
+          if (!b.reminder_at) return -1;
+          return new Date(a.reminder_at).getTime() - new Date(b.reminder_at).getTime();
         });
         break;
       case "created":
@@ -679,6 +686,16 @@ export default function TaskList() {
               }`}
             >
               Due Date
+            </button>
+            <button
+              onClick={() => setSortBy("reminder")}
+              className={`px-2 py-1 rounded transition-all ${
+                sortBy === "reminder"
+                  ? "bg-accent/10 text-accent"
+                  : "text-text-tertiary hover:text-text-primary"
+              }`}
+            >
+              Reminder
             </button>
           </div>
         </div>

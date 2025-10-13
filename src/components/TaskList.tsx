@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import UnifiedDetail from "./UnifiedDetail";
@@ -54,6 +54,7 @@ export default function TaskList() {
   const [hoveredTaskId, setHoveredTaskId] = useState<string | null>(null);
   const [completingTaskIds, setCompletingTaskIds] = useState<Set<string>>(new Set());
   const [checkboxTooltipId, setCheckboxTooltipId] = useState<string | null>(null);
+  const taskRefs = useRef<Map<number, HTMLDivElement>>(new Map());
 
   const isToday = (dateString: string | null): boolean => {
     if (!dateString) return false;
@@ -169,6 +170,37 @@ export default function TaskList() {
     // Reset to page 1 when filter changes
     setCurrentPage(1);
   }, [filter]);
+
+  // Scroll focused task into view when navigating with arrow keys
+  useEffect(() => {
+    if (focusedTaskIndex >= 0 && focusedTaskIndex < tasks.length) {
+      const taskElement = taskRefs.current.get(focusedTaskIndex);
+      if (taskElement) {
+        // Scroll with some padding to prevent border clipping
+        const scrollContainer = taskElement.closest('.overflow-y-auto');
+        if (scrollContainer) {
+          const containerRect = scrollContainer.getBoundingClientRect();
+          const elementRect = taskElement.getBoundingClientRect();
+          const padding = 8; // 8px padding from edges
+
+          // Check if element is above the visible area
+          if (elementRect.top < containerRect.top + padding) {
+            scrollContainer.scrollBy({
+              top: elementRect.top - containerRect.top - padding,
+              behavior: 'smooth'
+            });
+          }
+          // Check if element is below the visible area
+          else if (elementRect.bottom > containerRect.bottom - padding) {
+            scrollContainer.scrollBy({
+              top: elementRect.bottom - containerRect.bottom + padding,
+              behavior: 'smooth'
+            });
+          }
+        }
+      }
+    }
+  }, [focusedTaskIndex, tasks.length]);
 
   // Keyboard shortcuts for task management
   useEffect(() => {
@@ -653,7 +685,7 @@ export default function TaskList() {
       </div>
 
       {/* Task List - Scrollable */}
-      <div className="flex-1 overflow-y-auto p-0.5">
+      <div className="flex-1 overflow-y-auto px-0.5 py-2">
         {loading ? (
           <div className="empty-state">
             <div className="animate-pulse">Loading tasks...</div>
@@ -710,6 +742,13 @@ export default function TaskList() {
               return (
                 <div
                 key={task.id}
+                ref={(el) => {
+                  if (el) {
+                    taskRefs.current.set(index, el);
+                  } else {
+                    taskRefs.current.delete(index);
+                  }
+                }}
                 className={`group border rounded-lg p-4 hover:bg-surface-hover transition-all duration-200 cursor-pointer ${
                   task.status === "done" ? "border-border-subtle opacity-75" :
                   taskOverdue ? "border-error/40 bg-error/5" :
@@ -866,12 +905,6 @@ export default function TaskList() {
                         <span className="flex items-center gap-1 px-2 py-0.5 bg-accent/10 text-accent rounded border border-accent/30" title={`Reminder: ${new Date(task.reminder_at).toLocaleString()}`}>
                           <span>🔔</span>
                           <span className="font-medium">{formatReminderDisplay(task.reminder_at)}</span>
-                        </span>
-                      )}
-
-                      {task.ai_extracted && (
-                        <span className="flex items-center gap-1">
-                          <span title="Extracted by AI">✨</span>
                         </span>
                       )}
 

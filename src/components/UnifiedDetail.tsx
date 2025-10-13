@@ -1,7 +1,6 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useState } from "react";
-import ReminderInput from "./ReminderInput";
 import DateTimePicker from "./DateTimePicker";
 import { renderMarkdownWithLinks, linkifyText } from "../utils/linkify";
 import { open } from "@tauri-apps/plugin-shell";
@@ -54,17 +53,30 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
   const [isEditingNotes, setIsEditingNotes] = useState(false);
   const [savingNotes, setSavingNotes] = useState(false);
 
-  // Task editing state
-  const [isEditingTask, setIsEditingTask] = useState(false);
+  // Task editing state - now using inline editing per field
   const [editedTitle, setEditedTitle] = useState("");
   const [editedDescription, setEditedDescription] = useState("");
+  const [editedStatus, setEditedStatus] = useState("pending");
+  const [editedPriority, setEditedPriority] = useState(1);
   const [editedCategory, setEditedCategory] = useState("");
   const [editedDueDate, setEditedDueDate] = useState<string | null>(null);
   const [editedReminderAt, setEditedReminderAt] = useState<string | null>(null);
-  const [editedPriority, setEditedPriority] = useState(1);
-  const [editedStatus, setEditedStatus] = useState("pending");
   const [categories, setCategories] = useState<any[]>([]);
-  const [savingTask, setSavingTask] = useState(false);
+
+  // Individual field editing states for inline editing (only for text fields and date/reminder pickers)
+  const [isEditingTitle, setIsEditingTitle] = useState(false);
+  const [isEditingDescription, setIsEditingDescription] = useState(false);
+  const [isEditingDueDate, setIsEditingDueDate] = useState(false);
+  const [isEditingReminder, setIsEditingReminder] = useState(false);
+
+  // Saving states
+  const [savingTitle, setSavingTitle] = useState(false);
+  const [savingDescription, setSavingDescription] = useState(false);
+  const [savingStatus, setSavingStatus] = useState(false);
+  const [savingPriority, setSavingPriority] = useState(false);
+  const [savingCategory, setSavingCategory] = useState(false);
+  const [savingDueDate, setSavingDueDate] = useState(false);
+  const [savingReminder, setSavingReminder] = useState(false);
   const [expandedScreenshot, setExpandedScreenshot] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
 
@@ -117,7 +129,8 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
 
       // If we're viewing a task, refresh it from backend to get latest data
       // BUT: Don't update editing fields if user is currently editing to avoid interference
-      if (task && !isEditingTask) {
+      const isAnyFieldEditing = isEditingTitle || isEditingDescription || isEditingDueDate || isEditingReminder;
+      if (task && !isAnyFieldEditing) {
         try {
           const allTasks = await invoke<Task[]>("get_tasks", {
             status: null,
@@ -133,11 +146,11 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
             // Update viewing fields (not editing fields - those should only update when user is not editing)
             setEditedTitle(updatedTask.title);
             setEditedDescription(updatedTask.description || "");
+            setEditedStatus(updatedTask.status);
+            setEditedPriority(updatedTask.priority);
             setEditedCategory(updatedTask.category || "");
             setEditedDueDate(updatedTask.due_date || null);
             setEditedReminderAt(updatedTask.reminder_at || null);
-            setEditedPriority(updatedTask.priority);
-            setEditedStatus(updatedTask.status);
           }
         } catch (error) {
           console.error("Failed to refresh task:", error);
@@ -149,18 +162,18 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
       categoryUpdateUnlisten.then((fn) => fn());
       taskUpdateUnlisten.then((fn) => fn());
     };
-  }, [task, isEditingTask, justSaved]);
+  }, [task, isEditingTitle, isEditingDescription, isEditingDueDate, isEditingReminder, justSaved]);
 
   // Initialize task editing fields
   useEffect(() => {
     if (task) {
       setEditedTitle(task.title);
       setEditedDescription(task.description || "");
+      setEditedStatus(task.status);
+      setEditedPriority(task.priority);
       setEditedCategory(task.category || "");
       setEditedDueDate(task.due_date || null);
       setEditedReminderAt(task.reminder_at || null);
-      setEditedPriority(task.priority);
-      setEditedStatus(task.status);
     }
   }, [task]);
 
@@ -204,27 +217,42 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
           setNotes(currentScreenshot?.user_notes || "");
           setIsEditingNotes(false);
           e.preventDefault();
-        } else if (isEditingTask) {
-          cancelTaskEdit();
+        } else if (isEditingTitle) {
+          setEditedTitle(task?.title || "");
+          setIsEditingTitle(false);
+          e.preventDefault();
+        } else if (isEditingDescription) {
+          setEditedDescription(task?.description || "");
+          setIsEditingDescription(false);
+          e.preventDefault();
+        } else if (isEditingDueDate) {
+          setIsEditingDueDate(false);
+          e.preventDefault();
+        } else if (isEditingReminder) {
+          setIsEditingReminder(false);
           e.preventDefault();
         } else {
           onClose();
         }
       }
 
-      // Ctrl+Enter to save
+      // Ctrl+Enter to save (only for text fields - dropdowns and pickers auto-save)
       if (e.ctrlKey && e.key === "Enter") {
         if (isEditingNotes) {
           e.preventDefault();
           saveNotes();
-        } else if (isEditingTask) {
+        } else if (isEditingTitle) {
           e.preventDefault();
-          saveTask();
+          saveTitle();
+        } else if (isEditingDescription) {
+          e.preventDefault();
+          saveDescription();
         }
       }
 
       // Arrow keys for navigation (only when not editing)
-      if (!isTyping && !isEditingNotes && !isEditingTask) {
+      const isAnyEditing = isEditingNotes || isEditingTitle || isEditingDescription || isEditingDueDate || isEditingReminder;
+      if (!isTyping && !isAnyEditing) {
         if (e.key === "ArrowRight" && hasNext && onNext) {
           e.preventDefault();
           onNext();
@@ -235,21 +263,15 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
       }
 
       // 'd' to mark task as done (only when viewing task and not editing)
-      if (!isTyping && !isEditingNotes && !isEditingTask && e.key === "d" && primaryTask) {
+      if (!isTyping && !isAnyEditing && e.key === "d" && primaryTask) {
         e.preventDefault();
         toggleTaskDone();
-      }
-
-      // 'e' to start editing task (only when viewing task and not already editing)
-      if (!isTyping && !isEditingNotes && !isEditingTask && e.key === "e" && primaryTask) {
-        e.preventDefault();
-        setIsEditingTask(true);
       }
     };
 
     window.addEventListener("keydown", handleKeydown);
     return () => window.removeEventListener("keydown", handleKeydown);
-  }, [onClose, isEditingNotes, isEditingTask, notes, editedTitle, editedDescription, editedCategory, editedDueDate, editedPriority, editedStatus, onNext, onPrev, hasNext, hasPrev, primaryTask, expandedScreenshot]);
+  }, [onClose, isEditingNotes, isEditingTitle, isEditingDescription, isEditingDueDate, isEditingReminder, notes, editedTitle, editedDescription, editedStatus, editedPriority, editedCategory, editedDueDate, editedReminderAt, onNext, onPrev, hasNext, hasPrev, primaryTask, expandedScreenshot, task]);
 
   const loadRelatedScreenshot = async (screenshotId: string) => {
     setLoading(true);
@@ -299,11 +321,13 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
     return badges[priority as keyof typeof badges] || badges[0];
   };
 
-  const formatReminderDisplay = (isoString: string) => {
+  const formatHumanFriendlyDate = (isoString: string) => {
     const date = new Date(isoString);
     const now = new Date();
-    const diffMs = date.getTime() - now.getTime();
-    const diffHours = Math.round(diffMs / (1000 * 60 * 60));
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const dateOnly = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+
+    const diffMs = dateOnly.getTime() - today.getTime();
     const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
 
     const timeStr = date.toLocaleTimeString('en-US', {
@@ -312,24 +336,43 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
       hour12: true
     });
 
-    if (diffHours < 24) {
-      if (diffHours <= 0) {
-        return `Past due (${timeStr})`;
-      }
-      return `In ${diffHours}h (${timeStr})`;
-    } else if (diffDays === 1) {
+    // Today
+    if (diffDays === 0) {
+      return `Today at ${timeStr}`;
+    }
+    // Tomorrow
+    if (diffDays === 1) {
       return `Tomorrow at ${timeStr}`;
-    } else if (diffDays < 7) {
+    }
+    // Yesterday
+    if (diffDays === -1) {
+      return `Yesterday at ${timeStr}`;
+    }
+    // Within next 6 days (show day of week)
+    if (diffDays > 1 && diffDays <= 6) {
       const dayName = date.toLocaleDateString('en-US', { weekday: 'long' });
       return `${dayName} at ${timeStr}`;
-    } else {
+    }
+    // Within past week (show day of week)
+    if (diffDays < -1 && diffDays >= -6) {
+      const dayName = date.toLocaleDateString('en-US', { weekday: 'long' });
+      return `Last ${dayName} at ${timeStr}`;
+    }
+    // Same year (show month and day)
+    if (date.getFullYear() === now.getFullYear()) {
       const dateStr = date.toLocaleDateString('en-US', {
         month: 'short',
-        day: 'numeric',
-        year: date.getFullYear() !== now.getFullYear() ? 'numeric' : undefined
+        day: 'numeric'
       });
       return `${dateStr} at ${timeStr}`;
     }
+    // Different year (show full date)
+    const dateStr = date.toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric'
+    });
+    return `${dateStr} at ${timeStr}`;
   };
 
   const saveNotes = async () => {
@@ -360,72 +403,56 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
     }
   };
 
-  const saveTask = async () => {
+  const saveTitle = async () => {
     if (!task) return;
-
-    setSavingTask(true);
+    setSavingTitle(true);
     try {
-      // Build the update object - match TaskForm's approach for consistency
-      const updatePayload: any = {
+      await invoke("update_task", {
         taskId: task.id,
         title: editedTitle !== task.title ? editedTitle : null,
-        // Normalize null to empty string for comparison to avoid unnecessary updates
-        description: editedDescription !== (task.description || "") ? (editedDescription || null) : null,
-        category: editedCategory !== (task.category || "") ? (editedCategory || null) : null,
-        priority: editedPriority !== task.priority ? editedPriority : null,
-        status: editedStatus !== task.status ? editedStatus : null,
-        dueDate: editedDueDate !== task.due_date ? (editedDueDate || null) : null,
-        // Always send reminder value to ensure it gets updated properly
-        reminderAt: editedReminderAt,
-      };
-
-      console.log("Saving task with payload:", updatePayload);
-      console.log("Current task reminder_at:", task.reminder_at);
-      console.log("Edited reminder_at:", editedReminderAt);
-
-      await invoke("update_task", updatePayload);
-
-      // Update local task object to reflect changes immediately
-      Object.assign(task, {
-        title: editedTitle,
-        description: editedDescription || null,
-        category: editedCategory || null,
-        due_date: editedDueDate,
-        reminder_at: editedReminderAt,
-        priority: editedPriority,
-        status: editedStatus,
+        description: null,
+        category: null,
+        priority: null,
+        status: null,
+        dueDate: null,
+        reminderAt: null,
       });
-
-      console.log("Task updated locally, new reminder_at:", task.reminder_at);
-
-      // Set flag to prevent immediate refresh from backend
+      task.title = editedTitle;
       setJustSaved(true);
-      setIsEditingTask(false);
-
-      // Clear the flag after a short delay to allow normal refreshes again
-      setTimeout(() => {
-        setJustSaved(false);
-        console.log("justSaved flag cleared, normal refreshes enabled");
-      }, 1000);
+      setIsEditingTitle(false);
+      setTimeout(() => setJustSaved(false), 1000);
     } catch (error) {
-      console.error("Failed to save task:", error);
-      alert(`Failed to save task: ${error}`);
+      console.error("Failed to save title:", error);
+      alert(`Failed to save title: ${error}`);
     } finally {
-      setSavingTask(false);
+      setSavingTitle(false);
     }
   };
 
-  const cancelTaskEdit = () => {
-    if (task) {
-      setEditedTitle(task.title);
-      setEditedDescription(task.description || "");
-      setEditedCategory(task.category || "");
-      setEditedDueDate(task.due_date || null);
-      setEditedReminderAt(task.reminder_at || null);
-      setEditedPriority(task.priority);
-      setEditedStatus(task.status);
+  const saveDescription = async () => {
+    if (!task) return;
+    setSavingDescription(true);
+    try {
+      await invoke("update_task", {
+        taskId: task.id,
+        title: null,
+        description: editedDescription !== (task.description || "") ? (editedDescription || null) : null,
+        category: null,
+        priority: null,
+        status: null,
+        dueDate: null,
+        reminderAt: null,
+      });
+      task.description = editedDescription || null;
+      setJustSaved(true);
+      setIsEditingDescription(false);
+      setTimeout(() => setJustSaved(false), 1000);
+    } catch (error) {
+      console.error("Failed to save description:", error);
+      alert(`Failed to save description: ${error}`);
+    } finally {
+      setSavingDescription(false);
     }
-    setIsEditingTask(false);
   };
 
   const toggleTaskDone = async () => {
@@ -441,7 +468,6 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
 
       // Update local task object
       task.status = newStatus;
-      setEditedStatus(newStatus);
     } catch (error) {
       console.error("Failed to toggle task status:", error);
       alert(`Failed to update task: ${error}`);
@@ -504,16 +530,44 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
 
           {/* Center: Title */}
           <div className="flex-1 min-w-0">
-            <h2 className="text-xl font-semibold text-text-primary truncate">
-              {primaryTask ? primaryTask.title : displayScreenshot?.filename || "Details"}
-            </h2>
-            <p className="text-sm text-text-tertiary mt-1">
-              {primaryTask
-                ? new Date(primaryTask.created_at).toLocaleString()
-                : displayScreenshot
-                  ? new Date(displayScreenshot.taken_at).toLocaleString()
-                  : ""}
-            </p>
+            {primaryTask && isEditingTitle ? (
+              <div className="space-y-1">
+                <input
+                  type="text"
+                  value={editedTitle}
+                  onChange={(e) => setEditedTitle(e.target.value)}
+                  placeholder="Task title"
+                  className="w-full px-2 py-1 bg-bg-primary border border-accent rounded text-lg font-semibold text-text-primary placeholder:text-text-placeholder focus:outline-none focus:ring-2 focus:ring-accent/20"
+                  autoFocus
+                  disabled={savingTitle}
+                />
+                <p className="text-xs text-text-tertiary">
+                  {savingTitle ? "Saving..." : "Ctrl+Enter to save, Esc to cancel"}
+                </p>
+              </div>
+            ) : (
+              <div
+                onClick={(e) => {
+                  if (primaryTask) {
+                    e.stopPropagation();
+                    setIsEditingTitle(true);
+                  }
+                }}
+                className={`${primaryTask ? 'cursor-pointer hover:opacity-70 transition-opacity' : ''}`}
+                title={primaryTask ? "Click to edit title" : undefined}
+              >
+                <h2 className="text-xl font-semibold text-text-primary truncate">
+                  {primaryTask ? primaryTask.title : displayScreenshot?.filename || "Details"}
+                </h2>
+                <p className="text-sm text-text-tertiary mt-1">
+                  {primaryTask
+                    ? new Date(primaryTask.created_at).toLocaleString()
+                    : displayScreenshot
+                      ? new Date(displayScreenshot.taken_at).toLocaleString()
+                      : ""}
+                </p>
+              </div>
+            )}
           </div>
 
           {/* Right: Actions */}
@@ -666,7 +720,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                     </h4>
                     <div className="bg-bg-tertiary rounded-lg p-4 max-h-64 overflow-y-auto">
                       <p className="text-sm text-text-primary whitespace-pre-wrap">
-                        {displayScreenshot.extracted_text}
+                        {linkifyText(displayScreenshot.extracted_text)}
                       </p>
                     </div>
                   </div>
@@ -702,57 +756,57 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                   <div className="mb-3">
                     <h3 className="text-sm font-medium text-text-secondary">
                       Task Details
-                      {isEditingTask && (
-                        <span className="ml-2 text-xs text-text-tertiary font-normal">
-                          {savingTask ? "(Saving...)" : "(Ctrl+Enter to save, Esc to cancel)"}
-                        </span>
-                      )}
                     </h3>
-                    {!isEditingTask && (
-                      <button
-                        onClick={() => setIsEditingTask(true)}
-                        className="text-xs text-accent hover:text-accent-hover transition-colors mt-1 underline-offset-2 hover:underline"
-                        title="Press 'e' to edit"
-                      >
-                        Edit
-                      </button>
-                    )}
                   </div>
 
                   <div className="space-y-4">
-                    {/* Title */}
+                    {/* Description - Inline editing like notes */}
                     <div>
-                      <span className="text-xs text-text-tertiary block mb-1">Title</span>
-                      {isEditingTask ? (
-                        <input
-                          type="text"
-                          value={editedTitle}
-                          onChange={(e) => setEditedTitle(e.target.value)}
-                          className="input text-sm"
-                          placeholder="Task title"
-                          disabled={savingTask}
-                        />
+                      <span className="text-xs text-text-tertiary block mb-1">
+                        Description
+                        {isEditingDescription && (
+                          <span className="ml-2 text-xs text-text-tertiary font-normal">
+                            (Ctrl+Enter to save, Esc to cancel)
+                          </span>
+                        )}
+                      </span>
+                      {isEditingDescription ? (
+                        <div className="space-y-2">
+                          <textarea
+                            value={editedDescription}
+                            onChange={(e) => setEditedDescription(e.target.value)}
+                            placeholder="Add task description..."
+                            className="w-full px-3 py-2 bg-bg-primary border border-accent rounded-lg text-text-primary placeholder:text-text-placeholder focus:outline-none focus:ring-2 focus:ring-accent/20 transition-all duration-150 resize-none disabled:opacity-50"
+                            rows={4}
+                            autoFocus
+                            disabled={savingDescription}
+                          />
+                          <p className="text-xs text-text-tertiary">
+                            {savingDescription ? "Saving..." : "Click to edit, Ctrl+Enter to save"}
+                          </p>
+                        </div>
                       ) : (
-                        <p className="text-sm text-text-primary font-medium">{primaryTask.title}</p>
-                      )}
-                    </div>
-
-                    {/* Description */}
-                    <div>
-                      <span className="text-xs text-text-tertiary block mb-1">Description</span>
-                      {isEditingTask ? (
-                        <textarea
-                          value={editedDescription}
-                          onChange={(e) => setEditedDescription(e.target.value)}
-                          className="input text-sm resize-none"
-                          placeholder="Task description (optional)"
-                          rows={3}
-                          disabled={savingTask}
-                        />
-                      ) : primaryTask.description ? (
-                        <p className="text-sm text-text-primary whitespace-pre-wrap">{linkifyText(primaryTask.description)}</p>
-                      ) : (
-                        <p className="text-sm text-text-tertiary italic">No description</p>
+                        <div
+                          onClick={(e) => {
+                            // Don't enter edit mode if clicking on a link
+                            if ((e.target as HTMLElement).tagName === "A") {
+                              return;
+                            }
+                            setIsEditingDescription(true);
+                          }}
+                          className={`rounded-lg p-4 text-sm cursor-pointer transition-all border border-transparent ${
+                            primaryTask.description
+                              ? "bg-bg-tertiary text-text-primary hover:bg-bg-elevated hover:border-border"
+                              : "bg-bg-tertiary text-text-tertiary italic hover:bg-bg-elevated hover:border-border"
+                          }`}
+                          title="Click to edit description"
+                        >
+                          {primaryTask.description ? (
+                            <div className="whitespace-pre-wrap">{linkifyText(primaryTask.description)}</div>
+                          ) : (
+                            "Click to add description..."
+                          )}
+                        </div>
                       )}
                     </div>
 
@@ -760,119 +814,192 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                     <div className="grid grid-cols-3 gap-3">
                       {/* Status */}
                       <div>
-                        <span className="text-xs text-text-tertiary block mb-1">Status</span>
-                        {isEditingTask ? (
-                          <div className="relative">
-                            <select
-                              value={editedStatus}
-                              onChange={(e) => setEditedStatus(e.target.value)}
-                              className="input text-sm pr-8 appearance-none cursor-pointer w-full"
-                              disabled={savingTask}
-                              style={{
-                                backgroundImage: 'none'
-                              }}
-                            >
-                              <option value="pending">Pending</option>
-                              <option value="done">Done</option>
-                              <option value="archived">Archived</option>
-                            </select>
-                            <div className="absolute inset-y-0 right-0 flex items-center pr-2 pointer-events-none">
-                              <svg className="w-3 h-3 text-text-tertiary" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                                <path d="M19 9l-7 7-7-7"></path>
-                              </svg>
-                            </div>
-                          </div>
-                        ) : (
-                          <span
-                            className={`px-2 py-0.5 text-xs rounded font-medium ${
-                              primaryTask.status === "done" ? "badge-success" : "badge-warning"
-                            }`}
-                          >
-                            {primaryTask.status}
-                          </span>
-                        )}
+                        <span className="text-xs text-text-tertiary block mb-1">
+                          Status
+                          {savingStatus && (
+                            <span className="ml-2 text-xs text-text-tertiary font-normal">
+                              (Saving...)
+                            </span>
+                          )}
+                        </span>
+                        <select
+                          value={editedStatus}
+                          onChange={async (e) => {
+                            setEditedStatus(e.target.value);
+                            // Save immediately on selection
+                            const newStatus = e.target.value;
+                            if (!task) return;
+                            setSavingStatus(true);
+                            try {
+                              await invoke("update_task", {
+                                taskId: task.id,
+                                title: null,
+                                description: null,
+                                category: null,
+                                priority: null,
+                                status: newStatus !== task.status ? newStatus : null,
+                                dueDate: null,
+                                reminderAt: null,
+                              });
+                              task.status = newStatus;
+                              setJustSaved(true);
+                              setTimeout(() => setJustSaved(false), 1000);
+                            } catch (error) {
+                              console.error("Failed to save status:", error);
+                              alert(`Failed to save status: ${error}`);
+                            } finally {
+                              setSavingStatus(false);
+                            }
+                          }}
+                          className={`text-sm cursor-pointer w-full px-3 py-2.5 rounded-lg border font-medium transition-all focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:opacity-50 appearance-none bg-no-repeat bg-right pr-8 ${
+                            editedStatus === "done"
+                              ? "bg-success/10 border-success/30 text-success hover:bg-success/20"
+                              : "bg-warning/10 border-warning/30 text-warning hover:bg-warning/20"
+                          }`}
+                          style={{
+                            backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23666' d='M2.5 4.5L6 8l3.5-3.5'/%3E%3C/svg%3E")`,
+                            backgroundPosition: 'right 0.75rem center',
+                            backgroundSize: '12px 12px'
+                          }}
+                          disabled={savingStatus}
+                        >
+                          <option value="pending">⏳ Pending</option>
+                          <option value="done">✅ Done</option>
+                        </select>
                       </div>
 
                       {/* Priority */}
                       <div>
-                        <span className="text-xs text-text-tertiary block mb-1">Priority</span>
-                        {isEditingTask ? (
-                          <div className="relative">
-                            <select
-                              value={editedPriority}
-                              onChange={(e) => setEditedPriority(Number(e.target.value))}
-                              className="input text-sm pr-8 appearance-none cursor-pointer w-full"
-                              disabled={savingTask}
-                              style={{
-                                backgroundImage: 'none'
-                              }}
-                            >
-                              <option value={1}>🟢 Low</option>
-                              <option value={2}>🟡 Medium</option>
-                              <option value={3}>🔴 High</option>
-                            </select>
-                            <div className="absolute inset-y-0 right-0 flex items-center pr-2 pointer-events-none">
-                              <svg className="w-3 h-3 text-text-tertiary" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                                <path d="M19 9l-7 7-7-7"></path>
-                              </svg>
-                            </div>
-                          </div>
-                        ) : (
-                          <span
-                            className={`px-2 py-0.5 text-xs rounded font-medium ${
-                              getPriorityBadge(primaryTask.priority).className
-                            }`}
-                          >
-                            {getPriorityBadge(primaryTask.priority).text}
-                          </span>
-                        )}
+                        <span className="text-xs text-text-tertiary block mb-1">
+                          Priority
+                          {savingPriority && (
+                            <span className="ml-2 text-xs text-text-tertiary font-normal">
+                              (Saving...)
+                            </span>
+                          )}
+                        </span>
+                        <select
+                          value={editedPriority}
+                          onChange={async (e) => {
+                            const newPriority = Number(e.target.value);
+                            setEditedPriority(newPriority);
+                            // Save immediately on selection
+                            if (!task) return;
+                            setSavingPriority(true);
+                            try {
+                              await invoke("update_task", {
+                                taskId: task.id,
+                                title: null,
+                                description: null,
+                                category: null,
+                                priority: newPriority !== task.priority ? newPriority : null,
+                                status: null,
+                                dueDate: null,
+                                reminderAt: null,
+                              });
+                              task.priority = newPriority;
+                              setJustSaved(true);
+                              setTimeout(() => setJustSaved(false), 1000);
+                            } catch (error) {
+                              console.error("Failed to save priority:", error);
+                              alert(`Failed to save priority: ${error}`);
+                            } finally {
+                              setSavingPriority(false);
+                            }
+                          }}
+                          className={`text-sm cursor-pointer w-full px-3 py-2.5 rounded-lg border font-medium transition-all focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:opacity-50 appearance-none bg-no-repeat bg-right pr-8 ${
+                            editedPriority === 3
+                              ? "bg-priority-high/10 border-priority-high/30 text-priority-high hover:bg-priority-high/20"
+                              : editedPriority === 2
+                              ? "bg-priority-medium/10 border-priority-medium/30 text-priority-medium hover:bg-priority-medium/20"
+                              : "bg-priority-low/10 border-priority-low/30 text-priority-low hover:bg-priority-low/20"
+                          }`}
+                          style={{
+                            backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23666' d='M2.5 4.5L6 8l3.5-3.5'/%3E%3C/svg%3E")`,
+                            backgroundPosition: 'right 0.75rem center',
+                            backgroundSize: '12px 12px'
+                          }}
+                          disabled={savingPriority}
+                        >
+                          <option value={1}>🟢 Low</option>
+                          <option value={2}>🟡 Medium</option>
+                          <option value={3}>🔴 High</option>
+                        </select>
                       </div>
 
                       {/* Category */}
                       <div>
-                        <span className="text-xs text-text-tertiary block mb-1">Category</span>
-                        {isEditingTask ? (
-                          <div className="relative">
-                            <select
-                              value={editedCategory}
-                              onChange={(e) => setEditedCategory(e.target.value)}
-                              className="input text-sm pr-8 appearance-none cursor-pointer w-full"
-                              disabled={savingTask}
-                              style={{
-                                backgroundImage: 'none'
-                              }}
-                            >
-                              <option value="">None</option>
-                              {categories.map((cat: any) => (
-                                <option key={cat.id} value={cat.name}>
-                                  {cat.name.charAt(0).toUpperCase() + cat.name.slice(1)}
-                                </option>
-                              ))}
-                            </select>
-                            <div className="absolute inset-y-0 right-0 flex items-center pr-2 pointer-events-none">
-                              <svg className="w-3 h-3 text-text-tertiary" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                                <path d="M19 9l-7 7-7-7"></path>
-                              </svg>
-                            </div>
-                          </div>
-                        ) : primaryTask.category ? (() => {
-                          const categoryObj = getCategoryByName(primaryTask.category);
-                          const bgColor = categoryObj?.color || "#6b7280";
-                          return (
-                            <span
-                              className="text-xs px-2 py-0.5 rounded capitalize font-medium"
-                              style={{
-                                backgroundColor: `${bgColor}20`,
-                                color: bgColor,
-                                border: `1px solid ${bgColor}40`
-                              }}
-                            >
-                              {primaryTask.category}
+                        <span className="text-xs text-text-tertiary block mb-1">
+                          Category
+                          {savingCategory && (
+                            <span className="ml-2 text-xs text-text-tertiary font-normal">
+                              (Saving...)
                             </span>
-                          );
-                        })() : (
-                          <span className="text-sm text-text-tertiary italic">No category</span>
-                        )}
+                          )}
+                        </span>
+                        <select
+                          value={editedCategory}
+                          onChange={async (e) => {
+                            const newCategory = e.target.value;
+                            setEditedCategory(newCategory);
+                            // Save immediately on selection
+                            if (!task) return;
+                            setSavingCategory(true);
+                            try {
+                              await invoke("update_task", {
+                                taskId: task.id,
+                                title: null,
+                                description: null,
+                                category: newCategory || null, // Always update - empty string becomes null
+                                priority: null,
+                                status: null,
+                                dueDate: null,
+                                reminderAt: null,
+                              });
+                              task.category = newCategory || null;
+                              setEditedCategory(newCategory); // Keep state in sync
+                              setJustSaved(true);
+                              setTimeout(() => setJustSaved(false), 1000);
+                            } catch (error) {
+                              console.error("Failed to save category:", error);
+                              alert(`Failed to save category: ${error}`);
+                            } finally {
+                              setSavingCategory(false);
+                            }
+                          }}
+                          className="text-sm cursor-pointer w-full px-3 py-2.5 rounded-lg border font-medium transition-all focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:opacity-50 capitalize appearance-none bg-no-repeat bg-right pr-8"
+                          style={
+                            editedCategory
+                              ? (() => {
+                                  const categoryObj = getCategoryByName(editedCategory);
+                                  const bgColor = categoryObj?.color || "#6b7280";
+                                  return {
+                                    backgroundColor: `${bgColor}15`,
+                                    borderColor: `${bgColor}40`,
+                                    color: bgColor,
+                                    backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23666' d='M2.5 4.5L6 8l3.5-3.5'/%3E%3C/svg%3E")`,
+                                    backgroundPosition: 'right 0.75rem center',
+                                    backgroundSize: '12px 12px'
+                                  };
+                                })()
+                              : {
+                                  backgroundColor: 'var(--color-bg-tertiary)',
+                                  borderColor: 'var(--color-border-subtle)',
+                                  color: 'var(--color-text-primary)',
+                                  backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23666' d='M2.5 4.5L6 8l3.5-3.5'/%3E%3C/svg%3E")`,
+                                  backgroundPosition: 'right 0.75rem center',
+                                  backgroundSize: '12px 12px'
+                                }
+                          }
+                          disabled={savingCategory}
+                        >
+                          <option value="">None</option>
+                          {categories.map((cat: any) => (
+                            <option key={cat.id} value={cat.name}>
+                              {cat.name.charAt(0).toUpperCase() + cat.name.slice(1)}
+                            </option>
+                          ))}
+                        </select>
                       </div>
                     </div>
 
@@ -880,57 +1007,144 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                     <div className="grid grid-cols-2 gap-3">
                       {/* Due Date */}
                       <div>
-                        <span className="text-xs text-text-tertiary block mb-1">Due Date</span>
-                        {isEditingTask ? (
+                        <span className="text-xs text-text-tertiary block mb-1">
+                          Due Date
+                          {savingDueDate && (
+                            <span className="ml-2 text-xs text-text-tertiary font-normal">
+                              (Saving...)
+                            </span>
+                          )}
+                        </span>
+                        {isEditingDueDate ? (
                           <DateTimePicker
                             selected={editedDueDate ? new Date(editedDueDate) : null}
-                            onChange={(date) => setEditedDueDate(date ? date.toISOString() : null)}
+                            onChange={(date) => {
+                              // Just update the state, don't save yet
+                              const newDueDate = date ? date.toISOString() : null;
+                              setEditedDueDate(newDueDate);
+                            }}
+                            onCalendarClose={async () => {
+                              // Auto-save when picker closes
+                              if (!task) return;
+                              setSavingDueDate(true);
+                              try {
+                                await invoke("update_task", {
+                                  taskId: task.id,
+                                  title: null,
+                                  description: null,
+                                  category: null,
+                                  priority: null,
+                                  status: null,
+                                  dueDate: editedDueDate !== task.due_date ? editedDueDate : null,
+                                  reminderAt: null,
+                                });
+                                task.due_date = editedDueDate;
+                                setJustSaved(true);
+                                setIsEditingDueDate(false);
+                                setTimeout(() => setJustSaved(false), 1000);
+                              } catch (error) {
+                                console.error("Failed to save due date:", error);
+                                alert(`Failed to save due date: ${error}`);
+                              } finally {
+                                setSavingDueDate(false);
+                              }
+                            }}
                             placeholderText="Select due date and time"
-                            disabled={savingTask}
+                            disabled={savingDueDate}
                             className="text-sm"
+                            open={true}
                           />
                         ) : primaryTask.due_date ? (
-                          <p className="text-sm text-text-primary">
-                            {new Date(primaryTask.due_date).toLocaleString()}
+                          <p
+                            onClick={() => setIsEditingDueDate(true)}
+                            className="text-sm text-text-primary cursor-pointer hover:opacity-70 transition-opacity p-2 bg-bg-tertiary rounded border border-border-subtle"
+                            title="Click to edit due date"
+                          >
+                            📅 {formatHumanFriendlyDate(primaryTask.due_date)}
                           </p>
                         ) : (
-                          <span className="text-sm text-text-tertiary italic">No due date</span>
+                          <span
+                            onClick={() => setIsEditingDueDate(true)}
+                            className="text-sm text-text-tertiary italic cursor-pointer hover:opacity-70 block p-2 bg-bg-tertiary rounded border border-border-subtle hover:border-accent transition-colors"
+                            title="Click to set due date"
+                          >
+                            No due date
+                          </span>
                         )}
                       </div>
 
                       {/* Reminder */}
                       <div>
-                        <span className="text-xs text-text-tertiary block mb-1">Reminder</span>
-                        {isEditingTask ? (
-                          <ReminderInput
-                            value={editedReminderAt}
-                            onChange={setEditedReminderAt}
+                        <span className="text-xs text-text-tertiary block mb-1">
+                          Reminder
+                          {savingReminder && (
+                            <span className="ml-2 text-xs text-text-tertiary font-normal">
+                              (Saving...)
+                            </span>
+                          )}
+                        </span>
+                        {isEditingReminder ? (
+                          <DateTimePicker
+                            selected={editedReminderAt ? new Date(editedReminderAt) : null}
+                            onChange={(date) => {
+                              // Just update the state, don't save yet
+                              const newReminder = date ? date.toISOString() : null;
+                              setEditedReminderAt(newReminder);
+                            }}
+                            onCalendarClose={async () => {
+                              // Auto-save when picker closes
+                              if (!task) return;
+                              setSavingReminder(true);
+                              try {
+                                await invoke("update_task", {
+                                  taskId: task.id,
+                                  title: null,
+                                  description: null,
+                                  category: null,
+                                  priority: null,
+                                  status: null,
+                                  dueDate: null,
+                                  reminderAt: editedReminderAt !== task.reminder_at ? editedReminderAt : null,
+                                });
+                                task.reminder_at = editedReminderAt;
+                                setJustSaved(true);
+                                setIsEditingReminder(false);
+                                setTimeout(() => setJustSaved(false), 1000);
+                              } catch (error) {
+                                console.error("Failed to save reminder:", error);
+                                alert(`Failed to save reminder: ${error}`);
+                              } finally {
+                                setSavingReminder(false);
+                              }
+                            }}
+                            placeholderText="Select reminder date and time"
+                            disabled={savingReminder}
+                            className="text-sm"
+                            open={true}
+                            minDate={new Date()}
                           />
                         ) : primaryTask.reminder_at ? (
-                          <div className="flex items-center gap-2 p-2 bg-accent/10 border border-accent/30 rounded text-sm">
-                            <span>🔔</span>
-                            <span className="text-text-primary font-medium">
-                              {formatReminderDisplay(primaryTask.reminder_at)}
-                            </span>
+                          <p
+                            onClick={() => setIsEditingReminder(true)}
+                            className="text-sm text-text-primary cursor-pointer hover:opacity-70 transition-opacity p-2 bg-bg-tertiary rounded border border-border-subtle"
+                            title="Click to edit reminder"
+                          >
+                            🔔 {formatHumanFriendlyDate(primaryTask.reminder_at)}
                             {primaryTask.reminder_sent && (
-                              <span className="text-xs text-text-tertiary ml-auto">(sent)</span>
+                              <span className="text-xs text-text-tertiary ml-2">(sent)</span>
                             )}
-                          </div>
+                          </p>
                         ) : (
-                          <span className="text-sm text-text-tertiary italic">No reminder set</span>
+                          <span
+                            onClick={() => setIsEditingReminder(true)}
+                            className="text-sm text-text-tertiary italic cursor-pointer hover:opacity-70 block p-2 bg-bg-tertiary rounded border border-border-subtle hover:border-accent transition-colors"
+                            title="Click to set reminder"
+                          >
+                            No reminder set
+                          </span>
                         )}
                       </div>
                     </div>
-
-                    {/* AI Confidence (read-only) */}
-                    {primaryTask.ai_extracted && primaryTask.ai_confidence && (
-                      <div>
-                        <span className="text-xs text-text-tertiary block mb-1">AI Confidence</span>
-                        <span className="text-sm text-text-primary">
-                          {(primaryTask.ai_confidence * 100).toFixed(0)}%
-                        </span>
-                      </div>
-                    )}
                   </div>
                 </>
               )}
@@ -985,11 +1199,6 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                             >
                               {t.status}
                             </span>
-                            {t.ai_confidence && (
-                              <span className="text-xs text-text-tertiary">
-                                {(t.ai_confidence * 100).toFixed(0)}% confidence
-                              </span>
-                            )}
                           </div>
                           {onTaskClick && (
                             <span className="text-xs text-accent opacity-0 group-hover:opacity-100 transition-opacity">

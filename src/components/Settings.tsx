@@ -43,7 +43,6 @@ export default function Settings({ onClose }: SettingsProps) {
   const [settings, setSettings] = useState<SettingsData | null>(null);
   const [apiKey, setApiKey] = useState("");
   const [showKey, setShowKey] = useState(false);
-  const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [validating, setValidating] = useState(false);
 
@@ -89,42 +88,6 @@ export default function Settings({ onClose }: SettingsProps) {
     }
   };
 
-  const handleSave = async () => {
-    if (!apiKey.trim()) {
-      setMessage({ type: "error", text: "API key is required" });
-      return;
-    }
-
-    setSaving(true);
-    setMessage(null);
-
-    try {
-      // Validate API key format
-      const isValid = await invoke<boolean>("validate_api_key", { apiKey });
-      if (!isValid) {
-        setMessage({ type: "error", text: "Invalid API key format (should start with 'sk-')" });
-        setSaving(false);
-        return;
-      }
-
-      // Save settings
-      await invoke("update_settings", {
-        apiKey,
-        watchedFolders: null,
-      });
-
-      setMessage({ type: "success", text: "Settings saved successfully!" });
-
-      // Reload settings after save
-      await loadSettings();
-    } catch (error) {
-      console.error("Failed to save settings:", error);
-      setMessage({ type: "error", text: `Failed to save: ${error}` });
-    } finally {
-      setSaving(false);
-    }
-  };
-
   const testApiKey = async () => {
     if (!apiKey.trim()) {
       setMessage({ type: "error", text: "Enter an API key first" });
@@ -135,10 +98,24 @@ export default function Settings({ onClose }: SettingsProps) {
     setMessage(null);
 
     try {
+      // Validate API key format first
+      const isValidFormat = await invoke<boolean>("validate_api_key", { apiKey });
+      if (!isValidFormat) {
+        setMessage({ type: "error", text: "Invalid API key format (should start with 'sk-')" });
+        setValidating(false);
+        return;
+      }
+
       // Make an actual API call to OpenAI to test the key
       const isValid = await invoke<boolean>("test_api_key", { apiKey });
       if (isValid) {
-        setMessage({ type: "success", text: "✅ API key is valid! Successfully connected to OpenAI." });
+        // Auto-save if valid
+        await invoke("update_settings", {
+          apiKey,
+          watchedFolders: null,
+        });
+        await loadSettings();
+        setMessage({ type: "success", text: "✅ API key is valid and saved! Successfully connected to OpenAI." });
       } else {
         setMessage({ type: "error", text: "❌ Invalid API key. Please check your key and try again." });
       }
@@ -337,10 +314,10 @@ export default function Settings({ onClose }: SettingsProps) {
                 <button
                   onClick={testApiKey}
                   disabled={validating || !apiKey.trim()}
-                  className="btn-secondary disabled:opacity-50 disabled:cursor-not-allowed"
-                  title="Test your API key by making a real call to OpenAI"
+                  className="btn-primary disabled:opacity-50 disabled:cursor-not-allowed"
+                  title="Test your API key by making a real call to OpenAI and save if valid"
                 >
-                  {validating ? "Testing with OpenAI..." : "🔑 Test API Key"}
+                  {validating ? "Testing with OpenAI..." : "🔑 Test & Save API Key"}
                 </button>
               </div>
             </div>
@@ -576,20 +553,13 @@ export default function Settings({ onClose }: SettingsProps) {
           )}
         </div>
 
-        {/* Footer */}
-        <div className="border-t border-border-subtle px-6 py-4 flex justify-end gap-3">
+        {/* Footer - Just Close button */}
+        <div className="border-t border-border-subtle px-6 py-4 flex justify-end">
           <button
             onClick={onClose}
             className="btn-secondary"
           >
-            Cancel
-          </button>
-          <button
-            onClick={handleSave}
-            disabled={saving || !apiKey.trim()}
-            className="btn-primary disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {saving ? "Saving..." : "Save Settings"}
+            Close
           </button>
         </div>
       </div>

@@ -843,6 +843,25 @@ pub async fn minimize_window(app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// Bring the main window to the front
+#[tauri::command]
+pub async fn bring_window_forward(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri::Manager;
+
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        window.set_focus()
+            .map_err(|e| format!("Failed to focus window: {}", e))?;
+        let _ = window.set_always_on_top(true);
+        // Immediately disable always on top so it doesn't stay on top
+        let _ = window.set_always_on_top(false);
+        tracing::info!("✅ Window brought to front");
+    }
+
+    Ok(())
+}
+
 /// Clear all screenshots and tasks (reset database)
 #[tauri::command]
 pub async fn clear_all_data(

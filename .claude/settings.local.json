@@ -18,7 +18,9 @@
       "mcp__ide__getDiagnostics",
       "Bash(cargo check:*)",
       "Bash(npx tsc:*)",
-      "Bash(del:*)"
+      "Bash(del:*)",
+      "WebSearch",
+      "WebFetch(domain:docs.rs)"
     ],
     "deny": [],
     "ask": []

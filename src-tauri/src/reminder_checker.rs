@@ -1,4 +1,4 @@
-use crate::db::{Database, Task};
+use crate::db::Database;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter};
 use tokio::sync::Mutex;
@@ -46,31 +46,13 @@ impl ReminderChecker {
         tracing::info!("Found {} due reminders", due_tasks.len());
 
         for task in due_tasks {
-            // Send native notification
-            Self::send_notification(&app_handle, &task)?;
-
             // Mark reminder as sent
             db_lock.mark_reminder_sent(&task.id).await?;
 
             // Emit event to frontend with task data for clickable notification
+            // Frontend handles desktop notification via Web Notification API for better click handling
             app_handle.emit("reminder-due", &task)?;
         }
-
-        Ok(())
-    }
-
-    fn send_notification(app_handle: &AppHandle, task: &Task) -> anyhow::Result<()> {
-        use tauri_plugin_notification::NotificationExt;
-
-        app_handle
-            .notification()
-            .builder()
-            .title("Task Reminder")
-            .body(&format!("📋 {}", task.title))
-            .show()
-            .map_err(|e| anyhow::anyhow!("Failed to send notification: {}", e))?;
-
-        tracing::info!("Sent reminder notification for task: {}", task.title);
 
         Ok(())
     }

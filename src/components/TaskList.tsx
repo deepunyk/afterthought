@@ -446,6 +446,25 @@ export default function TaskList() {
     const diffHours = Math.round(diffMs / (1000 * 60 * 60));
     const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
 
+    // Handle past reminders
+    if (diffMs < 0) {
+      const absDiffHours = Math.abs(diffHours);
+      const absDiffDays = Math.abs(diffDays);
+
+      if (absDiffHours < 1) {
+        return "Now";
+      } else if (absDiffHours < 24) {
+        return `${absDiffHours}h ago`;
+      } else if (absDiffDays === 1) {
+        return "Yesterday";
+      } else if (absDiffDays < 7) {
+        return `${absDiffDays}d ago`;
+      } else {
+        return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+      }
+    }
+
+    // Handle future reminders
     if (diffHours < 1) {
       return "Soon";
     } else if (diffHours < 24) {

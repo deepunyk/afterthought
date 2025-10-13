@@ -95,6 +95,15 @@ function App() {
   };
 
   useEffect(() => {
+    // Request notification permission on app startup
+    if ("Notification" in window && Notification.permission === "default") {
+      Notification.requestPermission().then((permission) => {
+        console.log("Notification permission:", permission);
+      });
+    } else if ("Notification" in window) {
+      console.log("Notification permission status:", Notification.permission);
+    }
+
     // Load initial data
     const initializeApp = async () => {
       setIsLoading(true);
@@ -162,7 +171,7 @@ function App() {
       await loadScreenshots();
       // Tasks will reload via their own event listener
 
-      // If this screenshot is currently open in detail view, update it
+      // Get screenshot details for notification
       try {
         const allScreenshotsData = await invoke<Screenshot[]>("get_screenshots", {
           limit: 10000,
@@ -170,11 +179,8 @@ function App() {
         });
         const screenshot = allScreenshotsData.find((s) => s.id === screenshotId);
 
-        if (screenshot && selectedScreenshot && selectedScreenshot.id === screenshotId) {
-          console.log("Updating currently open screenshot in detail view");
-          setSelectedScreenshot(screenshot);
-
-          // Reload tasks for the screenshot
+        if (screenshot) {
+          // Get tasks for this screenshot
           const allTasks = await invoke<Task[]>("get_tasks", {
             status: null,
             limit: 100,
@@ -183,7 +189,60 @@ function App() {
           const screenshotTasks = allTasks.filter(
             (task) => task.screenshot_id === screenshotId
           );
-          setSelectedScreenshotTasks(screenshotTasks);
+
+          // Show a clickable in-app notification
+          const notificationTitle = screenshotTasks.length > 0
+            ? `${screenshotTasks.length} task${screenshotTasks.length === 1 ? '' : 's'} extracted`
+            : "Screenshot processed";
+          const notificationMessage = screenshot.category
+            ? `Category: ${screenshot.category}`
+            : "Processing complete";
+
+          addNotification({
+            title: notificationTitle,
+            message: notificationMessage,
+            type: "info",
+            details: {
+              category: screenshot.category || undefined,
+              tasksCount: screenshotTasks.length,
+            },
+            onClick: () => {
+              // Open the screenshot detail modal when notification is clicked
+              openScreenshotDetail(screenshot);
+            },
+          });
+
+          // Show a desktop notification with click handler using Web Notification API
+          if ("Notification" in window && Notification.permission === "granted") {
+            const taskInfo = screenshotTasks.length > 0
+              ? `${screenshotTasks.length} task${screenshotTasks.length === 1 ? '' : 's'} created`
+              : "No tasks extracted";
+            const desktopNotification = new Notification(notificationTitle, {
+              body: `${screenshot.category || "Screenshot"} | ${taskInfo}`,
+              tag: screenshotId,
+              requireInteraction: false,
+            });
+
+            desktopNotification.onclick = async () => {
+              console.log("Desktop notification clicked");
+              // Bring window forward
+              try {
+                await invoke("bring_window_forward");
+              } catch (e) {
+                console.error("Failed to bring window forward:", e);
+              }
+              // Open the screenshot
+              openScreenshotDetail(screenshot);
+              desktopNotification.close();
+            };
+          }
+
+          // If this screenshot is currently open in detail view, update it
+          if (selectedScreenshot && selectedScreenshot.id === screenshotId) {
+            console.log("Updating currently open screenshot in detail view");
+            setSelectedScreenshot(screenshot);
+            setSelectedScreenshotTasks(screenshotTasks);
+          }
         }
       } catch (error) {
         console.error("Failed to update screenshot details:", error);
@@ -234,10 +293,7 @@ function App() {
       console.log("Reminder due, opening task:", event.payload);
       const task = event.payload as Task;
 
-      // Show the task detail modal
-      setSelectedTask(task);
-
-      // Also show a notification in the UI
+      // Show a clickable notification in the UI
       addNotification({
         title: "Task Reminder",
         message: task.title,
@@ -245,7 +301,36 @@ function App() {
         details: {
           category: task.category || undefined,
         },
+        onClick: () => {
+          // Open the task detail modal when notification is clicked
+          setSelectedTask(task);
+        },
       });
+
+      // Show a desktop notification with click handler using Web Notification API
+      if ("Notification" in window && Notification.permission === "granted") {
+        const desktopNotification = new Notification("Task Reminder", {
+          body: `📋 ${task.title}`,
+          tag: task.id,
+          requireInteraction: false,
+        });
+
+        desktopNotification.onclick = async () => {
+          console.log("Desktop notification clicked");
+          // Bring window forward
+          try {
+            await invoke("bring_window_forward");
+          } catch (e) {
+            console.error("Failed to bring window forward:", e);
+          }
+          // Open the task
+          setSelectedTask(task);
+          desktopNotification.close();
+        };
+      } else if ("Notification" in window && Notification.permission === "default") {
+        // Request permission if not already granted
+        Notification.requestPermission();
+      }
     });
 
     // Listen for pending screenshot review prompts

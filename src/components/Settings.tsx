@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import ColorPicker from "./ColorPicker";
+import ConfirmDialog from "./ConfirmDialog";
 
 interface SettingsData {
   id: number;
@@ -57,6 +58,21 @@ export default function Settings({ onClose }: SettingsProps) {
 
   // Clear data state
   const [clearingData, setClearingData] = useState(false);
+
+  // Confirm dialog state
+  const [confirmDialog, setConfirmDialog] = useState<{
+    isOpen: boolean;
+    title: string;
+    message: string;
+    onConfirm: () => void;
+    variant?: "default" | "danger" | "warning";
+  }>({
+    isOpen: false,
+    title: "",
+    message: "",
+    onConfirm: () => {},
+    variant: "default",
+  });
 
   useEffect(() => {
     loadSettings();
@@ -187,49 +203,62 @@ export default function Settings({ onClose }: SettingsProps) {
   };
 
   const handleDeleteCategory = async (id: number) => {
-    if (!confirm("Delete this category? This action cannot be undone.")) return;
-
-    try {
-      await invoke("delete_custom_category", { id });
-      setMessage({ type: "success", text: "Category deleted successfully!" });
-      await loadCategories();
-      // Emit event to notify other components
-      await emit("categories-updated");
-    } catch (error) {
-      console.error("Failed to delete category:", error);
-      setMessage({ type: "error", text: `Failed to delete category: ${error}` });
-    }
+    setConfirmDialog({
+      isOpen: true,
+      title: "Delete Category",
+      message: "Are you sure you want to delete this category?\nThis action cannot be undone.",
+      variant: "danger",
+      onConfirm: async () => {
+        try {
+          await invoke("delete_custom_category", { id });
+          setMessage({ type: "success", text: "Category deleted successfully!" });
+          await loadCategories();
+          // Emit event to notify other components
+          await emit("categories-updated");
+          setConfirmDialog(prev => ({ ...prev, isOpen: false }));
+        } catch (error) {
+          console.error("Failed to delete category:", error);
+          setMessage({ type: "error", text: `Failed to delete category: ${error}` });
+          setConfirmDialog(prev => ({ ...prev, isOpen: false }));
+        }
+      },
+    });
   };
 
   const handleClearAllData = async () => {
-    const confirmation = window.confirm(
-      "⚠️ WARNING: This will permanently delete ALL screenshots and tasks from your database.\n\nThis action CANNOT be undone!\n\nAre you absolutely sure you want to continue?"
-    );
+    setConfirmDialog({
+      isOpen: true,
+      title: "⚠️ Clear All Data",
+      message: "WARNING: This will permanently delete ALL screenshots and tasks from your database.\nThis action CANNOT be undone!\n\nAre you absolutely sure you want to continue?",
+      variant: "danger",
+      onConfirm: () => {
+        // Show second confirmation
+        setConfirmDialog({
+          isOpen: true,
+          title: "⚠️ Final Warning",
+          message: "This is your final warning. All data will be permanently deleted.\n\nClick Delete to proceed with deletion.",
+          variant: "danger",
+          onConfirm: async () => {
+            setClearingData(true);
+            setMessage(null);
+            setConfirmDialog(prev => ({ ...prev, isOpen: false }));
 
-    if (!confirmation) return;
+            try {
+              await invoke("clear_all_data");
+              setMessage({ type: "success", text: "✅ All data has been cleared successfully!" });
 
-    // Second confirmation
-    const doubleCheck = window.confirm(
-      "This is your final warning. All data will be permanently deleted.\n\nClick OK to proceed with deletion."
-    );
-
-    if (!doubleCheck) return;
-
-    setClearingData(true);
-    setMessage(null);
-
-    try {
-      await invoke("clear_all_data");
-      setMessage({ type: "success", text: "✅ All data has been cleared successfully!" });
-
-      // Emit event to refresh UI
-      await emit("data-cleared");
-    } catch (error) {
-      console.error("Failed to clear data:", error);
-      setMessage({ type: "error", text: `Failed to clear data: ${error}` });
-    } finally {
-      setClearingData(false);
-    }
+              // Emit event to refresh UI
+              await emit("data-cleared");
+            } catch (error) {
+              console.error("Failed to clear data:", error);
+              setMessage({ type: "error", text: `Failed to clear data: ${error}` });
+            } finally {
+              setClearingData(false);
+            }
+          },
+        });
+      },
+    });
   };
 
   return (
@@ -563,6 +592,19 @@ export default function Settings({ onClose }: SettingsProps) {
           </button>
         </div>
       </div>
+
+      {/* Confirm Dialog */}
+      <ConfirmDialog
+        isOpen={confirmDialog.isOpen}
+        title={confirmDialog.title}
+        message={confirmDialog.message}
+        confirmText="Delete"
+        cancelText="Cancel"
+        onConfirm={confirmDialog.onConfirm}
+        onCancel={() => setConfirmDialog(prev => ({ ...prev, isOpen: false }))}
+        variant={confirmDialog.variant || "default"}
+        type="confirm"
+      />
     </div>
   );
 }

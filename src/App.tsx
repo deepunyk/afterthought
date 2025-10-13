@@ -9,6 +9,7 @@ import { NotificationData } from "./components/Notification";
 import Search from "./components/Search";
 import KeyboardShortcuts from "./components/KeyboardShortcuts";
 import PendingScreenshotPrompt from "./components/PendingScreenshotPrompt";
+import ConfirmDialog from "./components/ConfirmDialog";
 
 interface Screenshot {
   id: string;
@@ -80,6 +81,19 @@ function App() {
   const [showKeyboardShortcuts, setShowKeyboardShortcuts] = useState(false);
   const [pendingScreenshot, setPendingScreenshot] = useState<{id: string, filename: string, file_path: string} | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+
+  // Confirm dialog state
+  const [confirmDialog, setConfirmDialog] = useState<{
+    isOpen: boolean;
+    title: string;
+    message: string;
+    onConfirm: () => void;
+  }>({
+    isOpen: false,
+    title: "",
+    message: "",
+    onConfirm: () => {},
+  });
 
   const addNotification = (notification: Omit<NotificationData, "id" | "timestamp">) => {
     const newNotification: NotificationData = {
@@ -506,7 +520,12 @@ function App() {
       await loadScreenshots();
     } catch (error) {
       console.error("Failed to process screenshot:", error);
-      alert(`Failed to process screenshot: ${error}`);
+      setConfirmDialog({
+        isOpen: true,
+        title: "Error",
+        message: `Failed to process screenshot: ${error}`,
+        onConfirm: () => setConfirmDialog(prev => ({ ...prev, isOpen: false })),
+      });
     } finally {
       setProcessing(null);
     }
@@ -515,16 +534,29 @@ function App() {
   const deleteSelectedScreenshots = async () => {
     if (selectedScreenshots.size === 0) return;
 
-    if (!confirm(`Delete ${selectedScreenshots.size} screenshot(s)?`)) return;
-
-    try {
-      const screenshotIds = Array.from(selectedScreenshots);
-      await invoke("delete_screenshots", { screenshotIds });
-      await loadScreenshots(); // Refresh list
-    } catch (error) {
-      console.error("Failed to delete screenshots:", error);
-      alert(`Failed to delete screenshots: ${error}`);
-    }
+    setConfirmDialog({
+      isOpen: true,
+      title: "Delete Screenshots",
+      message: `Are you sure you want to delete ${selectedScreenshots.size} screenshot${selectedScreenshots.size === 1 ? "" : "s"}?\nThis action cannot be undone.`,
+      onConfirm: async () => {
+        try {
+          const screenshotIds = Array.from(selectedScreenshots);
+          await invoke("delete_screenshots", { screenshotIds });
+          await loadScreenshots(); // Refresh list
+          setConfirmDialog(prev => ({ ...prev, isOpen: false }));
+        } catch (error) {
+          console.error("Failed to delete screenshots:", error);
+          setConfirmDialog(prev => ({ ...prev, isOpen: false }));
+          // Show error in a new dialog
+          setConfirmDialog({
+            isOpen: true,
+            title: "Error",
+            message: `Failed to delete screenshots: ${error}`,
+            onConfirm: () => setConfirmDialog(prev => ({ ...prev, isOpen: false })),
+          });
+        }
+      },
+    });
   };
 
   const toggleScreenshotSelection = (screenshotId: string) => {
@@ -1004,6 +1036,19 @@ function App() {
           onClose={() => setPendingScreenshot(null)}
         />
       )}
+
+      {/* Confirm Dialog */}
+      <ConfirmDialog
+        isOpen={confirmDialog.isOpen}
+        title={confirmDialog.title}
+        message={confirmDialog.message}
+        confirmText={confirmDialog.title === "Error" ? "OK" : "Delete"}
+        cancelText="Cancel"
+        onConfirm={confirmDialog.onConfirm}
+        onCancel={() => setConfirmDialog(prev => ({ ...prev, isOpen: false }))}
+        variant={confirmDialog.title === "Error" ? "warning" : "danger"}
+        type={confirmDialog.title === "Error" ? "alert" : "confirm"}
+      />
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import UnifiedDetail from "./UnifiedDetail";
 import TaskForm from "./TaskForm";
+import ConfirmDialog from "./ConfirmDialog";
 import { linkifyText } from "../utils/linkify";
 
 interface Task {
@@ -55,6 +56,19 @@ export default function TaskList() {
   const [completingTaskIds, setCompletingTaskIds] = useState<Set<string>>(new Set());
   const [checkboxTooltipId, setCheckboxTooltipId] = useState<string | null>(null);
   const taskRefs = useRef<Map<number, HTMLDivElement>>(new Map());
+
+  // Confirm dialog state
+  const [confirmDialog, setConfirmDialog] = useState<{
+    isOpen: boolean;
+    title: string;
+    message: string;
+    onConfirm: () => void;
+  }>({
+    isOpen: false,
+    title: "",
+    message: "",
+    onConfirm: () => {},
+  });
 
   const isToday = (dateString: string | null): boolean => {
     if (!dateString) return false;
@@ -266,8 +280,16 @@ export default function TaskList() {
         if ((e.key === 'Delete' || e.key === 'Backspace') && focusedTaskIndex >= 0) {
           e.preventDefault();
           const task = tasks[focusedTaskIndex];
-          if (task && confirm(`Delete task "${task.title}"?`)) {
-            deleteTask(task.id);
+          if (task) {
+            setConfirmDialog({
+              isOpen: true,
+              title: "Delete Task",
+              message: `Are you sure you want to delete "${task.title}"?\nThis action cannot be undone.`,
+              onConfirm: () => {
+                deleteTask(task.id);
+                setConfirmDialog(prev => ({ ...prev, isOpen: false }));
+              },
+            });
           }
           return;
         }
@@ -397,23 +419,41 @@ export default function TaskList() {
       await loadTasks();
     } catch (error) {
       console.error("Failed to delete task:", error);
-      alert(`Failed to delete task: ${error}`);
+      setConfirmDialog({
+        isOpen: true,
+        title: "Error",
+        message: `Failed to delete task: ${error}`,
+        onConfirm: () => setConfirmDialog(prev => ({ ...prev, isOpen: false })),
+      });
     }
   };
 
   const deleteSelectedTasks = async () => {
     if (selectedTasks.size === 0) return;
 
-    if (!confirm(`Delete ${selectedTasks.size} task(s)?`)) return;
-
-    try {
-      const taskIds = Array.from(selectedTasks);
-      await invoke("delete_tasks", { taskIds });
-      await loadTasks(); // Refresh list
-    } catch (error) {
-      console.error("Failed to delete tasks:", error);
-      alert(`Failed to delete tasks: ${error}`);
-    }
+    setConfirmDialog({
+      isOpen: true,
+      title: "Delete Tasks",
+      message: `Are you sure you want to delete ${selectedTasks.size} task${selectedTasks.size === 1 ? "" : "s"}?\nThis action cannot be undone.`,
+      onConfirm: async () => {
+        try {
+          const taskIds = Array.from(selectedTasks);
+          await invoke("delete_tasks", { taskIds });
+          await loadTasks(); // Refresh list
+          setConfirmDialog(prev => ({ ...prev, isOpen: false }));
+        } catch (error) {
+          console.error("Failed to delete tasks:", error);
+          setConfirmDialog(prev => ({ ...prev, isOpen: false }));
+          // Show error in a new dialog
+          setConfirmDialog({
+            isOpen: true,
+            title: "Error",
+            message: `Failed to delete tasks: ${error}`,
+            onConfirm: () => setConfirmDialog(prev => ({ ...prev, isOpen: false })),
+          });
+        }
+      },
+    });
   };
 
   const toggleTaskSelection = (taskId: string) => {
@@ -887,9 +927,15 @@ export default function TaskList() {
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
-                              if (confirm(`Delete task "${task.title}"?`)) {
-                                deleteTask(task.id);
-                              }
+                              setConfirmDialog({
+                                isOpen: true,
+                                title: "Delete Task",
+                                message: `Are you sure you want to delete "${task.title}"?\nThis action cannot be undone.`,
+                                onConfirm: () => {
+                                  deleteTask(task.id);
+                                  setConfirmDialog(prev => ({ ...prev, isOpen: false }));
+                                },
+                              });
                             }}
                             className="p-1 text-error/70 hover:text-error hover:bg-error/10 rounded transition-all opacity-0 group-hover:opacity-100"
                             title="Delete task (Del)"
@@ -999,6 +1045,19 @@ export default function TaskList() {
           onSuccess={loadTasks}
         />
       )}
+
+      {/* Confirm Dialog */}
+      <ConfirmDialog
+        isOpen={confirmDialog.isOpen}
+        title={confirmDialog.title}
+        message={confirmDialog.message}
+        confirmText={confirmDialog.title === "Error" ? "OK" : "Delete"}
+        cancelText="Cancel"
+        onConfirm={confirmDialog.onConfirm}
+        onCancel={() => setConfirmDialog(prev => ({ ...prev, isOpen: false }))}
+        variant={confirmDialog.title === "Error" ? "warning" : "danger"}
+        type={confirmDialog.title === "Error" ? "alert" : "confirm"}
+      />
     </div>
   );
 }

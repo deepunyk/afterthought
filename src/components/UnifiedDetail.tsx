@@ -2,6 +2,7 @@ import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useState } from "react";
 import DateTimePicker from "./DateTimePicker";
+import ConfirmDialog from "./ConfirmDialog";
 import { renderMarkdownWithLinks, linkifyText } from "../utils/linkify";
 import { open } from "@tauri-apps/plugin-shell";
 
@@ -79,6 +80,19 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
   const [savingReminder, setSavingReminder] = useState(false);
   const [expandedScreenshot, setExpandedScreenshot] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
+
+  // Confirm dialog state
+  const [confirmDialog, setConfirmDialog] = useState<{
+    isOpen: boolean;
+    title: string;
+    message: string;
+    onConfirm: () => void;
+  }>({
+    isOpen: false,
+    title: "",
+    message: "",
+    onConfirm: () => {},
+  });
 
   // If we have a task but no screenshot, try to load the related screenshot
   useEffect(() => {
@@ -397,7 +411,12 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
       setIsEditingNotes(false);
     } catch (error) {
       console.error("Failed to save notes:", error);
-      alert(`Failed to save notes: ${error}`);
+      setConfirmDialog({
+        isOpen: true,
+        title: "Error",
+        message: `Failed to save notes: ${error}`,
+        onConfirm: () => setConfirmDialog(prev => ({ ...prev, isOpen: false })),
+      });
     } finally {
       setSavingNotes(false);
     }
@@ -423,7 +442,12 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
       setTimeout(() => setJustSaved(false), 1000);
     } catch (error) {
       console.error("Failed to save title:", error);
-      alert(`Failed to save title: ${error}`);
+      setConfirmDialog({
+        isOpen: true,
+        title: "Error",
+        message: `Failed to save title: ${error}`,
+        onConfirm: () => setConfirmDialog(prev => ({ ...prev, isOpen: false })),
+      });
     } finally {
       setSavingTitle(false);
     }
@@ -449,7 +473,12 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
       setTimeout(() => setJustSaved(false), 1000);
     } catch (error) {
       console.error("Failed to save description:", error);
-      alert(`Failed to save description: ${error}`);
+      setConfirmDialog({
+        isOpen: true,
+        title: "Error",
+        message: `Failed to save description: ${error}`,
+        onConfirm: () => setConfirmDialog(prev => ({ ...prev, isOpen: false })),
+      });
     } finally {
       setSavingDescription(false);
     }
@@ -470,7 +499,12 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
       task.status = newStatus;
     } catch (error) {
       console.error("Failed to toggle task status:", error);
-      alert(`Failed to update task: ${error}`);
+      setConfirmDialog({
+        isOpen: true,
+        title: "Error",
+        message: `Failed to update task: ${error}`,
+        onConfirm: () => setConfirmDialog(prev => ({ ...prev, isOpen: false })),
+      });
     }
   };
 
@@ -491,7 +525,12 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
             .then(() => console.log("URL opened successfully"))
             .catch((err) => {
               console.error("Failed to open URL:", err);
-              alert(`Failed to open URL: ${err}`);
+              setConfirmDialog({
+                isOpen: true,
+                title: "Error",
+                message: `Failed to open URL: ${err}`,
+                onConfirm: () => setConfirmDialog(prev => ({ ...prev, isOpen: false })),
+              });
             });
         }
       }
@@ -1250,6 +1289,18 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
           </div>
         </div>
       )}
+
+      {/* Confirm Dialog */}
+      <ConfirmDialog
+        isOpen={confirmDialog.isOpen}
+        title={confirmDialog.title}
+        message={confirmDialog.message}
+        confirmText="OK"
+        onConfirm={confirmDialog.onConfirm}
+        onCancel={() => setConfirmDialog(prev => ({ ...prev, isOpen: false }))}
+        variant="warning"
+        type="alert"
+      />
     </div>
   );
 }

@@ -206,6 +206,9 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
   // Handle ESC key press and keyboard shortcuts
   useEffect(() => {
     const handleKeydown = (e: KeyboardEvent) => {
+      // Don't handle keyboard shortcuts if confirm dialog is open - let it handle its own events
+      if (confirmDialog.isOpen) return;
+
       // Don't handle shortcuts if user is typing in an input/textarea
       const isTyping = (e.target as HTMLElement)?.tagName === 'INPUT' ||
                        (e.target as HTMLElement)?.tagName === 'TEXTAREA' ||
@@ -213,10 +216,6 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
 
       // ESC to close modal or cancel editing
       if (e.key === "Escape") {
-        // Don't handle ESC if a confirm dialog is open
-        if (confirmDialog.isOpen) {
-          return;
-        }
 
         // Check if a date picker is open or we're focused on a date picker input
         const datePickerOpen = document.querySelector('.react-datepicker-popper');
@@ -263,8 +262,9 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
         }
       }
 
-      // Ctrl+Enter to save (only for text fields - dropdowns and pickers auto-save)
-      if (e.ctrlKey && e.key === "Enter") {
+      // Enter to save (only for text fields - dropdowns and pickers auto-save)
+      // For textareas: Shift+Enter adds new line, Enter saves
+      if (e.key === "Enter" && !e.shiftKey) {
         if (isEditingNotes) {
           e.preventDefault();
           saveNotes();
@@ -594,7 +594,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                   disabled={savingTitle}
                 />
                 <p className="text-xs text-text-tertiary">
-                  {savingTitle ? "Saving..." : "Ctrl+Enter to save, Esc to cancel"}
+                  {savingTitle ? "Saving..." : "Enter to save, Esc to cancel"}
                 </p>
               </div>
             ) : (
@@ -720,7 +720,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                     Notes
                     {isEditingNotes && (
                       <span className="ml-2 text-xs text-text-tertiary font-normal">
-                        (Ctrl+Enter to save, Esc to cancel)
+                        (Enter to save, Shift+Enter for new line, Esc to cancel)
                       </span>
                     )}
                   </h4>
@@ -736,7 +736,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                         disabled={savingNotes}
                       />
                       <p className="text-xs text-text-tertiary">
-                        {savingNotes ? "Saving..." : "Markdown: **bold**, *italic*, [link](url)"}
+                        {savingNotes ? "Saving..." : "Enter to save, Shift+Enter for new line"}
                       </p>
                     </div>
                   ) : (
@@ -818,7 +818,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                         Description
                         {isEditingDescription && (
                           <span className="ml-2 text-xs text-text-tertiary font-normal">
-                            (Ctrl+Enter to save, Esc to cancel)
+                            (Enter to save, Shift+Enter for new line, Esc to cancel)
                           </span>
                         )}
                       </span>
@@ -834,7 +834,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                             disabled={savingDescription}
                           />
                           <p className="text-xs text-text-tertiary">
-                            {savingDescription ? "Saving..." : "Click to edit, Ctrl+Enter to save"}
+                            {savingDescription ? "Saving..." : "Enter to save, Shift+Enter for new line"}
                           </p>
                         </div>
                       ) : (

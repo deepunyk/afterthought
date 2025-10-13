@@ -66,11 +66,15 @@ export default function PendingScreenshotPrompt({ data, onClose }: PendingScreen
         e.stopPropagation(); // Prevent ESC from propagating to parent components
         handleDismiss();
       }
-      // Ctrl+Enter to add to vault
-      if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !processing) {
-        e.preventDefault();
-        e.stopPropagation(); // Prevent Enter from propagating to parent components
-        handleAddToVault();
+      // Enter to add to vault (Shift+Enter for new lines in textarea)
+      if (e.key === "Enter" && !e.shiftKey && !processing) {
+        // Only submit if not in the textarea
+        const target = e.target as HTMLElement;
+        if (target?.tagName !== 'TEXTAREA') {
+          e.preventDefault();
+          e.stopPropagation(); // Prevent Enter from propagating to parent components
+          handleAddToVault();
+        }
       }
     };
 
@@ -172,7 +176,7 @@ export default function PendingScreenshotPrompt({ data, onClose }: PendingScreen
             className="btn-primary disabled:opacity-50 flex items-center gap-2"
           >
             <span>{processing ? "Adding..." : "Add to Vault"}</span>
-            <kbd className="px-1.5 py-0.5 text-xs bg-white/20 border border-white/30 rounded">Ctrl+Enter</kbd>
+            <kbd className="px-1.5 py-0.5 text-xs bg-white/20 border border-white/30 rounded">Enter</kbd>
           </button>
         </div>
       </div>

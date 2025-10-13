@@ -226,6 +226,9 @@ export default function TaskList() {
   // Keyboard shortcuts for task management
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      // Don't trigger keyboard shortcuts if confirm dialog is open - let it handle its own events
+      if (confirmDialog.isOpen) return;
+
       // Don't trigger if user is typing in an input/textarea (but allow checkboxes)
       const target = e.target as HTMLElement;
       const isInput = target?.tagName === 'INPUT' && (target as HTMLInputElement)?.type !== 'checkbox' && (target as HTMLInputElement)?.type !== 'radio';
@@ -236,7 +239,7 @@ export default function TaskList() {
       if (isTyping) return;
 
       // ESC to exit bulk select mode (but only if no modals are open)
-      if (e.key === "Escape" && bulkSelectMode && !showTaskForm && !selectedTask && !confirmDialog.isOpen) {
+      if (e.key === "Escape" && bulkSelectMode && !showTaskForm && !selectedTask) {
         e.preventDefault();
         e.stopPropagation(); // Prevent ESC from propagating to parent components
         setBulkSelectMode(false);

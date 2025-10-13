@@ -65,7 +65,7 @@ export default function TaskForm({ task, screenshotId, onClose, onSuccess }: Tas
     };
   }, []);
 
-  // Handle ESC key press, Ctrl+Enter for submit, and 1/2/3 for priority
+  // Handle ESC key press, Enter for submit, and 1/2/3 for priority
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -83,12 +83,16 @@ export default function TaskForm({ task, screenshotId, onClose, onSuccess }: Tas
         onClose();
       }
 
-      // Ctrl+Enter or Cmd+Enter to submit the form
-      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
-        e.preventDefault();
-        e.stopPropagation(); // Prevent Enter from propagating to parent components
-        if (title.trim() && !loading) {
-          handleSubmit(e as any);
+      // Enter to submit the form (Shift+Enter for new lines in textarea)
+      if (e.key === "Enter" && !e.shiftKey) {
+        // Only submit if not in a textarea
+        const target = e.target as HTMLElement;
+        if (target?.tagName !== 'TEXTAREA') {
+          e.preventDefault();
+          e.stopPropagation(); // Prevent Enter from propagating to parent components
+          if (title.trim() && !loading) {
+            handleSubmit(e as any);
+          }
         }
       }
     };
@@ -322,10 +326,6 @@ export default function TaskForm({ task, screenshotId, onClose, onSuccess }: Tas
         {/* Footer */}
         <div className="border-t border-border-subtle px-6 py-4 flex justify-between items-center gap-3">
           <span className="text-xs text-text-tertiary">
-            <kbd className="px-2 py-1 bg-bg-tertiary rounded border border-border-subtle font-mono text-xs">
-              Ctrl
-            </kbd>{" "}
-            +{" "}
             <kbd className="px-2 py-1 bg-bg-tertiary rounded border border-border-subtle font-mono text-xs">
               Enter
             </kbd>{" "}

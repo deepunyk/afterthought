@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import { listen, emit } from "@tauri-apps/api/event";
+import { sendNotification, onAction, registerActionTypes, isPermissionGranted, requestPermission } from "@tauri-apps/plugin-notification";
 import Settings from "./components/Settings";
 import TaskList from "./components/TaskList";
 import UnifiedDetail from "./components/UnifiedDetail";
@@ -109,14 +110,125 @@ function App() {
   };
 
   useEffect(() => {
-    // Request notification permission on app startup
-    if ("Notification" in window && Notification.permission === "default") {
-      Notification.requestPermission().then((permission) => {
-        console.log("Notification permission:", permission);
-      });
-    } else if ("Notification" in window) {
-      console.log("Notification permission status:", Notification.permission);
-    }
+    // Setup notifications
+    const setupNotifications = async () => {
+      console.log("🔧 Setting up notifications...");
+
+      // Check and request permissions
+      try {
+        let permissionGranted = await isPermissionGranted();
+        console.log("📋 Notification permission granted:", permissionGranted);
+
+        if (!permissionGranted) {
+          console.log("🔒 Requesting notification permission...");
+          const permission = await requestPermission();
+          permissionGranted = permission === 'granted';
+          console.log("📋 Permission request result:", permission);
+        }
+
+        if (!permissionGranted) {
+          console.error("❌ Notification permission not granted");
+          return;
+        }
+      } catch (error) {
+        console.error("Failed to check/request notification permission:", error);
+      }
+
+      // Set up notification action listener FIRST
+      console.log("🎧 Setting up notification action listener...");
+      try {
+        await onAction(async (notification) => {
+          console.log("🔔 ============ NOTIFICATION ACTION RECEIVED ============");
+          console.log("🔔 Full notification object:", JSON.stringify(notification, null, 2));
+
+          // Bring window to foreground
+          try {
+            console.log("⬆️ Attempting to bring window forward...");
+            await invoke("bring_window_forward");
+            console.log("✅ Window brought forward successfully");
+          } catch (e) {
+            console.error("❌ Failed to bring window forward:", e);
+          }
+
+          // Handle different notification types based on extra data
+          if (notification.extra) {
+            console.log("📦 Notification extra data:", notification.extra);
+            if (notification.extra.screenshotId) {
+              const screenshotId = notification.extra.screenshotId as string;
+              console.log("📸 Opening screenshot:", screenshotId);
+              try {
+                const allScreenshotsData = await invoke<Screenshot[]>("get_screenshots", {
+                  limit: 10000,
+                  offset: 0,
+                });
+                const screenshot = allScreenshotsData.find((s) => s.id === screenshotId);
+                if (screenshot) {
+                  console.log("✅ Screenshot found, opening detail...");
+                  openScreenshotDetail(screenshot);
+                } else {
+                  console.error("❌ Screenshot not found:", screenshotId);
+                }
+              } catch (error) {
+                console.error("❌ Failed to open screenshot:", error);
+              }
+            } else if (notification.extra.taskId) {
+              const taskId = notification.extra.taskId as string;
+              console.log("📋 Opening task:", taskId);
+              try {
+                const task = await invoke<Task | null>("get_task_by_id", { taskId });
+                if (task) {
+                  console.log("✅ Task found, opening detail...");
+                  setSelectedTask(task);
+                } else {
+                  console.error("❌ Task not found:", taskId);
+                }
+              } catch (error) {
+                console.error("❌ Failed to open task:", error);
+              }
+            } else {
+              console.log("⚠️ No screenshotId or taskId in extra data");
+            }
+          } else {
+            console.log("⚠️ No extra data in notification");
+          }
+          console.log("🔔 ====================================================");
+        });
+        console.log("✅ Notification action listener registered");
+      } catch (error) {
+        console.error("❌ Failed to register action listener:", error);
+      }
+
+      // Register action types (may not work on Windows)
+      try {
+        console.log("📝 Registering notification action types...");
+        await registerActionTypes([
+          {
+            id: "screenshot-action",
+            actions: [
+              {
+                id: "open",
+                title: "Open",
+                foreground: true,
+              }
+            ]
+          },
+          {
+            id: "task-action",
+            actions: [
+              {
+                id: "open",
+                title: "Open",
+                foreground: true,
+              }
+            ]
+          }
+        ]);
+        console.log("✅ Notification action types registered");
+      } catch (error) {
+        console.error("⚠️ Failed to register action types (may not be supported on Windows):", error);
+      }
+    };
+    setupNotifications();
 
     // Load initial data
     const initializeApp = async () => {
@@ -131,6 +243,9 @@ function App() {
 
     // Keyboard shortcuts
     const handleKeyDown = (e: KeyboardEvent) => {
+      // Don't trigger keyboard shortcuts if confirm dialog is open - let it handle its own events
+      if (confirmDialog.isOpen) return;
+
       // Don't trigger if user is typing in an input/textarea (but allow checkboxes)
       const target = e.target as HTMLElement;
       const isInput = target?.tagName === 'INPUT' && (target as HTMLInputElement)?.type !== 'checkbox' && (target as HTMLInputElement)?.type !== 'radio';
@@ -237,29 +352,27 @@ function App() {
             },
           });
 
-          // Show a desktop notification with click handler using Web Notification API
-          if ("Notification" in window && Notification.permission === "granted") {
+          // Show a desktop notification using Tauri notification plugin
+          try {
             const taskInfo = screenshotTasks.length > 0
               ? `${screenshotTasks.length} task${screenshotTasks.length === 1 ? '' : 's'} created`
               : "No tasks extracted";
-            const desktopNotification = new Notification(notificationTitle, {
-              body: `${screenshot.category || "Screenshot"} | ${taskInfo}`,
-              tag: screenshotId,
-              requireInteraction: false,
-            });
 
-            desktopNotification.onclick = async () => {
-              console.log("Desktop notification clicked");
-              // Bring window forward
-              try {
-                await invoke("bring_window_forward");
-              } catch (e) {
-                console.error("Failed to bring window forward:", e);
-              }
-              // Open the screenshot
-              openScreenshotDetail(screenshot);
-              desktopNotification.close();
-            };
+            console.log("📤 Sending screenshot notification...");
+            console.log("   Screenshot ID:", screenshotId);
+            console.log("   Title:", notificationTitle);
+            console.log("   Body:", `${screenshot.category || "Screenshot"} | ${taskInfo}`);
+
+            sendNotification({
+              title: notificationTitle,
+              body: `${screenshot.category || "Screenshot"} | ${taskInfo}`,
+              extra: {
+                screenshotId: screenshotId,
+              },
+            });
+            console.log("✅ Screenshot notification sent successfully");
+          } catch (error) {
+            console.error("❌ Failed to send screenshot notification:", error);
           }
 
           // If this screenshot is currently open in detail view, update it
@@ -332,29 +445,23 @@ function App() {
         },
       });
 
-      // Show a desktop notification with click handler using Web Notification API
-      if ("Notification" in window && Notification.permission === "granted") {
-        const desktopNotification = new Notification("Task Reminder", {
-          body: `📋 ${task.title}`,
-          tag: task.id,
-          requireInteraction: false,
-        });
+      // Show a desktop notification using Tauri notification plugin
+      try {
+        console.log("📤 Sending task reminder notification...");
+        console.log("   Task ID:", task.id);
+        console.log("   Title:", "Task Reminder");
+        console.log("   Body:", `📋 ${task.title}`);
 
-        desktopNotification.onclick = async () => {
-          console.log("Desktop notification clicked");
-          // Bring window forward
-          try {
-            await invoke("bring_window_forward");
-          } catch (e) {
-            console.error("Failed to bring window forward:", e);
-          }
-          // Open the task
-          setSelectedTask(task);
-          desktopNotification.close();
-        };
-      } else if ("Notification" in window && Notification.permission === "default") {
-        // Request permission if not already granted
-        Notification.requestPermission();
+        sendNotification({
+          title: "Task Reminder",
+          body: `📋 ${task.title}`,
+          extra: {
+            taskId: task.id,
+          },
+        });
+        console.log("✅ Task reminder notification sent successfully");
+      } catch (error) {
+        console.error("❌ Failed to send task reminder notification:", error);
       }
     });
 

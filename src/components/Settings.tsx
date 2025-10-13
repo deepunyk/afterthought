@@ -234,14 +234,14 @@ export default function Settings({ onClose }: SettingsProps) {
   const handleClearAllData = async () => {
     setConfirmDialog({
       isOpen: true,
-      title: "⚠️ Clear All Data",
-      message: "WARNING: This will permanently delete ALL screenshots and tasks from your database.\nThis action CANNOT be undone!\n\nAre you absolutely sure you want to continue?",
+      title: "Clear All Data",
+      message: "WARNING: This will permanently delete ALL screenshots and tasks from your database.\nThis action CANNOT be undone!\n\nAre you sure you want to continue?",
       variant: "danger",
       onConfirm: () => {
         // Show second confirmation
         setConfirmDialog({
           isOpen: true,
-          title: "⚠️ Final Warning",
+          title: "Final Warning",
           message: "This is your final warning. All data will be permanently deleted.\n\nClick Delete to proceed with deletion.",
           variant: "danger",
           onConfirm: async () => {

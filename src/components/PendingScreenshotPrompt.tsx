@@ -68,13 +68,9 @@ export default function PendingScreenshotPrompt({ data, onClose }: PendingScreen
       }
       // Enter to add to vault (Shift+Enter for new lines in textarea)
       if (e.key === "Enter" && !e.shiftKey && !processing) {
-        // Only submit if not in the textarea
-        const target = e.target as HTMLElement;
-        if (target?.tagName !== 'TEXTAREA') {
-          e.preventDefault();
-          e.stopPropagation(); // Prevent Enter from propagating to parent components
-          handleAddToVault();
-        }
+        e.preventDefault();
+        e.stopPropagation(); // Prevent Enter from propagating to parent components
+        handleAddToVault();
       }
     };
 
@@ -137,6 +133,9 @@ export default function PendingScreenshotPrompt({ data, onClose }: PendingScreen
           <div>
             <label htmlFor="notes" className="block text-sm font-medium text-text-primary mb-2">
               Notes (optional)
+              <span className="ml-2 text-xs text-text-tertiary font-normal">
+                (Shift+Enter for new line)
+              </span>
             </label>
             <textarea
               id="notes"

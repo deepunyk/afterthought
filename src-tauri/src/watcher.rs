@@ -123,26 +123,8 @@ async fn handle_new_screenshot(
 async fn scan_existing_screenshots(state: &AppState) -> Result<usize> {
     use std::fs;
 
-    let mut paths_to_scan = Vec::new();
-
-    // Check OneDrive Pictures folder
-    if let Ok(user_profile) = std::env::var("USERPROFILE") {
-        let onedrive_screenshots = PathBuf::from(&user_profile)
-            .join("OneDrive")
-            .join("Pictures")
-            .join("Screenshots");
-        if onedrive_screenshots.exists() {
-            paths_to_scan.push(onedrive_screenshots);
-        }
-    }
-
-    // Check standard Pictures folder
-    if let Some(pictures) = dirs::picture_dir() {
-        let screenshots = pictures.join("Screenshots");
-        if screenshots.exists() {
-            paths_to_scan.push(screenshots);
-        }
-    }
+    // Get the folders to scan from settings
+    let paths_to_scan = get_watched_folders(state).await;
 
     let mut count = 0;
     let db = state.db.lock().await;
@@ -175,6 +157,52 @@ async fn scan_existing_screenshots(state: &AppState) -> Result<usize> {
     Ok(count)
 }
 
+/// Get watched folders from settings, or use default if none configured
+pub async fn get_watched_folders(state: &AppState) -> Vec<PathBuf> {
+    let db = state.db.lock().await;
+
+    match db.get_settings().await {
+        Ok(settings) => {
+            // Try to parse watched folders from settings
+            if let Ok(folders) = serde_json::from_str::<Vec<String>>(&settings.watched_folders) {
+                if !folders.is_empty() {
+                    let paths: Vec<PathBuf> = folders.into_iter()
+                        .map(PathBuf::from)
+                        .filter(|p| p.exists())
+                        .collect();
+
+                    if !paths.is_empty() {
+                        tracing::info!("Using {} configured folder(s) from settings", paths.len());
+                        return paths;
+                    }
+                }
+            }
+        }
+        Err(e) => {
+            tracing::warn!("Failed to get settings: {}", e);
+        }
+    }
+
+    // Fall back to default screenshot path
+    tracing::info!("No configured folders, using default screenshot path");
+    let default_path = get_default_screenshot_path();
+
+    if default_path.exists() {
+        vec![default_path]
+    } else {
+        tracing::warn!("Default screenshot folder doesn't exist, trying Pictures folder");
+        if let Some(pictures) = dirs::picture_dir() {
+            if pictures.exists() {
+                vec![pictures]
+            } else {
+                vec![]
+            }
+        } else {
+            vec![]
+        }
+    }
+}
+
 /// Start watching for new screenshots
 pub async fn start_watcher(app_handle: AppHandle, state: AppState) -> Result<()> {
     tracing::info!("Starting file watcher...");
@@ -194,21 +222,18 @@ pub async fn start_watcher(app_handle: AppHandle, state: AppState) -> Result<()>
         }
     }
 
-    let screenshot_path = get_default_screenshot_path();
+    // Get folders to watch from settings
+    let watch_paths = get_watched_folders(&state).await;
 
-    // Create directory if it doesn't exist
-    if !screenshot_path.exists() {
-        tracing::warn!("Screenshot folder doesn't exist: {:?}", screenshot_path);
-        tracing::info!("Watching user's Pictures folder instead");
+    if watch_paths.is_empty() {
+        tracing::error!("No folders to watch! Please configure watched folders in settings.");
+        return Ok(());
     }
 
-    let watch_path = if screenshot_path.exists() {
-        screenshot_path.clone()
-    } else {
-        dirs::picture_dir().unwrap_or_else(|| PathBuf::from("C:\\Users\\Public\\Pictures"))
-    };
-
-    tracing::info!("Watching folder: {:?}", watch_path);
+    tracing::info!("Watching {} folder(s):", watch_paths.len());
+    for path in &watch_paths {
+        tracing::info!("  - {:?}", path);
+    }
 
     let (tx, rx) = channel();
 
@@ -224,9 +249,17 @@ pub async fn start_watcher(app_handle: AppHandle, state: AppState) -> Result<()>
     )
     .context("Failed to create file watcher")?;
 
-    watcher
-        .watch(&watch_path, RecursiveMode::NonRecursive)
-        .context("Failed to start watching folder")?;
+    // Watch all configured folders
+    for watch_path in &watch_paths {
+        match watcher.watch(watch_path, RecursiveMode::NonRecursive) {
+            Ok(_) => {
+                tracing::info!("Successfully started watching: {:?}", watch_path);
+            }
+            Err(e) => {
+                tracing::error!("Failed to watch folder {:?}: {}", watch_path, e);
+            }
+        }
+    }
 
     tracing::info!("File watcher started successfully");
 
@@ -238,7 +271,10 @@ pub async fn start_watcher(app_handle: AppHandle, state: AppState) -> Result<()>
 
         tracing::info!("========================================");
         tracing::info!("FILE WATCHER EVENT LOOP STARTED");
-        tracing::info!("Watching: {:?}", watch_path);
+        tracing::info!("Watching {} folder(s)", watch_paths.len());
+        for path in &watch_paths {
+            tracing::info!("  - {:?}", path);
+        }
         tracing::info!("Waiting for file system events...");
         tracing::info!("========================================");
 

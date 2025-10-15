@@ -243,30 +243,37 @@ pub async fn get_watched_folder() -> Result<String, String> {
 }
 
 #[tauri::command]
-pub async fn scan_for_screenshots(state: State<'_, AppState>) -> Result<usize, String> {
-    use std::fs;
+pub async fn get_default_watched_folder() -> Result<Option<String>, String> {
+    // Get the default screenshot path (same logic as watcher)
 
-    // Get default screenshot paths
-    let mut paths_to_scan = Vec::new();
-
-    // Check OneDrive Pictures folder
+    // Check OneDrive Pictures folder first
     if let Ok(user_profile) = std::env::var("USERPROFILE") {
         let onedrive_screenshots = PathBuf::from(&user_profile)
             .join("OneDrive")
             .join("Pictures")
             .join("Screenshots");
         if onedrive_screenshots.exists() {
-            paths_to_scan.push(onedrive_screenshots);
+            return Ok(Some(onedrive_screenshots.to_string_lossy().to_string()));
         }
     }
 
-    // Check standard Pictures folder
+    // Fall back to standard Pictures folder
     if let Some(pictures) = dirs::picture_dir() {
         let screenshots = pictures.join("Screenshots");
         if screenshots.exists() {
-            paths_to_scan.push(screenshots);
+            return Ok(Some(screenshots.to_string_lossy().to_string()));
         }
     }
+
+    Ok(None)
+}
+
+#[tauri::command]
+pub async fn scan_for_screenshots(state: State<'_, AppState>) -> Result<usize, String> {
+    use std::fs;
+
+    // Get watched folders from settings (uses same logic as watcher)
+    let paths_to_scan = crate::watcher::get_watched_folders(&state).await;
 
     let mut count = 0;
     let db = state.db.lock().await;

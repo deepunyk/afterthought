@@ -49,7 +49,9 @@
             "notification:allow-request-permission",
             "notification:allow-notify",
             "notification:allow-register-listener",
-            "notification:allow-register-action-types"
+            "notification:allow-register-action-types",
+            "dialog:default",
+            "dialog:allow-open"
           ]
         }
       ]

@@ -43,6 +43,7 @@ async fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             commands::get_settings,
             commands::update_settings,
@@ -56,6 +57,7 @@ async fn main() {
             commands::validate_api_key,
             commands::test_api_key,
             commands::get_watched_folder,
+            commands::get_default_watched_folder,
             commands::scan_for_screenshots,
             commands::delete_screenshot,
             commands::delete_screenshots,

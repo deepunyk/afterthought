@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
+import { open } from "@tauri-apps/plugin-dialog";
 import ColorPicker from "./ColorPicker";
 import ConfirmDialog from "./ConfirmDialog";
 
@@ -59,6 +60,9 @@ export default function Settings({ onClose }: SettingsProps) {
   // Clear data state
   const [clearingData, setClearingData] = useState(false);
 
+  // Watched folders state
+  const [watchedFolders, setWatchedFolders] = useState<string[]>([]);
+
   // Confirm dialog state
   const [confirmDialog, setConfirmDialog] = useState<{
     isOpen: boolean;
@@ -103,6 +107,28 @@ export default function Settings({ onClose }: SettingsProps) {
       setSettings(result);
       if (result.openai_api_key) {
         setApiKey(result.openai_api_key);
+      }
+      // Parse watched folders from JSON
+      try {
+        let folders = JSON.parse(result.watched_folders || "[]");
+
+        // If no folders configured, add the default folder
+        if (folders.length === 0) {
+          const defaultFolder = await invoke<string | null>("get_default_watched_folder");
+          if (defaultFolder) {
+            folders = [defaultFolder];
+            // Save to database
+            await invoke("update_settings", {
+              apiKey: null,
+              watchedFolders: JSON.stringify(folders),
+            });
+          }
+        }
+
+        setWatchedFolders(folders);
+      } catch (e) {
+        console.error("Failed to parse watched folders:", e);
+        setWatchedFolders([]);
       }
     } catch (error) {
       console.error("Failed to load settings:", error);
@@ -155,6 +181,62 @@ export default function Settings({ onClose }: SettingsProps) {
     } catch (error) {
       console.error("Failed to load categories:", error);
       setMessage({ type: "error", text: "Failed to load categories" });
+    }
+  };
+
+  const handleAddFolder = async () => {
+    try {
+      const selected = await open({
+        directory: true,
+        multiple: false,
+        title: "Select a folder to watch",
+      });
+
+      if (selected && typeof selected === "string") {
+        // Check if folder is already in the list
+        if (watchedFolders.includes(selected)) {
+          setMessage({ type: "error", text: "This folder is already being watched" });
+          return;
+        }
+
+        const newFolders = [...watchedFolders, selected];
+        setWatchedFolders(newFolders);
+
+        // Save to database
+        await invoke("update_settings", {
+          apiKey: null,
+          watchedFolders: JSON.stringify(newFolders),
+        });
+
+        setMessage({ type: "success", text: "Folder added successfully!" });
+
+        // Emit event to notify watcher to restart
+        await emit("watched-folders-updated");
+      }
+    } catch (error) {
+      console.error("Failed to add folder:", error);
+      setMessage({ type: "error", text: `Failed to add folder: ${error}` });
+    }
+  };
+
+  const handleRemoveFolder = async (folderPath: string) => {
+    try {
+      const newFolders = watchedFolders.filter((f) => f !== folderPath);
+      setWatchedFolders(newFolders);
+
+      // Save to database
+      await invoke("update_settings", {
+        apiKey: null,
+        watchedFolders: JSON.stringify(newFolders),
+      });
+
+      setMessage({ type: "success", text: "Folder removed successfully!" });
+
+      // Emit event to notify watcher to restart
+      await emit("watched-folders-updated");
+    } catch (error) {
+      console.error("Failed to remove folder:", error);
+      setMessage({ type: "error", text: `Failed to remove folder: ${error}` });
     }
   };
 
@@ -367,6 +449,61 @@ export default function Settings({ onClose }: SettingsProps) {
               <li>Cost: ~$0.01-0.03 per screenshot</li>
               <li>Processing time: 3-10 seconds per screenshot</li>
             </ul>
+          </div>
+
+          {/* Watched Folders Section */}
+          <div className="pt-4 border-t border-border-subtle">
+            <h3 className="text-lg font-medium text-text-primary mb-4">Watched Folders</h3>
+            <p className="text-sm text-text-tertiary mb-4">
+              Manage folders to monitor for new images. The app automatically detects and processes image files (PNG, JPG, JPEG, BMP, GIF, WebP) from these locations. You can add multiple folders and remove any folder, including the default one.
+            </p>
+
+            {/* Folders List */}
+            {watchedFolders.length > 0 ? (
+              <div className="space-y-2 mb-4">
+                {watchedFolders.map((folder, index) => (
+                  <div
+                    key={index}
+                    className="group flex items-center justify-between gap-3 p-3 border border-border-subtle rounded-lg bg-bg-tertiary hover:bg-bg-secondary hover:border-border transition-all"
+                  >
+                    <div className="flex items-center gap-3 flex-1 min-w-0">
+                      <svg className="w-5 h-5 text-text-tertiary flex-shrink-0" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
+                        <path d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"></path>
+                      </svg>
+                      <span className="text-sm text-text-secondary truncate font-mono" title={folder}>
+                        {folder}
+                      </span>
+                    </div>
+                    <button
+                      onClick={() => handleRemoveFolder(folder)}
+                      className="p-1.5 hover:bg-error/10 rounded transition-colors text-text-tertiary hover:text-error flex-shrink-0 opacity-0 group-hover:opacity-100"
+                      title="Remove folder"
+                    >
+                      <svg className="w-4 h-4" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
+                        <path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+                      </svg>
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="mb-4 p-4 border border-border-subtle rounded-lg bg-bg-tertiary text-center">
+                <p className="text-sm text-text-tertiary">
+                  No folders configured. Add a folder to start watching for images.
+                </p>
+              </div>
+            )}
+
+            {/* Add Folder Button */}
+            <button
+              onClick={handleAddFolder}
+              className="btn-secondary text-sm w-full flex items-center justify-center gap-2"
+            >
+              <svg className="w-4 h-4" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
+                <path d="M12 4v16m8-8H4"></path>
+              </svg>
+              Add Folder to Watch
+            </button>
           </div>
 
           {/* Custom Categories Section */}

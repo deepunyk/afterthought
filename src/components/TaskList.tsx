@@ -47,7 +47,11 @@ export default function TaskList() {
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalTasks, setTotalTasks] = useState(0);
-  const tasksPerPage = 5;
+  const [viewMode, setViewMode] = useState<'normal' | 'compact'>(() => {
+    const saved = localStorage.getItem('taskViewMode');
+    return (saved === 'compact' || saved === 'normal') ? saved : 'normal';
+  });
+  const tasksPerPage = viewMode === 'compact' ? 12 : 5;
   const [showTasksTooltip, setShowTasksTooltip] = useState(false);
   const [showTaskForm, setShowTaskForm] = useState(false);
   const [categories, setCategories] = useState<CustomCategory[]>([]);
@@ -162,7 +166,7 @@ export default function TaskList() {
     } finally {
       setLoading(false);
     }
-  }, [filter, sortBy, currentPage]);
+  }, [filter, sortBy, currentPage, tasksPerPage]);
 
   const loadCategories = async () => {
     try {
@@ -544,6 +548,14 @@ export default function TaskList() {
     }
   };
 
+  const toggleViewMode = () => {
+    const newMode = viewMode === 'normal' ? 'compact' : 'normal';
+    setViewMode(newMode);
+    localStorage.setItem('taskViewMode', newMode);
+    // Reset to page 1 when switching view modes
+    setCurrentPage(1);
+  };
+
   const pendingCount = allTasks.filter((t) => t.status === "pending").length;
   const doneCount = allTasks.filter((t) => t.status === "done").length;
   const todayCount = allTasks.filter((t) => t.status !== "done" && isToday(t.due_date)).length;
@@ -647,6 +659,21 @@ export default function TaskList() {
               >
                 <path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"></path>
               </svg>
+            </button>
+            <button
+              onClick={toggleViewMode}
+              className={`p-2 text-text-secondary hover:text-text-primary hover:bg-bg-tertiary rounded-lg transition-all ${viewMode === 'compact' ? 'bg-accent/10 text-accent' : ''}`}
+              title={viewMode === 'compact' ? "Switch to normal view" : "Switch to compact view"}
+            >
+              {viewMode === 'compact' ? (
+                <svg className="w-5 h-5" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
+                  <path d="M4 6h16M4 12h16M4 18h16"></path>
+                </svg>
+              ) : (
+                <svg className="w-5 h-5" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
+                  <path d="M4 6h16M4 10h16M4 14h16M4 18h16"></path>
+                </svg>
+              )}
             </button>
             <button
               onClick={loadTasks}
@@ -821,7 +848,7 @@ export default function TaskList() {
             </div>
           </div>
         ) : (
-          <div className="space-y-3 px-0.5">
+          <div className={viewMode === 'compact' ? 'space-y-2 px-0.5' : 'space-y-3 px-0.5'}>
             {tasks.map((task, index) => {
               const taskOverdue = isOverdue(task);
               const taskToday = isToday(task.due_date) && task.status !== "done";
@@ -839,7 +866,7 @@ export default function TaskList() {
                     taskRefs.current.delete(index);
                   }
                 }}
-                className={`group border rounded-lg p-4 hover:bg-surface-hover transition-all duration-200 cursor-pointer ${
+                className={`group border rounded-lg ${viewMode === 'compact' ? 'p-2.5' : 'p-4'} hover:bg-surface-hover transition-all duration-200 cursor-pointer ${
                   task.status === "done" ? "border-border-subtle opacity-75" :
                   taskOverdue ? "border-error/40 bg-error/5" :
                   taskToday ? "border-info/40 bg-info/5" :
@@ -860,7 +887,7 @@ export default function TaskList() {
                 onMouseLeave={() => setHoveredTaskId(null)}
                 onDoubleClick={() => !bulkSelectMode && setSelectedTask(task)}
               >
-                <div className="flex items-start gap-3">
+                <div className={`flex items-start ${viewMode === 'compact' ? 'gap-2' : 'gap-3'}`}>
                   {/* Selection checkbox (in bulk select mode) */}
                   {bulkSelectMode && (
                     <input
@@ -882,7 +909,7 @@ export default function TaskList() {
                         }}
                         onMouseEnter={() => setCheckboxTooltipId(task.id)}
                         onMouseLeave={() => setCheckboxTooltipId(null)}
-                        className={`mt-1 flex-shrink-0 w-5 h-5 rounded border-2 flex items-center justify-center transition-all ${
+                        className={`${viewMode === 'compact' ? 'mt-0.5 w-4 h-4' : 'mt-1 w-5 h-5'} flex-shrink-0 rounded border-2 flex items-center justify-center transition-all ${
                           task.status === "done"
                             ? "bg-success border-success"
                             : "border-border-emphasis hover:border-accent"
@@ -890,7 +917,7 @@ export default function TaskList() {
                       >
                         {task.status === "done" && (
                           <svg
-                            className={`w-3 h-3 text-white ${isCompleting ? 'animate-checkmark-pop' : ''}`}
+                            className={`${viewMode === 'compact' ? 'w-2.5 h-2.5' : 'w-3 h-3'} text-white ${isCompleting ? 'animate-checkmark-pop' : ''}`}
                             fill="none"
                             strokeLinecap="round"
                             strokeLinejoin="round"
@@ -916,7 +943,7 @@ export default function TaskList() {
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex-1 min-w-0">
                         <h3
-                          className={`font-medium text-text-primary ${
+                          className={`${viewMode === 'compact' ? 'text-sm font-medium' : 'font-medium'} text-text-primary ${
                             task.status === "done" ? "line-through text-text-tertiary" : ""
                           }`}
                         >
@@ -928,7 +955,7 @@ export default function TaskList() {
                         {/* Priority Badge */}
                         {task.priority > 0 && (
                           <span
-                            className={`px-2 py-0.5 text-xs rounded flex-shrink-0 font-medium ${
+                            className={`${viewMode === 'compact' ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-xs'} rounded flex-shrink-0 font-medium ${
                               getPriorityBadge(task.priority).className
                             }`}
                           >
@@ -962,18 +989,18 @@ export default function TaskList() {
                       </div>
                     </div>
 
-                    {task.description && (
+                    {viewMode === 'normal' && task.description && (
                       <p className="text-sm text-text-secondary mt-1 line-clamp-2">{linkifyText(task.description)}</p>
                     )}
 
                     {/* Metadata */}
-                    <div className="flex items-center gap-2 mt-2 text-xs text-text-tertiary flex-wrap">
+                    <div className={`flex items-center ${viewMode === 'compact' ? 'gap-1.5 mt-1 text-[10px]' : 'gap-2 mt-2 text-xs'} text-text-tertiary flex-wrap`}>
                       {task.category && (() => {
                         const categoryObj = getCategoryByName(task.category);
                         const bgColor = categoryObj?.color || "#6b7280";
                         return (
                           <span
-                            className="text-xs px-2 py-0.5 rounded capitalize font-medium"
+                            className={`${viewMode === 'compact' ? 'text-[10px] px-1.5 py-0.5' : 'text-xs px-2 py-0.5'} rounded capitalize font-medium`}
                             style={{
                               backgroundColor: `${bgColor}20`,
                               color: bgColor,
@@ -986,19 +1013,19 @@ export default function TaskList() {
                       })()}
 
                       {taskOverdue && (
-                        <span className="flex items-center gap-1 px-2 py-0.5 bg-error/10 text-error rounded border border-error/30 font-medium" title="Overdue!">
-                          ⚠️ Overdue
+                        <span className={`flex items-center gap-1 ${viewMode === 'compact' ? 'px-1.5 py-0.5' : 'px-2 py-0.5'} bg-error/10 text-error rounded border border-error/30 font-medium`} title="Overdue!">
+                          ⚠️ {viewMode === 'normal' && 'Overdue'}
                         </span>
                       )}
 
                       {taskToday && !taskOverdue && (
-                        <span className="flex items-center gap-1 px-2 py-0.5 bg-info/10 text-info rounded border border-info/30 font-medium" title="Due today">
-                          📅 Today
+                        <span className={`flex items-center gap-1 ${viewMode === 'compact' ? 'px-1.5 py-0.5' : 'px-2 py-0.5'} bg-info/10 text-info rounded border border-info/30 font-medium`} title="Due today">
+                          📅 {viewMode === 'normal' && 'Today'}
                         </span>
                       )}
 
                       {task.reminder_at && !task.reminder_sent && !taskOverdue && !taskToday && (
-                        <span className="flex items-center gap-1 px-2 py-0.5 bg-accent/10 text-accent rounded border border-accent/30" title={`Reminder: ${new Date(task.reminder_at).toLocaleString()}`}>
+                        <span className={`flex items-center gap-1 ${viewMode === 'compact' ? 'px-1.5 py-0.5' : 'px-2 py-0.5'} bg-accent/10 text-accent rounded border border-accent/30`} title={`Reminder: ${new Date(task.reminder_at).toLocaleString()}`}>
                           <span>🔔</span>
                           <span className="font-medium">{formatReminderDisplay(task.reminder_at)}</span>
                         </span>

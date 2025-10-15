@@ -31,7 +31,9 @@
         "enable": true,
         "scope": [
           "$PICTURE/**",
-          "$USERPROFILE/OneDrive/Pictures/**"
+          "$USERPROFILE/OneDrive/Pictures/**",
+          "$HOME/Desktop/**",
+          "$HOME/Pictures/**"
         ]
       },
       "capabilities": [

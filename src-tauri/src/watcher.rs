@@ -7,27 +7,67 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 use tokio::time::sleep;
 
-/// Get the default Windows image capture folder
-/// Checks OneDrive paths first, then falls back to local Pictures folder
+/// Get the default screenshot folder for the current platform
+/// - macOS: ~/Desktop or ~/Pictures/Screenshots
+/// - Windows: OneDrive/Pictures/Screenshots or Pictures/Screenshots
 fn get_default_screenshot_path() -> PathBuf {
-    // First, try OneDrive Pictures folder (common on modern Windows)
-    if let Ok(user_profile) = std::env::var("USERPROFILE") {
-        let onedrive_screenshots = PathBuf::from(&user_profile)
-            .join("OneDrive")
-            .join("Pictures")
-            .join("Screenshots");
+    #[cfg(target_os = "macos")]
+    {
+        // On macOS, screenshots typically go to Desktop by default
+        if let Some(home) = dirs::home_dir() {
+            let desktop = home.join("Desktop");
+            if desktop.exists() {
+                tracing::info!("Default: macOS Desktop folder: {:?}", desktop);
+                return desktop;
+            }
+        }
 
-        if onedrive_screenshots.exists() {
-            tracing::info!("Using OneDrive Screenshots folder: {:?}", onedrive_screenshots);
-            return onedrive_screenshots;
+        // Fallback to Pictures/Screenshots
+        if let Some(pictures) = dirs::picture_dir() {
+            let screenshots = pictures.join("Screenshots");
+            tracing::info!("Default: macOS Pictures/Screenshots folder: {:?}", screenshots);
+            return screenshots;
         }
     }
 
-    // Fall back to standard Pictures folder
-    if let Some(pictures) = dirs::picture_dir() {
-        pictures.join("Screenshots")
-    } else {
+    #[cfg(target_os = "windows")]
+    {
+        // First, try OneDrive Pictures/Screenshots folder (common on modern Windows)
+        if let Ok(user_profile) = std::env::var("USERPROFILE") {
+            let onedrive_screenshots = PathBuf::from(&user_profile)
+                .join("OneDrive")
+                .join("Pictures")
+                .join("Screenshots");
+
+            if onedrive_screenshots.exists() {
+                tracing::info!("Default: OneDrive Screenshots folder: {:?}", onedrive_screenshots);
+                return onedrive_screenshots;
+            }
+        }
+
+        // Fall back to standard Pictures/Screenshots folder
+        if let Some(pictures) = dirs::picture_dir() {
+            let screenshots = pictures.join("Screenshots");
+            tracing::info!("Default: Pictures/Screenshots folder: {:?}", screenshots);
+            return screenshots;
+        }
+
+        // Last resort Windows fallback
+        tracing::info!("Default: Using Windows fallback path");
         PathBuf::from("C:\\Users\\Public\\Pictures\\Screenshots")
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        // Linux or other platforms
+        if let Some(pictures) = dirs::picture_dir() {
+            let screenshots = pictures.join("Screenshots");
+            tracing::info!("Using Linux Pictures/Screenshots folder: {:?}", screenshots);
+            return screenshots;
+        }
+
+        // Ultimate fallback
+        dirs::picture_dir().unwrap_or_else(|| PathBuf::from("."))
     }
 }
 
@@ -166,15 +206,37 @@ pub async fn get_watched_folders(state: &AppState) -> Vec<PathBuf> {
             // Try to parse watched folders from settings
             if let Ok(folders) = serde_json::from_str::<Vec<String>>(&settings.watched_folders) {
                 if !folders.is_empty() {
-                    let paths: Vec<PathBuf> = folders.into_iter()
-                        .map(PathBuf::from)
-                        .filter(|p| p.exists())
-                        .collect();
+                    tracing::info!("Found {} configured folder(s) in settings", folders.len());
 
-                    if !paths.is_empty() {
-                        tracing::info!("Using {} configured folder(s) from settings", paths.len());
-                        return paths;
+                    let mut valid_paths = Vec::new();
+                    let mut invalid_paths = Vec::new();
+
+                    for folder in folders {
+                        let path = PathBuf::from(&folder);
+                        if path.exists() {
+                            valid_paths.push(path);
+                        } else {
+                            invalid_paths.push(folder);
+                        }
                     }
+
+                    if !invalid_paths.is_empty() {
+                        tracing::warn!("⚠️ {} configured folder(s) don't exist:", invalid_paths.len());
+                        for invalid in &invalid_paths {
+                            tracing::warn!("  ❌ {}", invalid);
+                        }
+                    }
+
+                    if !valid_paths.is_empty() {
+                        tracing::info!("✅ Using {} valid folder(s):", valid_paths.len());
+                        for path in &valid_paths {
+                            tracing::info!("  📁 {:?}", path);
+                        }
+                        return valid_paths;
+                    }
+
+                    tracing::error!("❌ None of the configured folders exist! Please update settings.");
+                    return vec![];
                 }
             }
         }
@@ -184,22 +246,27 @@ pub async fn get_watched_folders(state: &AppState) -> Vec<PathBuf> {
     }
 
     // Fall back to default image path
-    tracing::info!("No configured folders, using default image capture path");
+    tracing::info!("No folders configured in settings, checking default path...");
     let default_path = get_default_screenshot_path();
 
     if default_path.exists() {
+        tracing::info!("✅ Default folder exists: {:?}", default_path);
         vec![default_path]
     } else {
-        tracing::warn!("Default image folder doesn't exist, trying Pictures folder");
+        tracing::error!("❌ Default folder doesn't exist: {:?}", default_path);
+        tracing::error!("📝 Please create the folder or configure watched folders in Settings.");
+
+        // Try Pictures folder as last resort
         if let Some(pictures) = dirs::picture_dir() {
             if pictures.exists() {
-                vec![pictures]
-            } else {
-                vec![]
+                tracing::warn!("⚠️ Falling back to Pictures folder: {:?}", pictures);
+                tracing::warn!("   (This may capture more images than intended)");
+                return vec![pictures];
             }
-        } else {
-            vec![]
         }
+
+        tracing::error!("❌ No valid folders to watch! Watcher will not function.");
+        vec![]
     }
 }
 
@@ -226,14 +293,27 @@ pub async fn start_watcher(app_handle: AppHandle, state: AppState) -> Result<()>
     let watch_paths = get_watched_folders(&state).await;
 
     if watch_paths.is_empty() {
-        tracing::error!("No folders to watch! Please configure watched folders in settings.");
+        tracing::error!("========================================");
+        tracing::error!("⚠️ FILE WATCHER NOT STARTED");
+        tracing::error!("========================================");
+        tracing::error!("No folders to watch!");
+        tracing::error!("");
+        tracing::error!("To fix this:");
+        tracing::error!("1. Create the default Screenshots folder, or");
+        tracing::error!("2. Configure watched folders in Settings");
+        tracing::error!("");
+        tracing::error!("The app will continue to work, but won't detect new screenshots.");
+        tracing::error!("========================================");
         return Ok(());
     }
 
-    tracing::info!("Watching {} folder(s):", watch_paths.len());
+    tracing::info!("========================================");
+    tracing::info!("📁 WATCHING {} FOLDER(S)", watch_paths.len());
+    tracing::info!("========================================");
     for path in &watch_paths {
-        tracing::info!("  - {:?}", path);
+        tracing::info!("  ✅ {:?}", path);
     }
+    tracing::info!("========================================");
 
     let (tx, rx) = channel();
 

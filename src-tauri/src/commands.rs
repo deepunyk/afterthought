@@ -213,25 +213,39 @@ pub async fn test_api_key(api_key: String) -> Result<bool, String> {
 
 #[tauri::command]
 pub async fn get_watched_folder() -> Result<String, String> {
-    // Get the default screenshot path
+    // Get the default screenshot path (cross-platform)
     let mut paths = Vec::new();
 
-    // Check OneDrive Pictures folder
-    if let Ok(user_profile) = std::env::var("USERPROFILE") {
-        let onedrive_screenshots = PathBuf::from(&user_profile)
-            .join("OneDrive")
-            .join("Pictures")
-            .join("Screenshots");
-        if onedrive_screenshots.exists() {
-            paths.push(format!("OneDrive: {}", onedrive_screenshots.display()));
+    #[cfg(target_os = "windows")]
+    {
+        // Check OneDrive Pictures folder (Windows)
+        if let Ok(user_profile) = std::env::var("USERPROFILE") {
+            let onedrive_screenshots = PathBuf::from(&user_profile)
+                .join("OneDrive")
+                .join("Pictures")
+                .join("Screenshots");
+            if onedrive_screenshots.exists() {
+                paths.push(format!("OneDrive: {}", onedrive_screenshots.display()));
+            }
         }
     }
 
-    // Check standard Pictures folder
+    #[cfg(target_os = "macos")]
+    {
+        // Check Desktop folder (macOS default for screenshots)
+        if let Some(home) = dirs::home_dir() {
+            let desktop = home.join("Desktop");
+            if desktop.exists() {
+                paths.push(format!("Desktop: {}", desktop.display()));
+            }
+        }
+    }
+
+    // Check standard Pictures folder (all platforms)
     if let Some(pictures) = dirs::picture_dir() {
         let screenshots = pictures.join("Screenshots");
         if screenshots.exists() {
-            paths.push(format!("Local: {}", screenshots.display()));
+            paths.push(format!("Pictures: {}", screenshots.display()));
         }
     }
 
@@ -244,24 +258,57 @@ pub async fn get_watched_folder() -> Result<String, String> {
 
 #[tauri::command]
 pub async fn get_default_watched_folder() -> Result<Option<String>, String> {
-    // Get the default screenshot path (same logic as watcher)
+    // Get the default screenshot path (cross-platform, same logic as watcher)
 
-    // Check OneDrive Pictures folder first
-    if let Ok(user_profile) = std::env::var("USERPROFILE") {
-        let onedrive_screenshots = PathBuf::from(&user_profile)
-            .join("OneDrive")
-            .join("Pictures")
-            .join("Screenshots");
-        if onedrive_screenshots.exists() {
-            return Ok(Some(onedrive_screenshots.to_string_lossy().to_string()));
+    #[cfg(target_os = "macos")]
+    {
+        // On macOS, check Desktop first (default screenshot location)
+        if let Some(home) = dirs::home_dir() {
+            let desktop = home.join("Desktop");
+            if desktop.exists() {
+                return Ok(Some(desktop.to_string_lossy().to_string()));
+            }
+        }
+
+        // Fallback to Pictures/Screenshots
+        if let Some(pictures) = dirs::picture_dir() {
+            let screenshots = pictures.join("Screenshots");
+            if screenshots.exists() {
+                return Ok(Some(screenshots.to_string_lossy().to_string()));
+            }
         }
     }
 
-    // Fall back to standard Pictures folder
-    if let Some(pictures) = dirs::picture_dir() {
-        let screenshots = pictures.join("Screenshots");
-        if screenshots.exists() {
-            return Ok(Some(screenshots.to_string_lossy().to_string()));
+    #[cfg(target_os = "windows")]
+    {
+        // Check OneDrive Pictures folder first (Windows)
+        if let Ok(user_profile) = std::env::var("USERPROFILE") {
+            let onedrive_screenshots = PathBuf::from(&user_profile)
+                .join("OneDrive")
+                .join("Pictures")
+                .join("Screenshots");
+            if onedrive_screenshots.exists() {
+                return Ok(Some(onedrive_screenshots.to_string_lossy().to_string()));
+            }
+        }
+
+        // Fall back to standard Pictures folder
+        if let Some(pictures) = dirs::picture_dir() {
+            let screenshots = pictures.join("Screenshots");
+            if screenshots.exists() {
+                return Ok(Some(screenshots.to_string_lossy().to_string()));
+            }
+        }
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        // Linux or other platforms
+        if let Some(pictures) = dirs::picture_dir() {
+            let screenshots = pictures.join("Screenshots");
+            if screenshots.exists() {
+                return Ok(Some(screenshots.to_string_lossy().to_string()));
+            }
         }
     }
 
@@ -917,4 +964,66 @@ pub async fn clear_all_data(
     tracing::info!("✅ All data cleared successfully");
 
     Ok(())
+}
+
+/// Get diagnostics about the watcher status
+#[derive(Serialize)]
+pub struct WatcherDiagnostics {
+    pub watched_folders: Vec<String>,
+    pub folder_exists: Vec<bool>,
+    pub default_folder: Option<String>,
+    pub default_folder_exists: bool,
+    pub has_valid_folders: bool,
+    pub recommendations: Vec<String>,
+}
+
+#[tauri::command]
+pub async fn get_watcher_diagnostics(state: State<'_, AppState>) -> Result<WatcherDiagnostics, String> {
+    // Get watched folders from settings
+    let watched_paths = crate::watcher::get_watched_folders(&state).await;
+
+    let watched_folders: Vec<String> = watched_paths.iter()
+        .map(|p| p.to_string_lossy().to_string())
+        .collect();
+
+    let folder_exists: Vec<bool> = watched_paths.iter()
+        .map(|p| p.exists())
+        .collect();
+
+    // Get default folder
+    let default_path = get_default_watched_folder().await?;
+    let default_exists = default_path.as_ref()
+        .map(|p| std::path::Path::new(p).exists())
+        .unwrap_or(false);
+
+    let has_valid_folders = !watched_paths.is_empty();
+
+    // Generate recommendations
+    let mut recommendations = Vec::new();
+
+    if !has_valid_folders {
+        if let Some(ref default) = default_path {
+            if !default_exists {
+                recommendations.push(format!("Create the default Screenshots folder: {}", default));
+                recommendations.push("Or configure custom folders in Settings".to_string());
+            }
+        } else {
+            recommendations.push("Configure watched folders in Settings".to_string());
+        }
+    } else if watched_folders.iter().zip(&folder_exists).any(|(_, exists)| !exists) {
+        recommendations.push("Some configured folders don't exist - check Settings".to_string());
+    }
+
+    if recommendations.is_empty() {
+        recommendations.push("Watcher is running normally".to_string());
+    }
+
+    Ok(WatcherDiagnostics {
+        watched_folders,
+        folder_exists,
+        default_folder: default_path,
+        default_folder_exists: default_exists,
+        has_valid_folders,
+        recommendations,
+    })
 }

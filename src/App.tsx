@@ -856,8 +856,8 @@ function App() {
           {/* Two Column Layout */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Screenshots List */}
-            <div className="card">
-              <div className="pb-4 mb-4 border-b border-border-subtle">
+            <div className="card flex flex-col h-[calc(100vh-8rem)] overflow-hidden">
+              <div className="flex-shrink-0 pb-4 mb-4 border-b border-border-subtle">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <h2 className="text-lg font-semibold text-text-primary">Vault</h2>
@@ -960,7 +960,7 @@ function App() {
                 </div>
               </div>
 
-              <div>
+              <div className="flex-1 overflow-y-auto">
                 {filteredScreenshots.length === 0 ? (
                   <div className="empty-state">
                     <p className="empty-state-title">

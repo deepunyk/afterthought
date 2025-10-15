@@ -563,7 +563,7 @@ export default function TaskList() {
   const totalPages = Math.ceil(totalTasks / tasksPerPage);
 
   return (
-    <div className="card flex flex-col h-[calc(100vh-12rem)] overflow-hidden">
+    <div className="card flex flex-col h-[calc(100vh-8rem)] overflow-hidden">
       {/* Header - Sticky */}
       <div className="flex-shrink-0 pb-4 mb-4 border-b border-border-subtle">
         <div className="flex items-center justify-between">

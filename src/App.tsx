@@ -354,18 +354,70 @@ function App() {
 
           // Show a desktop notification using Tauri notification plugin
           try {
-            const taskInfo = screenshotTasks.length > 0
-              ? `${screenshotTasks.length} task${screenshotTasks.length === 1 ? '' : 's'} created`
-              : "No tasks extracted";
+            // Build informative but concise notification body
+            let notificationBody = "";
+
+            if (screenshotTasks.length === 1) {
+              // Single task: Show task title and reminder if present
+              const task = screenshotTasks[0];
+              notificationBody = task.title;
+
+              // Add reminder date if present
+              if (task.reminder_at) {
+                const reminderDate = new Date(task.reminder_at);
+                const today = new Date();
+                const tomorrow = new Date(today);
+                tomorrow.setDate(tomorrow.getDate() + 1);
+
+                // Format reminder date contextually
+                let reminderText = "";
+                if (reminderDate.toDateString() === today.toDateString()) {
+                  reminderText = `Reminder: Today ${reminderDate.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
+                } else if (reminderDate.toDateString() === tomorrow.toDateString()) {
+                  reminderText = `Reminder: Tomorrow ${reminderDate.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
+                } else {
+                  reminderText = `Reminder: ${reminderDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
+                }
+                notificationBody += ` • ${reminderText}`;
+              }
+
+              // Add category if present
+              if (screenshot.category) {
+                notificationBody += ` • ${screenshot.category}`;
+              }
+            } else if (screenshotTasks.length > 1) {
+              // Multiple tasks: Show count, first task title, and category
+              const firstTask = screenshotTasks[0];
+              const tasksWithReminders = screenshotTasks.filter(t => t.reminder_at).length;
+
+              notificationBody = `${screenshotTasks.length} tasks created`;
+
+              // Add first task title (truncated if needed)
+              const maxTitleLength = 40;
+              const taskTitle = firstTask.title.length > maxTitleLength
+                ? firstTask.title.substring(0, maxTitleLength) + "..."
+                : firstTask.title;
+              notificationBody += ` • "${taskTitle}"`;
+
+              // Mention reminders if any
+              if (tasksWithReminders > 0) {
+                notificationBody += ` • ${tasksWithReminders} with reminder${tasksWithReminders > 1 ? 's' : ''}`;
+              }
+            } else {
+              // No tasks: Show category only
+              notificationBody = screenshot.category
+                ? `Categorized as ${screenshot.category}`
+                : "Screenshot processed";
+            }
 
             console.log("📤 Sending screenshot notification...");
             console.log("   Screenshot ID:", screenshotId);
             console.log("   Title:", notificationTitle);
-            console.log("   Body:", `${screenshot.category || "Screenshot"} | ${taskInfo}`);
+            console.log("   Body:", notificationBody);
 
             sendNotification({
               title: notificationTitle,
-              body: `${screenshot.category || "Screenshot"} | ${taskInfo}`,
+              body: notificationBody,
               extra: {
                 screenshotId: screenshotId,
               },

@@ -220,6 +220,12 @@ export default function Settings({ onClose }: SettingsProps) {
   };
 
   const handleRemoveFolder = async (folderPath: string) => {
+    // Prevent removing the last folder
+    if (watchedFolders.length <= 1) {
+      setMessage({ type: "error", text: "At least one folder needs to be watched." });
+      return;
+    }
+
     try {
       const newFolders = watchedFolders.filter((f) => f !== folderPath);
       setWatchedFolders(newFolders);
@@ -414,17 +420,6 @@ export default function Settings({ onClose }: SettingsProps) {
                     {showKey ? "👁️" : "👁️‍🗨️"}
                   </button>
                 </div>
-                <p className="mt-2 text-xs text-text-tertiary">
-                  Get your API key from{" "}
-                  <a
-                    href="https://platform.openai.com/api-keys"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-accent hover:text-accent-hover underline"
-                  >
-                    OpenAI Platform
-                  </a>
-                </p>
               </div>
 
               <div className="flex gap-2">
@@ -476,8 +471,9 @@ export default function Settings({ onClose }: SettingsProps) {
                     </div>
                     <button
                       onClick={() => handleRemoveFolder(folder)}
-                      className="p-1.5 hover:bg-error/10 rounded transition-colors text-text-tertiary hover:text-error flex-shrink-0 opacity-0 group-hover:opacity-100"
-                      title="Remove folder"
+                      disabled={watchedFolders.length <= 1}
+                      className="p-1.5 hover:bg-error/10 rounded transition-colors text-text-tertiary hover:text-error flex-shrink-0 opacity-0 group-hover:opacity-100 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-text-tertiary"
+                      title={watchedFolders.length <= 1 ? "At least one folder needs to be watched" : "Remove folder"}
                     >
                       <svg className="w-4 h-4" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
                         <path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>

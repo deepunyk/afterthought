@@ -333,7 +333,7 @@ function App() {
           // Show a clickable in-app notification
           const notificationTitle = screenshotTasks.length > 0
             ? `${screenshotTasks.length} task${screenshotTasks.length === 1 ? '' : 's'} extracted`
-            : "Screenshot processed";
+            : "Image processed";
           const notificationMessage = screenshot.category
             ? `Category: ${screenshot.category}`
             : "Processing complete";
@@ -407,7 +407,7 @@ function App() {
               // No tasks: Show category only
               notificationBody = screenshot.category
                 ? `Categorized as ${screenshot.category}`
-                : "Screenshot processed";
+                : "Image processed";
             }
 
             console.log("📤 Sending screenshot notification...");
@@ -706,8 +706,8 @@ function App() {
 
     setConfirmDialog({
       isOpen: true,
-      title: "Delete Screenshots",
-      message: `Are you sure you want to delete ${selectedScreenshots.size} screenshot${selectedScreenshots.size === 1 ? "" : "s"}?\nThis action cannot be undone.`,
+      title: "Delete Images",
+      message: `Are you sure you want to delete ${selectedScreenshots.size} image${selectedScreenshots.size === 1 ? "" : "s"}?\nThis action cannot be undone.`,
       onConfirm: async () => {
         try {
           const screenshotIds = Array.from(selectedScreenshots);
@@ -850,7 +850,7 @@ function App() {
           <div className="flex items-center justify-center h-full">
             <div className="text-center">
               <div className="animate-spin h-12 w-12 border-4 border-accent border-t-transparent rounded-full mx-auto mb-4"></div>
-              <p className="text-text-secondary">Loading your screenshots...</p>
+              <p className="text-text-secondary">Loading your images...</p>
             </div>
           </div>
         ) : (
@@ -927,7 +927,7 @@ function App() {
                       </svg>
                       {showVaultTooltip && (
                         <div className="absolute left-0 top-6 z-50 w-64 p-2 bg-bg-elevated border border-border-subtle rounded-lg shadow-lg text-xs text-text-secondary">
-                          Your screenshot collection. All captured screenshots are stored here and can be processed with AI to extract text and tasks.
+                          Your image collection. All captured images are stored here and can be processed with AI to extract text and tasks.
                         </div>
                       )}
                     </div>
@@ -999,12 +999,12 @@ function App() {
                 {filteredScreenshots.length === 0 ? (
                   <div className="empty-state">
                     <p className="empty-state-title">
-                      {categoryFilter ? `No ${categoryFilter} screenshots` : "No screenshots yet"}
+                      {categoryFilter ? `No ${categoryFilter} images` : "No images yet"}
                     </p>
                     <p className="empty-state-description">
                       {categoryFilter
                         ? "Try a different category filter"
-                        : "Take a screenshot to get started!"}
+                        : "Capture an image to get started!"}
                     </p>
                     {!categoryFilter && (
                       <div className="mt-4 text-xs text-text-tertiary">
@@ -1044,7 +1044,7 @@ function App() {
                           <div className="aspect-[4/3] bg-bg-tertiary relative">
                             <img
                               src={convertFileSrc(screenshot.file_path)}
-                              alt="Screenshot"
+                              alt="Captured image"
                               className="w-full h-full object-cover"
                               onError={(e) => {
                                 e.currentTarget.style.display = 'none';

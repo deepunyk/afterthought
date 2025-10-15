@@ -1,6 +1,6 @@
 # Afterthought - Project Summary
 
-**Local-first desktop app for screenshot management with AI-powered task extraction**
+**Local-first desktop app for image management with AI-powered task extraction**
 
 ---
 
@@ -40,7 +40,7 @@ All project documentation has been saved to this folder. Here's what you have:
 - **Tauri 2.0**: Lightweight desktop framework (600KB vs Electron's 100MB+)
 - **React + TypeScript**: Modern, type-safe frontend
 - **Rust**: High-performance, memory-safe backend
-- **OpenAI GPT-4o**: Best-in-class vision API for screenshot analysis
+- **OpenAI GPT-4o**: Best-in-class vision API for image analysis
 
 ### Development Timeline
 - **MVP (Weeks 1-6)**: macOS only, core features
@@ -135,7 +135,7 @@ Follow the roadmap in **ROADMAP.md**:
 ## Key Features (MVP)
 
 ### Core Functionality
-- ✅ Automatic screenshot detection (watches folders)
+- ✅ Automatic image detection (watches folders)
 - ✅ AI text extraction & OCR (GPT-4o Vision)
 - ✅ Smart categorization (work, personal, reference, idea, other)
 - ✅ Task detection (identifies actionable items)
@@ -157,7 +157,7 @@ Follow the roadmap in **ROADMAP.md**:
 ### MVP Success (Week 6)
 - 20+ active beta users
 - 70%+ task detection accuracy
-- <10s processing time per screenshot
+- <10s processing time per image
 - 0 critical bugs
 
 ### Phase 2 Success (Week 12)
@@ -178,7 +178,7 @@ Follow the roadmap in **ROADMAP.md**:
 
 ### User Costs
 - App: Free
-- OpenAI API: ~$0.50-1.50/month (50 screenshots)
+- OpenAI API: ~$0.50-1.50/month (50 images)
 
 **No backend = No scaling costs!**
 
@@ -188,7 +188,7 @@ Follow the roadmap in **ROADMAP.md**:
 
 1. **Privacy-first**: Data never leaves user's machine
 2. **Native app**: Fast, small (600KB), native OS integration
-3. **Automatic**: No manual import, detects screenshots instantly
+3. **Automatic**: No manual import, detects images instantly
 4. **User controls AI**: Bring your own OpenAI key
 5. **Local-first**: Works offline, no internet required
 
@@ -200,7 +200,7 @@ Follow the roadmap in **ROADMAP.md**:
 2. **OpenAI Costs**: Users need transparency on pricing
 3. **First-run Experience**: Must be simple (get API key → start)
 4. **Cross-platform Consistency**: macOS vs Windows differences
-5. **Performance at Scale**: 10,000+ screenshots must stay fast
+5. **Performance at Scale**: 10,000+ images must stay fast
 
 See **docs/CHALLENGES.md** for full risk analysis.
 
@@ -223,7 +223,7 @@ See **docs/CHALLENGES.md** for full risk analysis.
 - Notion: Note-taking with AI
 - Craft: Beautiful document editor
 - Obsidian: Local-first knowledge base
-- Evernote: Screenshot/note capture
+- Evernote: Image/note capture
 
 ---
 
@@ -233,7 +233,7 @@ See **docs/CHALLENGES.md** for full risk analysis.
 A: Privacy, speed, cost. Users own their data, no server costs, offline-capable.
 
 **Q: Why desktop only (no mobile)?**
-A: Mobile screenshot workflows are different. Focus on desktop power users first.
+A: Mobile image workflows are different. Focus on desktop power users first.
 
 **Q: Why Tauri over Electron?**
 A: Smaller (600KB vs 100MB+), faster, more secure (Rust backend).
@@ -278,7 +278,7 @@ cargo clippy                   # Rust linter
 
 ## Vision Statement
 
-> "Afterthought turns screenshots into actionable insights using AI, so you never lose an idea. Unlike cloud-based alternatives, we're 100% local—your data never leaves your computer. Native apps. Privacy-first. Lightning fast."
+> "Afterthought turns images into actionable insights using AI, so you never lose an idea. Unlike cloud-based alternatives, we're 100% local—your data never leaves your computer. Native apps. Privacy-first. Lightning fast."
 
 ---
 

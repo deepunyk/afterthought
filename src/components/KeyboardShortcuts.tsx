@@ -48,7 +48,7 @@ export default function KeyboardShortcuts({ onClose }: KeyboardShortcutsProps) {
               Global
             </h3>
             <div className="space-y-2">
-              <ShortcutRow keys={["Ctrl", "K"]} description="Search screenshots" />
+              <ShortcutRow keys={["Ctrl", "K"]} description="Search images and tasks" />
               <ShortcutRow keys={["N"]} description="Create new task" />
               <ShortcutRow keys={["?"]} description="Show keyboard shortcuts" />
               <ShortcutRow keys={["Esc"]} description="Close modal / Cancel" />
@@ -69,11 +69,11 @@ export default function KeyboardShortcuts({ onClose }: KeyboardShortcutsProps) {
             </div>
           </div>
 
-          {/* Screenshot navigation */}
+          {/* Image/Task navigation */}
           <div className="bg-bg-secondary rounded-lg p-4 border border-border-subtle">
             <h3 className="text-sm font-semibold text-text-primary mb-3 flex items-center gap-2">
               <span className="w-1.5 h-1.5 rounded-full bg-accent"></span>
-              Screenshot/Task Detail
+              Image/Task Detail
             </h3>
             <div className="space-y-2">
               <ShortcutRow keys={["←"]} description="Previous" />

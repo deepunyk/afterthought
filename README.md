@@ -1,23 +1,23 @@
 # Afterthought
 
-> A native desktop app that captures screenshots, automatically extracts meaning using AI, categorizes them, creates actionable tasks/reminders, and reduces context switching.
+> A native desktop app that captures images and screenshots, automatically extracts meaning using AI, categorizes them, creates actionable tasks/reminders, and reduces context switching.
 
 ## Overview
 
-Afterthought is a **local-first, privacy-focused** desktop application for macOS and Windows that transforms your screenshots into actionable insights using AI. Unlike cloud-based alternatives, all your data stays on your machine.
+Afterthought is a **local-first, privacy-focused** desktop application for macOS and Windows that transforms your captured images into actionable insights using AI. Unlike cloud-based alternatives, all your data stays on your machine.
 
 ### Key Features
 
-- **Automatic Screenshot Detection** - Monitors your screenshots folder and automatically processes new images
+- **Automatic Image Detection** - Monitors your folders and automatically processes new images and screenshots
 - **AI-Powered Analysis** - Uses OpenAI GPT-4o Vision to extract text, categorize, and identify tasks
-- **Smart Task Management** - Automatically creates actionable items from screenshot content
-- **Semantic Search** - Find screenshots by meaning, not just keywords
-- **Local Storage** - 100% privacy: screenshots and data never leave your computer
+- **Smart Task Management** - Automatically creates actionable items from image content
+- **Semantic Search** - Find images by meaning, not just keywords
+- **Local Storage** - 100% privacy: images and data never leave your computer
 - **Cross-Platform** - Native apps for macOS and Windows
 
 ### Why Local-First?
 
-- **Privacy**: Your screenshots stay on your machine
+- **Privacy**: Your images stay on your machine
 - **Speed**: No network latency (except AI calls)
 - **Offline**: Fully functional without internet (queues AI processing)
 - **Control**: You own your data 100%
@@ -50,7 +50,7 @@ winget install afterthought
 1. Launch Afterthought
 2. Enter your OpenAI API key in Settings
 3. Choose folders to watch (default: ~/Screenshots)
-4. Take a screenshot - it will be automatically processed!
+4. Capture an image or take a screenshot - it will be automatically processed!
 
 ## Tech Stack
 
@@ -155,7 +155,7 @@ npm run tauri build
 ## Roadmap
 
 ### MVP (Weeks 1-6) ✅
-- [x] Screenshot detection (macOS)
+- [x] Image detection (macOS)
 - [x] AI text extraction & categorization
 - [x] Task detection
 - [x] Timeline view
@@ -198,16 +198,16 @@ See [ROADMAP.md](./ROADMAP.md) for detailed timeline.
 | Tier | Price | Features |
 |------|-------|----------|
 | **Free** | $0 | Full functionality, bring your own OpenAI key |
-| **Premium** | $10/mo | Includes OpenAI credits (~500 screenshots/mo) |
+| **Premium** | $10/mo | Includes OpenAI credits (~500 images/mo) |
 | **Lifetime** | $99 | All features forever, lifetime updates |
 
 **OpenAI Costs (if using free tier):**
-- ~$0.01-0.03 per screenshot processed
-- Example: 50 screenshots/month ≈ $0.50-1.50/month
+- ~$0.01-0.03 per image processed
+- Example: 50 images/month ≈ $0.50-1.50/month
 
 ## Privacy & Security
 
-- **Local-First**: All screenshots and data stored on your machine
+- **Local-First**: All images and data stored on your machine
 - **No Cloud Sync**: Nothing sent to our servers (we don't have servers!)
 - **Encrypted API Key**: Your OpenAI key stored in OS keychain
 - **Open Source**: Audit the code yourself (coming soon)
@@ -215,20 +215,20 @@ See [ROADMAP.md](./ROADMAP.md) for detailed timeline.
 
 ## FAQ
 
-**Q: Where are my screenshots stored?**
+**Q: Where are my images stored?**
 A: Locally in the folder you choose (default: `~/Afterthought`). The app also maintains a SQLite database in your app data folder.
 
-**Q: Do you store my screenshots?**
+**Q: Do you store my images?**
 A: No! Everything stays on your computer. The app only sends images to OpenAI when processing.
 
 **Q: How much does OpenAI cost?**
-A: About $0.01-0.03 per screenshot. If you process 50 screenshots/month, expect ~$0.50-1.50/month.
+A: About $0.01-0.03 per image. If you process 50 images/month, expect ~$0.50-1.50/month.
 
 **Q: Can I use it offline?**
 A: Yes! The app works offline and queues AI processing for when you reconnect.
 
-**Q: Does it work with existing screenshots?**
-A: Yes! Use "Import Folder" to process existing screenshots.
+**Q: Does it work with existing images?**
+A: Yes! Use "Import Folder" to process existing images and screenshots.
 
 **Q: Can I use a different AI provider?**
 A: Not yet, but support for Claude, Gemini, and local LLMs is planned.

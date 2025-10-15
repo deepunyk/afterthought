@@ -634,7 +634,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
               <div>
                 <div className="flex items-center justify-between mb-3">
                   <h3 className="text-sm font-medium text-text-secondary">
-                    Screenshot
+                    Image
                   </h3>
                   <button
                     onClick={() => setExpandedScreenshot(true)}
@@ -731,7 +731,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                 {/* Screenshot Metadata */}
                 <div className="mt-4">
                   <h4 className="text-sm font-medium text-text-secondary mb-2">
-                    Screenshot Info
+                    Image Info
                   </h4>
                   <div className="bg-bg-tertiary rounded-lg p-3 space-y-1 text-xs">
                     <div className="flex justify-between">
@@ -1151,7 +1151,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                 </>
               )}
 
-              {/* Related Tasks (when viewing a screenshot) */}
+              {/* Related Tasks (when viewing an image) */}
               {!primaryTask && displayTasks.length > 0 && (
                 <>
                   <h3 className="text-sm font-medium text-text-secondary mb-3">

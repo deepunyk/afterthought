@@ -34,7 +34,7 @@ Quick reference for implementing common UI patterns using the Afterthought desig
 ```tsx
 // Primary Button
 <button className="btn-primary">
-  Process Screenshot
+  Process Image
 </button>
 
 // Secondary Button
@@ -300,9 +300,9 @@ Quick reference for implementing common UI patterns using the Afterthought desig
 
 // Small Modal (Confirmation)
 <div className="bg-bg-elevated border border-border-emphasis rounded-xl shadow-modal p-6 max-w-md">
-  <h3 className="text-lg font-semibold mb-2">Delete Screenshot?</h3>
+  <h3 className="text-lg font-semibold mb-2">Delete Image?</h3>
   <p className="text-text-secondary text-sm mb-6">
-    This action cannot be undone. The screenshot will be permanently deleted.
+    This action cannot be undone. The image will be permanently deleted.
   </p>
   <div className="flex justify-end gap-3">
     <button className="btn-secondary">Cancel</button>
@@ -343,7 +343,7 @@ Quick reference for implementing common UI patterns using the Afterthought desig
 // Inline Loading Text
 <div className="flex items-center gap-2 text-text-secondary">
   <div className="w-4 h-4 border-2 border-text-tertiary border-t-accent rounded-full animate-spin" />
-  <span>Processing screenshot...</span>
+  <span>Processing image...</span>
 </div>
 ```
 
@@ -355,9 +355,9 @@ Quick reference for implementing common UI patterns using the Afterthought desig
 // Basic Empty State
 <div className="empty-state">
   <div className="text-6xl mb-4 opacity-50">📸</div>
-  <h3 className="empty-state-title">No screenshots yet</h3>
+  <h3 className="empty-state-title">No images yet</h3>
   <p className="empty-state-description">
-    Take a screenshot to get started. We'll automatically detect and analyze it.
+    Capture an image to get started. We'll automatically detect and analyze it.
   </p>
   <button className="btn-primary mt-6">
     Learn How
@@ -371,7 +371,7 @@ Quick reference for implementing common UI patterns using the Afterthought desig
   </div>
   <h3 className="empty-state-title">No pending tasks</h3>
   <p className="empty-state-description">
-    All caught up! New tasks will appear here when screenshots are processed.
+    All caught up! New tasks will appear here when images are processed.
   </p>
 </div>
 
@@ -416,7 +416,7 @@ Quick reference for implementing common UI patterns using the Afterthought desig
     <IconCheck className="w-3 h-3 text-success" />
   </div>
   <div className="flex-1">
-    <h4 className="font-medium text-sm mb-1">Screenshot processed</h4>
+    <h4 className="font-medium text-sm mb-1">Image processed</h4>
     <p className="text-text-secondary text-xs">
       Found 3 tasks and extracted text successfully.
     </p>
@@ -450,7 +450,7 @@ Quick reference for implementing common UI patterns using the Afterthought desig
   <div>
     <h1 className="text-2xl font-bold">Afterthought</h1>
     <p className="text-text-tertiary text-sm mt-1">
-      Screenshot Manager with AI
+      Image Manager with AI
     </p>
   </div>
   <button className="btn-ghost">
@@ -460,7 +460,7 @@ Quick reference for implementing common UI patterns using the Afterthought desig
 
 // Section Header
 <div className="mb-6">
-  <h2 className="text-xl font-semibold mb-1">Recent Screenshots</h2>
+  <h2 className="text-xl font-semibold mb-1">Recent Images</h2>
   <p className="text-text-secondary text-sm">
     Automatically detected from your Pictures folder
   </p>
@@ -688,7 +688,7 @@ Quick reference for implementing common UI patterns using the Afterthought desig
 </div>
 ```
 
-### Screenshot Card
+### Image Card
 ```tsx
 <div className="card-interactive flex gap-4">
   {/* Thumbnail */}
@@ -699,7 +699,7 @@ Quick reference for implementing common UI patterns using the Afterthought desig
   {/* Content */}
   <div className="flex-1 min-w-0">
     <h3 className="font-medium text-text-primary truncate mb-1">
-      Screenshot_2024.png
+      Image_2024.png
     </h3>
     <p className="text-sm text-text-tertiary mb-2">
       2 hours ago

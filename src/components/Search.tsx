@@ -292,7 +292,7 @@ function Search({ onClose, onSelectScreenshot }: SearchProps) {
             </button>
             <button
               onClick={() => setFilter("tasks")}
-              title="Screenshots with tasks"
+              title="Images with tasks"
               className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                 filter === "tasks"
                   ? "bg-accent text-white"
@@ -356,7 +356,7 @@ function Search({ onClose, onSelectScreenshot }: SearchProps) {
           {/* Search Info */}
           <div className="flex items-center justify-between mt-3">
             <span className="text-xs text-text-tertiary">
-              Search works across screenshot text, tasks, notes, and categories
+              Search works across image text, tasks, notes, and categories
             </span>
             <span className="text-xs text-text-tertiary">
               {filteredResults.length} result{filteredResults.length !== 1 ? "s" : ""}
@@ -386,7 +386,7 @@ function Search({ onClose, onSelectScreenshot }: SearchProps) {
 
           {results.length === 0 && query.trim().length === 0 && (
             <div className="p-8 text-center text-text-tertiary">
-              <p className="text-lg mb-2">Search your screenshots and tasks</p>
+              <p className="text-lg mb-2">Search your images and tasks</p>
               <p className="text-sm mb-4 text-text-secondary">
                 Find anything by describing what you're looking for
               </p>
@@ -419,7 +419,7 @@ function Search({ onClose, onSelectScreenshot }: SearchProps) {
                 <div className="flex-shrink-0 w-32 h-20 bg-bg-tertiary rounded overflow-hidden">
                   <img
                     src={convertFileSrc(screenshot.file_path)}
-                    alt="Screenshot thumbnail"
+                    alt="Image thumbnail"
                     className="w-full h-full object-cover"
                     onError={(e) => {
                       e.currentTarget.style.display = "none";

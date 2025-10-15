@@ -2,7 +2,7 @@
   "name": "after-thought",
   "version": "1.0.0",
   "type": "module",
-  "description": "> A native desktop app that captures screenshots, automatically extracts meaning using AI, categorizes them, creates actionable tasks/reminders, and reduces context switching.",
+  "description": "> A native desktop app that captures images and screenshots, automatically extracts meaning using AI, categorizes them, creates actionable tasks/reminders, and reduces context switching.",
   "main": "index.js",
   "directories": {
     "doc": "docs"

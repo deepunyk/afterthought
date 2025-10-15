@@ -7,7 +7,7 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 use tokio::time::sleep;
 
-/// Get the default Windows screenshot folder
+/// Get the default Windows image capture folder
 /// Checks OneDrive paths first, then falls back to local Pictures folder
 fn get_default_screenshot_path() -> PathBuf {
     // First, try OneDrive Pictures folder (common on modern Windows)
@@ -31,7 +31,7 @@ fn get_default_screenshot_path() -> PathBuf {
     }
 }
 
-/// Check if a file is a screenshot based on extension
+/// Check if a file is an image based on extension
 fn is_screenshot(path: &Path) -> bool {
     if let Some(ext) = path.extension() {
         let ext_str = ext.to_string_lossy().to_lowercase();
@@ -41,7 +41,7 @@ fn is_screenshot(path: &Path) -> bool {
     }
 }
 
-/// Handle new screenshot detection
+/// Handle new image detection
 async fn handle_new_screenshot(
     app_handle: &AppHandle,
     state: &AppState,
@@ -56,7 +56,7 @@ async fn handle_new_screenshot(
         .unwrap_or("unknown")
         .to_string();
 
-    tracing::info!("New screenshot detected: {}", path_str);
+    tracing::info!("New image detected: {}", path_str);
 
     // Get file size
     let file_size = std::fs::metadata(path).ok().map(|m| m.len() as i64);
@@ -79,12 +79,12 @@ async fn handle_new_screenshot(
         let already_pending = pending.values().any(|ps| ps.file_path == path_str);
 
         if already_pending {
-            tracing::info!("Screenshot already pending review, skipping duplicate event");
+            tracing::info!("Image already pending review, skipping duplicate event");
             return Ok(());
         }
 
         pending.insert(pending_id.clone(), pending_screenshot);
-        tracing::info!("✅ Added screenshot to pending review with ID: {}", pending_id);
+        tracing::info!("✅ Added image to pending review with ID: {}", pending_id);
     }
 
     // Emit event to frontend to show the modal with action buttons
@@ -119,7 +119,7 @@ async fn handle_new_screenshot(
     Ok(())
 }
 
-/// Scan for existing screenshots in a directory and import them
+/// Scan for existing images in a directory and import them
 async fn scan_existing_screenshots(state: &AppState) -> Result<usize> {
     use std::fs;
 
@@ -183,14 +183,14 @@ pub async fn get_watched_folders(state: &AppState) -> Vec<PathBuf> {
         }
     }
 
-    // Fall back to default screenshot path
-    tracing::info!("No configured folders, using default screenshot path");
+    // Fall back to default image path
+    tracing::info!("No configured folders, using default image capture path");
     let default_path = get_default_screenshot_path();
 
     if default_path.exists() {
         vec![default_path]
     } else {
-        tracing::warn!("Default screenshot folder doesn't exist, trying Pictures folder");
+        tracing::warn!("Default image folder doesn't exist, trying Pictures folder");
         if let Some(pictures) = dirs::picture_dir() {
             if pictures.exists() {
                 vec![pictures]
@@ -203,22 +203,22 @@ pub async fn get_watched_folders(state: &AppState) -> Vec<PathBuf> {
     }
 }
 
-/// Start watching for new screenshots
+/// Start watching for new images
 pub async fn start_watcher(app_handle: AppHandle, state: AppState) -> Result<()> {
     tracing::info!("Starting file watcher...");
 
-    // First, scan for existing screenshots
-    tracing::info!("Scanning for existing screenshots...");
+    // First, scan for existing images
+    tracing::info!("Scanning for existing images...");
     match scan_existing_screenshots(&state).await {
         Ok(count) => {
             if count > 0 {
-                tracing::info!("Found and imported {} existing screenshot(s)", count);
+                tracing::info!("Found and imported {} existing image(s)", count);
             } else {
-                tracing::info!("No new screenshots found in initial scan");
+                tracing::info!("No new images found in initial scan");
             }
         }
         Err(e) => {
-            tracing::warn!("Failed to scan for existing screenshots: {}", e);
+            tracing::warn!("Failed to scan for existing images: {}", e);
         }
     }
 
@@ -300,10 +300,10 @@ pub async fn start_watcher(app_handle: AppHandle, state: AppState) -> Result<()>
                         }
 
                         let is_screenshot_file = is_screenshot(&path);
-                        tracing::info!("   is_screenshot check: {}", is_screenshot_file);
+                        tracing::info!("   is_image check: {}", is_screenshot_file);
 
                         if is_screenshot_file {
-                            tracing::info!("   ✓✓✓ SCREENSHOT DETECTED: {:?}", path);
+                            tracing::info!("   ✓✓✓ IMAGE DETECTED: {:?}", path);
 
                             let app_handle_clone = app_handle.clone();
                             let state_clone = state.clone();
@@ -314,7 +314,7 @@ pub async fn start_watcher(app_handle: AppHandle, state: AppState) -> Result<()>
                                 tracing::info!("Waiting 500ms for file to be fully written...");
                                 sleep(Duration::from_millis(500)).await;
 
-                                tracing::info!("Processing screenshot: {:?}", path_clone);
+                                tracing::info!("Processing image: {:?}", path_clone);
                                 if let Err(e) = handle_new_screenshot(
                                     &app_handle_clone,
                                     &state_clone,
@@ -322,13 +322,13 @@ pub async fn start_watcher(app_handle: AppHandle, state: AppState) -> Result<()>
                                 )
                                 .await
                                 {
-                                    tracing::error!("❌ Error handling screenshot: {}", e);
+                                    tracing::error!("❌ Error handling image: {}", e);
                                 } else {
-                                    tracing::info!("✓ Screenshot successfully processed");
+                                    tracing::info!("✓ Image successfully processed");
                                 }
                             });
                         } else {
-                            tracing::info!("   ✗ Not a screenshot file (wrong extension or not a file)");
+                            tracing::info!("   ✗ Not an image file (wrong extension or not a file)");
                         }
                     }
                 }

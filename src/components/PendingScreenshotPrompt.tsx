@@ -90,10 +90,10 @@ export default function PendingScreenshotPrompt({ data, onClose }: PendingScreen
         {/* Header */}
         <div className="border-b border-border-subtle px-6 py-4">
           <h2 className="text-xl font-semibold text-text-primary">
-            New Screenshot Detected
+            New Image Detected
           </h2>
           <p className="text-sm text-text-tertiary mt-1">
-            Would you like to add this screenshot to your vault?
+            Would you like to add this image to your vault?
           </p>
         </div>
 
@@ -122,10 +122,10 @@ export default function PendingScreenshotPrompt({ data, onClose }: PendingScreen
           {/* Info */}
           <div className="bg-bg-tertiary border border-border-subtle rounded-lg p-4">
             <p className="text-sm text-text-secondary">
-              <strong className="text-text-primary">Add to Vault:</strong> Process this screenshot with AI to extract text and tasks
+              <strong className="text-text-primary">Add to Vault:</strong> Process this image with AI to extract text and tasks
             </p>
             <p className="text-sm text-text-secondary mt-2">
-              <strong className="text-text-primary">Dismiss:</strong> Ignore this screenshot (you can still manually scan for it later)
+              <strong className="text-text-primary">Dismiss:</strong> Ignore this image (you can still manually scan for it later)
             </p>
           </div>
 
@@ -147,7 +147,7 @@ export default function PendingScreenshotPrompt({ data, onClose }: PendingScreen
             />
             <div className="mt-2 p-3 bg-bg-tertiary/50 border border-border-subtle rounded-lg">
               <p className="text-xs text-text-secondary leading-relaxed">
-                <span className="font-medium text-text-primary">💡 Pro tips:</span> Add context to help AI understand your screenshot better:
+                <span className="font-medium text-text-primary">💡 Pro tips:</span> Add context to help AI understand your image better:
               </p>
               <ul className="mt-2 space-y-1 text-xs text-text-tertiary">
                 <li>• Set priority: <code className="text-accent bg-bg-primary px-1 rounded">high priority</code>, <code className="text-accent bg-bg-primary px-1 rounded">urgent</code></li>

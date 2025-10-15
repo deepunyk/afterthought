@@ -53,7 +53,13 @@
             "notification:allow-register-listener",
             "notification:allow-register-action-types",
             "dialog:default",
-            "dialog:allow-open"
+            "dialog:allow-open",
+            "core:window:allow-show",
+            "core:window:allow-hide",
+            "core:window:allow-set-focus",
+            "core:window:allow-minimize",
+            "core:window:allow-unminimize",
+            "core:window:allow-set-always-on-top"
           ]
         }
       ]

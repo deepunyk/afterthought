@@ -12,6 +12,14 @@ interface Screenshot {
   user_notes?: string | null;
 }
 
+interface CustomCategory {
+  id: number;
+  name: string;
+  prompt: string;
+  creates_tasks: boolean;
+  color: string;
+}
+
 interface TaskPreview {
   title: string;
   description: string | null;
@@ -38,17 +46,52 @@ interface SearchProps {
   onSelectScreenshot: (screenshot: Screenshot) => void;
 }
 
+type FilterType = "all" | "tasks" | "pending";
+
 function Search({ onClose, onSelectScreenshot }: SearchProps) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const [filter, setFilter] = useState<FilterType>(() => {
+    const savedFilter = localStorage.getItem("searchFilter");
+    return (savedFilter as FilterType) || "all";
+  });
+  const [selectedCategory, setSelectedCategory] = useState<string | null>(() => {
+    return localStorage.getItem("searchCategory") || null;
+  });
+  const [categories, setCategories] = useState<CustomCategory[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Focus input on mount
+  // Focus input on mount and load categories
   useEffect(() => {
     inputRef.current?.focus();
+    loadCategories();
   }, []);
+
+  // Load categories
+  const loadCategories = async () => {
+    try {
+      const result = await invoke<CustomCategory[]>("get_custom_categories");
+      setCategories(result);
+    } catch (error) {
+      console.error("Failed to load categories:", error);
+    }
+  };
+
+  // Global keyboard handler for ESC
+  useEffect(() => {
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
+    };
+
+    window.addEventListener("keydown", handleGlobalKeyDown);
+    return () => window.removeEventListener("keydown", handleGlobalKeyDown);
+  }, [onClose]);
 
   // Debounced search
   useEffect(() => {
@@ -62,6 +105,22 @@ function Search({ onClose, onSelectScreenshot }: SearchProps) {
 
     return () => clearTimeout(timeoutId);
   }, [query]);
+
+  // Reset selection when filter changes and save to localStorage
+  useEffect(() => {
+    setSelectedIndex(0);
+    localStorage.setItem("searchFilter", filter);
+  }, [filter]);
+
+  // Save selected category to localStorage
+  useEffect(() => {
+    setSelectedIndex(0);
+    if (selectedCategory) {
+      localStorage.setItem("searchCategory", selectedCategory);
+    } else {
+      localStorage.removeItem("searchCategory");
+    }
+  }, [selectedCategory]);
 
   const performSearch = async () => {
     setIsSearching(true);
@@ -82,22 +141,40 @@ function Search({ onClose, onSelectScreenshot }: SearchProps) {
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation(); // Prevent ESC from propagating to parent components
-      onClose();
-    } else if (e.key === "ArrowDown") {
+    // Apply filters to results for keyboard navigation
+    const filteredResults = results.filter((result) => {
+      // Apply type filter
+      let passesTypeFilter = true;
+      switch (filter) {
+        case "tasks":
+          passesTypeFilter = result.task !== null;
+          break;
+        case "pending":
+          passesTypeFilter = result.task !== null && result.task.status === "pending";
+          break;
+        case "all":
+        default:
+          passesTypeFilter = true;
+      }
+
+      // Apply category filter
+      const passesCategoryFilter = selectedCategory === null || result.category === selectedCategory;
+
+      return passesTypeFilter && passesCategoryFilter;
+    });
+
+    if (e.key === "ArrowDown") {
       e.preventDefault();
       e.stopPropagation(); // Prevent arrow keys from propagating
-      setSelectedIndex((prev) => Math.min(prev + 1, results.length - 1));
+      setSelectedIndex((prev) => Math.min(prev + 1, filteredResults.length - 1));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       e.stopPropagation(); // Prevent arrow keys from propagating
       setSelectedIndex((prev) => Math.max(prev - 1, 0));
-    } else if (e.key === "Enter" && results.length > 0) {
+    } else if (e.key === "Enter" && filteredResults.length > 0) {
       e.preventDefault();
       e.stopPropagation(); // Prevent Enter from propagating to parent components
-      onSelectScreenshot(results[selectedIndex]);
+      onSelectScreenshot(filteredResults[selectedIndex]);
       onClose();
     }
   };
@@ -150,6 +227,28 @@ function Search({ onClose, onSelectScreenshot }: SearchProps) {
     }
   };
 
+  // Apply filters to results
+  const filteredResults = results.filter((result) => {
+    // Apply type filter
+    let passesTypeFilter = true;
+    switch (filter) {
+      case "tasks":
+        passesTypeFilter = result.task !== null;
+        break;
+      case "pending":
+        passesTypeFilter = result.task !== null && result.task.status === "pending";
+        break;
+      case "all":
+      default:
+        passesTypeFilter = true;
+    }
+
+    // Apply category filter
+    const passesCategoryFilter = selectedCategory === null || result.category === selectedCategory;
+
+    return passesTypeFilter && passesCategoryFilter;
+  });
+
   return (
     <div
       className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-start justify-center pt-20 px-4"
@@ -168,7 +267,7 @@ function Search({ onClose, onSelectScreenshot }: SearchProps) {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="Search screenshots by meaning..."
+              placeholder="Search for anything..."
               className="w-full bg-bg-tertiary text-text-primary placeholder-text-tertiary px-4 py-3 pr-10 rounded-lg border border-border-subtle focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent"
             />
             {isSearching && (
@@ -178,19 +277,104 @@ function Search({ onClose, onSelectScreenshot }: SearchProps) {
             )}
           </div>
 
+          {/* Type Filter Buttons */}
+          <div className="flex items-center gap-2 mt-3">
+            <button
+              onClick={() => setFilter("all")}
+              title="Show everything"
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                filter === "all"
+                  ? "bg-accent text-white"
+                  : "bg-bg-tertiary text-text-secondary hover:bg-bg-secondary"
+              }`}
+            >
+              All
+            </button>
+            <button
+              onClick={() => setFilter("tasks")}
+              title="Screenshots with tasks"
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                filter === "tasks"
+                  ? "bg-accent text-white"
+                  : "bg-bg-tertiary text-text-secondary hover:bg-bg-secondary"
+              }`}
+            >
+              Tasks
+            </button>
+            <button
+              onClick={() => setFilter("pending")}
+              title="Tasks that haven't been completed yet"
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                filter === "pending"
+                  ? "bg-accent text-white"
+                  : "bg-bg-tertiary text-text-secondary hover:bg-bg-secondary"
+              }`}
+            >
+              Pending
+            </button>
+          </div>
+
+          {/* Category Filter Buttons */}
+          {categories.length > 0 && (
+            <div className="flex items-center gap-2 mt-2 overflow-x-auto pb-1">
+              <button
+                onClick={() => setSelectedCategory(null)}
+                title="All categories"
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex-shrink-0 ${
+                  selectedCategory === null
+                    ? "bg-accent text-white"
+                    : "bg-bg-tertiary text-text-secondary hover:bg-bg-secondary"
+                }`}
+              >
+                All Categories
+              </button>
+              {categories.map((category) => (
+                <button
+                  key={category.id}
+                  onClick={() => setSelectedCategory(category.name)}
+                  title={`Filter by ${category.name}`}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex-shrink-0 capitalize ${
+                    selectedCategory === category.name
+                      ? "text-white"
+                      : "hover:opacity-80"
+                  }`}
+                  style={{
+                    backgroundColor: selectedCategory === category.name
+                      ? category.color
+                      : `${category.color}40`,
+                    color: selectedCategory === category.name
+                      ? "white"
+                      : category.color,
+                  }}
+                >
+                  {category.name}
+                </button>
+              ))}
+            </div>
+          )}
+
           {/* Search Info */}
           <div className="flex items-center justify-between mt-3">
-            <span className="text-xs text-text-tertiary flex items-center gap-1.5">
-              ✨ Semantic search - finds screenshots by meaning
+            <span className="text-xs text-text-tertiary">
+              Search works across screenshot text, tasks, notes, and categories
             </span>
             <span className="text-xs text-text-tertiary">
-              {results.length} result{results.length !== 1 ? "s" : ""}
+              {filteredResults.length} result{filteredResults.length !== 1 ? "s" : ""}
             </span>
           </div>
         </div>
 
         {/* Search Results */}
         <div className="max-h-[60vh] overflow-y-auto">
+          {filteredResults.length === 0 && results.length > 0 && query.trim().length > 0 && (
+            <div className="p-8 text-center text-text-tertiary">
+              <p className="text-lg mb-1">No results match this filter</p>
+              <p className="text-sm">
+                Try selecting a different filter or adjusting your search
+              </p>
+            </div>
+          )}
+
           {results.length === 0 && query.trim().length > 0 && !isSearching && (
             <div className="p-8 text-center text-text-tertiary">
               <p className="text-lg mb-1">No results found</p>
@@ -202,17 +386,21 @@ function Search({ onClose, onSelectScreenshot }: SearchProps) {
 
           {results.length === 0 && query.trim().length === 0 && (
             <div className="p-8 text-center text-text-tertiary">
-              <p className="text-lg mb-1">✨ Semantic Search</p>
-              <p className="text-sm mb-2">
-                Search by meaning, not just keywords
+              <p className="text-lg mb-2">Search your screenshots and tasks</p>
+              <p className="text-sm mb-4 text-text-secondary">
+                Find anything by describing what you're looking for
               </p>
-              <p className="text-xs">
-                Try: "quarterly earnings meeting" or "project deadline discussion"
-              </p>
+              <div className="text-xs space-y-1.5 max-w-xs mx-auto">
+                <p className="font-medium text-text-secondary mb-2">Examples:</p>
+                <p className="text-text-tertiary">"API error on dashboard"</p>
+                <p className="text-text-tertiary">"customer complaint about login"</p>
+                <p className="text-text-tertiary">"feature request for dark mode"</p>
+                <p className="text-text-tertiary">"payment issues"</p>
+              </div>
             </div>
           )}
 
-          {results.map((screenshot, index) => (
+          {filteredResults.map((screenshot, index) => (
             <div
               key={screenshot.id}
               className={`p-4 border-b border-border-subtle cursor-pointer transition-colors ${

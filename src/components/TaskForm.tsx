@@ -26,6 +26,7 @@ interface CustomCategory {
   name: string;
   prompt: string;
   creates_tasks: boolean;
+  color: string;
   created_at: string;
   updated_at: string;
 }
@@ -155,40 +156,40 @@ export default function TaskForm({ task, screenshotId, onClose, onSuccess }: Tas
 
   return (
     <div
-      className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+      className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-fade-in"
       onClick={onClose}
     >
       <div
-        className="bg-bg-elevated border border-border-emphasis rounded-2xl shadow-modal max-w-2xl w-full max-h-[90vh] overflow-hidden flex flex-col"
+        className="bg-bg-elevated border border-border-subtle rounded-2xl shadow-modal max-w-xl w-full max-h-[85vh] overflow-hidden flex flex-col animate-scale-in"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
-        <div className="border-b border-border-subtle px-6 py-4 flex items-center justify-between">
-          <h2 className="text-xl font-semibold text-text-primary">
-            {isEditing ? "Edit Task" : "Create New Task"}
+        {/* Minimal Header */}
+        <div className="px-6 pt-5 pb-3 flex items-center justify-between">
+          <h2 className="text-sm font-medium text-text-tertiary uppercase tracking-wide">
+            {isEditing ? "Edit Task" : "New Task"}
           </h2>
           <button
             onClick={onClose}
-            className="text-text-tertiary hover:text-text-primary text-2xl leading-none transition-colors"
+            className="text-text-tertiary hover:text-text-primary transition-colors p-1 hover:bg-bg-tertiary rounded-lg"
+            title="Close (Esc)"
           >
-            ×
+            <svg className="w-5 h-5" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
+              <path d="M6 18L18 6M6 6l12 12"></path>
+            </svg>
           </button>
         </div>
 
         {/* Content (scrollable) */}
-        <div className="flex-1 overflow-y-auto p-6">
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {/* Title */}
+        <div className="flex-1 overflow-y-auto px-6 pb-4">
+          <form onSubmit={handleSubmit} className="space-y-5">
+            {/* Title - Prominent */}
             <div>
-              <label className="block text-sm font-medium text-text-secondary mb-2">
-                Title <span className="text-error">*</span>
-              </label>
               <input
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                className="input"
-                placeholder="Enter task title"
+                className="w-full px-0 py-2 bg-transparent border-none text-2xl font-semibold text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-0"
+                placeholder="Task title..."
                 required
                 autoFocus
               />
@@ -196,148 +197,198 @@ export default function TaskForm({ task, screenshotId, onClose, onSuccess }: Tas
 
             {/* Description */}
             <div>
-              <label className="block text-sm font-medium text-text-secondary mb-2">
-                Description
-              </label>
               <textarea
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                className="input resize-none"
-                placeholder="Enter task description (optional)"
+                className="w-full px-3 py-2.5 bg-bg-primary border border-border rounded-lg text-sm text-text-primary placeholder:text-text-placeholder focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent/20 transition-all resize-none"
+                placeholder="Add description (optional)"
                 rows={3}
               />
             </div>
 
-            {/* Category */}
+            {/* Priority - Inline Buttons */}
             <div>
-              <label className="block text-sm font-medium text-text-secondary mb-2">
-                Category
+              <label className="block text-xs font-medium text-text-tertiary uppercase tracking-wide mb-2.5">
+                Priority
               </label>
-              <div className="relative">
-                <select
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                  className="input pr-10 appearance-none cursor-pointer"
-                  style={{
-                    backgroundImage: 'none'
-                  }}
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPriority(1)}
+                  className={`flex-1 px-4 py-2.5 rounded-lg border-2 transition-all font-medium text-sm ${
+                    priority === 1
+                      ? "border-priority-low bg-priority-low/10 text-priority-low"
+                      : "border-border hover:border-border-emphasis text-text-secondary hover:text-text-primary"
+                  }`}
                 >
-                  <option value="">None</option>
-                  {categories.map((cat) => (
-                    <option key={cat.id} value={cat.name}>
-                      {cat.name.charAt(0).toUpperCase() + cat.name.slice(1)}
-                    </option>
-                  ))}
-                </select>
-                <div className="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none">
-                  <svg className="w-4 h-4 text-text-tertiary" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                    <path d="M19 9l-7 7-7-7"></path>
-                  </svg>
-                </div>
+                  Low
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPriority(2)}
+                  className={`flex-1 px-4 py-2.5 rounded-lg border-2 transition-all font-medium text-sm ${
+                    priority === 2
+                      ? "border-priority-medium bg-priority-medium/10 text-priority-medium"
+                      : "border-border hover:border-border-emphasis text-text-secondary hover:text-text-primary"
+                  }`}
+                >
+                  Medium
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPriority(3)}
+                  className={`flex-1 px-4 py-2.5 rounded-lg border-2 transition-all font-medium text-sm ${
+                    priority === 3
+                      ? "border-priority-high bg-priority-high/10 text-priority-high"
+                      : "border-border hover:border-border-emphasis text-text-secondary hover:text-text-primary"
+                  }`}
+                >
+                  High
+                </button>
               </div>
             </div>
 
-            {/* Due Date */}
+            {/* Category - Tag Selection */}
             <div>
-              <label className="block text-sm font-medium text-text-secondary mb-2">
-                Due Date
+              <label className="block text-xs font-medium text-text-tertiary uppercase tracking-wide mb-2.5">
+                Category
               </label>
-              <DateTimePicker
-                selected={dueDate ? new Date(dueDate) : null}
-                onChange={(date) => setDueDate(date ? date.toISOString() : "")}
-                placeholderText="Select due date and time"
-              />
-            </div>
-
-            {/* Reminder */}
-            <div>
-              <label className="block text-sm font-medium text-text-secondary mb-2">
-                Reminder
-              </label>
-              <ReminderInput
-                value={reminderAt}
-                onChange={setReminderAt}
-              />
-            </div>
-
-            {/* Priority */}
-            <div>
-              <label className="block text-sm font-medium text-text-secondary mb-2">
-                Priority
-              </label>
-              <div className="relative">
-                <select
-                  value={priority}
-                  onChange={(e) => setPriority(Number(e.target.value))}
-                  className="input pr-10 appearance-none cursor-pointer"
-                  style={{
-                    backgroundImage: 'none'
-                  }}
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCategory("")}
+                  className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${
+                    category === ""
+                      ? "bg-accent text-white"
+                      : "bg-bg-tertiary text-text-secondary hover:bg-bg-elevated hover:text-text-primary border border-border"
+                  }`}
                 >
-                  <option value={1}>🟢 Low</option>
-                  <option value={2}>🟡 Medium</option>
-                  <option value={3}>🔴 High</option>
-                </select>
-                <div className="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none">
-                  <svg className="w-4 h-4 text-text-tertiary" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                    <path d="M19 9l-7 7-7-7"></path>
-                  </svg>
-                </div>
+                  None
+                </button>
+                {categories.map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => setCategory(cat.name)}
+                    className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-all capitalize ${
+                      category === cat.name
+                        ? "text-white"
+                        : "text-text-secondary hover:text-text-primary border border-border"
+                    }`}
+                    style={
+                      category === cat.name
+                        ? { backgroundColor: cat.color }
+                        : { backgroundColor: "var(--bg-tertiary)" }
+                    }
+                  >
+                    {cat.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Due Date & Reminder - Compact Layout */}
+            <div className="grid grid-cols-1 gap-4">
+              <div>
+                <label className="block text-xs font-medium text-text-tertiary uppercase tracking-wide mb-2.5">
+                  Due Date
+                </label>
+                <DateTimePicker
+                  selected={dueDate ? new Date(dueDate) : null}
+                  onChange={(date) => setDueDate(date ? date.toISOString() : "")}
+                  placeholderText="Select date & time"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-text-tertiary uppercase tracking-wide mb-2.5">
+                  Reminder
+                </label>
+                <ReminderInput
+                  value={reminderAt}
+                  onChange={setReminderAt}
+                />
               </div>
             </div>
 
             {/* Status (only when editing) */}
             {isEditing && (
               <div>
-                <label className="block text-sm font-medium text-text-secondary mb-2">
+                <label className="block text-xs font-medium text-text-tertiary uppercase tracking-wide mb-2.5">
                   Status
                 </label>
-                <div className="relative">
-                  <select
-                    value={status}
-                    onChange={(e) => setStatus(e.target.value)}
-                    className="input pr-10 appearance-none cursor-pointer"
-                    style={{
-                      backgroundImage: 'none'
-                    }}
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setStatus("pending")}
+                    className={`flex-1 px-4 py-2.5 rounded-lg border-2 transition-all font-medium text-sm ${
+                      status === "pending"
+                        ? "border-warning bg-warning/10 text-warning"
+                        : "border-border hover:border-border-emphasis text-text-secondary hover:text-text-primary"
+                    }`}
                   >
-                    <option value="pending">Pending</option>
-                    <option value="done">Done</option>
-                    <option value="archived">Archived</option>
-                  </select>
-                  <div className="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none">
-                    <svg className="w-4 h-4 text-text-tertiary" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                      <path d="M19 9l-7 7-7-7"></path>
-                    </svg>
-                  </div>
+                    Pending
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStatus("done")}
+                    className={`flex-1 px-4 py-2.5 rounded-lg border-2 transition-all font-medium text-sm ${
+                      status === "done"
+                        ? "border-success bg-success/10 text-success"
+                        : "border-border hover:border-border-emphasis text-text-secondary hover:text-text-primary"
+                    }`}
+                  >
+                    Done
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStatus("archived")}
+                    className={`flex-1 px-4 py-2.5 rounded-lg border-2 transition-all font-medium text-sm ${
+                      status === "archived"
+                        ? "border-text-tertiary bg-text-tertiary/10 text-text-tertiary"
+                        : "border-border hover:border-border-emphasis text-text-secondary hover:text-text-primary"
+                    }`}
+                  >
+                    Archived
+                  </button>
                 </div>
               </div>
             )}
 
             {/* Error Message */}
             {error && (
-              <div className="p-3 bg-error-bg border border-error/20 rounded-lg">
+              <div className="p-3 bg-error-bg border border-error/20 rounded-lg animate-scale-in">
                 <p className="text-sm text-error">{error}</p>
               </div>
             )}
           </form>
         </div>
 
-        {/* Footer */}
-        <div className="border-t border-border-subtle px-6 py-4 flex justify-between items-center gap-3">
-          <span className="text-xs text-text-tertiary">
-            <kbd className="px-2 py-1 bg-bg-tertiary rounded border border-border-subtle font-mono text-xs">
+        {/* Footer - Clean Actions */}
+        <div className="border-t border-border-subtle px-6 py-4 flex justify-between items-center gap-3 bg-bg-secondary">
+          <div className="text-xs text-text-tertiary flex items-center gap-2">
+            <kbd className="px-1.5 py-1 bg-bg-tertiary rounded border border-border-subtle font-mono text-[10px]">
               Enter
-            </kbd>{" "}
-            to save
-          </span>
-          <div className="flex gap-3">
-            <button onClick={onClose} className="btn-secondary" disabled={loading}>
+            </kbd>
+            <span>to save</span>
+            <span className="text-border-emphasis">•</span>
+            <kbd className="px-1.5 py-1 bg-bg-tertiary rounded border border-border-subtle font-mono text-[10px]">
+              Esc
+            </kbd>
+            <span>to close</span>
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 text-sm font-medium text-text-secondary hover:text-text-primary hover:bg-bg-tertiary rounded-lg transition-all"
+              disabled={loading}
+            >
               Cancel
             </button>
             <button
               onClick={handleSubmit}
-              className="btn-primary"
+              className="px-5 py-2 bg-accent hover:bg-accent-hover active:bg-accent-active text-white font-medium rounded-lg transition-all text-sm disabled:opacity-50 disabled:cursor-not-allowed"
               disabled={loading || !title.trim()}
             >
               {loading ? "Saving..." : isEditing ? "Save Changes" : "Create Task"}

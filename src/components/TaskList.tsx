@@ -5,6 +5,7 @@ import UnifiedDetail from "./UnifiedDetail";
 import TaskForm from "./TaskForm";
 import ConfirmDialog from "./ConfirmDialog";
 import { linkifyText } from "../utils/linkify";
+import { formatHumanFriendlyDate } from "../utils/dateUtils";
 
 interface Task {
   id: string;
@@ -1015,7 +1016,7 @@ export default function TaskList() {
                       )}
 
                       <span className="ml-auto">
-                        {new Date(task.created_at).toLocaleDateString()}
+                        {formatHumanFriendlyDate(task.created_at)}
                       </span>
                     </div>
                   </div>

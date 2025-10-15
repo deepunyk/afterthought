@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import DateTimePicker from "./DateTimePicker";
 import ConfirmDialog from "./ConfirmDialog";
 import { renderMarkdownWithLinks, linkifyText } from "../utils/linkify";
+import { formatHumanFriendlyDate, formatHumanFriendlyDateTime } from "../utils/dateUtils";
 import { open } from "@tauri-apps/plugin-shell";
 
 interface Screenshot {
@@ -98,8 +99,11 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
   useEffect(() => {
     if (task && task.screenshot_id && !screenshot) {
       loadRelatedScreenshot(task.screenshot_id);
+    } else if (task && !task.screenshot_id && !screenshot) {
+      // Clear related screenshot if task has no screenshot_id
+      setRelatedScreenshot(null);
     }
-  }, [task]);
+  }, [task, screenshot]);
 
   // If we have a screenshot and no tasks prop was provided, load them
   useEffect(() => {
@@ -348,60 +352,6 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
     return badges[priority as keyof typeof badges] || badges[0];
   };
 
-  const formatHumanFriendlyDate = (isoString: string) => {
-    const date = new Date(isoString);
-    const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const dateOnly = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-
-    const diffMs = dateOnly.getTime() - today.getTime();
-    const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
-
-    const timeStr = date.toLocaleTimeString('en-US', {
-      hour: 'numeric',
-      minute: '2-digit',
-      hour12: true
-    });
-
-    // Today
-    if (diffDays === 0) {
-      return `Today at ${timeStr}`;
-    }
-    // Tomorrow
-    if (diffDays === 1) {
-      return `Tomorrow at ${timeStr}`;
-    }
-    // Yesterday
-    if (diffDays === -1) {
-      return `Yesterday at ${timeStr}`;
-    }
-    // Within next 6 days (show day of week)
-    if (diffDays > 1 && diffDays <= 6) {
-      const dayName = date.toLocaleDateString('en-US', { weekday: 'long' });
-      return `${dayName} at ${timeStr}`;
-    }
-    // Within past week (show day of week)
-    if (diffDays < -1 && diffDays >= -6) {
-      const dayName = date.toLocaleDateString('en-US', { weekday: 'long' });
-      return `Last ${dayName} at ${timeStr}`;
-    }
-    // Same year (show month and day)
-    if (date.getFullYear() === now.getFullYear()) {
-      const dateStr = date.toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric'
-      });
-      return `${dateStr} at ${timeStr}`;
-    }
-    // Different year (show full date)
-    const dateStr = date.toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric'
-    });
-    return `${dateStr} at ${timeStr}`;
-  };
-
   const saveNotes = async () => {
     const currentScreenshot = screenshot || relatedScreenshot;
     if (!currentScreenshot) return;
@@ -563,7 +513,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
       onClick={onClose}
     >
       <div
-        className="bg-bg-elevated border border-border-emphasis rounded-2xl shadow-modal max-w-6xl w-full max-h-[90vh] overflow-hidden flex flex-col"
+        className={`bg-bg-elevated border border-border-emphasis rounded-2xl shadow-modal w-full max-h-[90vh] overflow-hidden flex flex-col ${displayScreenshot ? 'max-w-6xl' : 'max-w-3xl'}`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -613,9 +563,9 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                 </h2>
                 <p className="text-sm text-text-tertiary mt-1">
                   {primaryTask
-                    ? new Date(primaryTask.created_at).toLocaleString()
+                    ? formatHumanFriendlyDate(primaryTask.created_at)
                     : displayScreenshot
-                      ? new Date(displayScreenshot.taken_at).toLocaleString()
+                      ? formatHumanFriendlyDate(displayScreenshot.taken_at)
                       : ""}
                 </p>
               </div>
@@ -678,7 +628,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
 
         {/* Content (scrollable) */}
         <div className="flex-1 overflow-y-auto">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 p-6">
+          <div className={`p-6 ${displayScreenshot ? 'grid grid-cols-1 lg:grid-cols-2 gap-6' : ''}`}>
             {/* Screenshot Column */}
             {displayScreenshot && (
               <div>
@@ -1112,7 +1062,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                             className="text-sm text-text-primary cursor-pointer hover:opacity-70 transition-opacity p-2 bg-bg-tertiary rounded border border-border-subtle"
                             title="Click to edit due date"
                           >
-                            📅 {formatHumanFriendlyDate(primaryTask.due_date)}
+                            📅 {formatHumanFriendlyDateTime(primaryTask.due_date)}
                           </p>
                         ) : (
                           <span
@@ -1181,7 +1131,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                             className="text-sm text-text-primary cursor-pointer hover:opacity-70 transition-opacity p-2 bg-bg-tertiary rounded border border-border-subtle"
                             title="Click to edit reminder"
                           >
-                            🔔 {formatHumanFriendlyDate(primaryTask.reminder_at)}
+                            🔔 {formatHumanFriendlyDateTime(primaryTask.reminder_at)}
                             {primaryTask.reminder_sent && (
                               <span className="text-xs text-text-tertiary ml-2">(sent)</span>
                             )}

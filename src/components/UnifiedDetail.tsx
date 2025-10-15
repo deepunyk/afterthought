@@ -756,7 +756,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                       title="Click to edit notes"
                     >
                       {notes ? (
-                        <div dangerouslySetInnerHTML={{ __html: renderMarkdownWithLinks(notes) }} />
+                        <div className="break-words" style={{ overflowWrap: 'anywhere' }} dangerouslySetInnerHTML={{ __html: renderMarkdownWithLinks(notes) }} />
                       ) : (
                         "Click to add notes..."
                       )}
@@ -771,7 +771,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                       Extracted Text
                     </h4>
                     <div className="bg-bg-tertiary rounded-lg p-4 max-h-64 overflow-y-auto">
-                      <p className="text-sm text-text-primary whitespace-pre-wrap">
+                      <p className="text-sm text-text-primary whitespace-pre-wrap break-words" style={{ overflowWrap: 'anywhere' }}>
                         {linkifyText(displayScreenshot.extracted_text)}
                       </p>
                     </div>
@@ -854,7 +854,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                           title="Click to edit description"
                         >
                           {primaryTask.description ? (
-                            <div className="whitespace-pre-wrap">{linkifyText(primaryTask.description)}</div>
+                            <div className="whitespace-pre-wrap break-words" style={{ overflowWrap: 'anywhere' }}>{linkifyText(primaryTask.description)}</div>
                           ) : (
                             "Click to add description..."
                           )}

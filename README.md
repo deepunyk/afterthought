@@ -1,114 +1,158 @@
 # Afterthought
 
-> A native desktop app that captures images and screenshots, automatically extracts meaning using AI, categorizes them, creates actionable tasks/reminders, and reduces context switching.
+Stop losing track of the important stuff you screenshot.
 
-## Overview
+Afterthought watches your screenshot folder, reads them with AI, and automatically pulls out tasks, notes, and anything worth remembering. Everything stays on your computer.
 
-Afterthought is a **local-first, privacy-focused** desktop application for macOS and Windows that transforms your captured images into actionable insights using AI. Unlike cloud-based alternatives, all your data stays on your machine.
+[![MIT License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Windows | macOS](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS-lightgrey)](#installation)
 
-### Key Features
+---
 
-- **Automatic Image Detection** - Monitors your folders and automatically processes new images and screenshots
-- **AI-Powered Analysis** - Uses OpenAI GPT-4o Vision to extract text, categorize, and identify tasks
-- **Smart Task Management** - Automatically creates actionable items from image content
-- **Semantic Search** - Find images by meaning, not just keywords
-- **Local Storage** - 100% privacy: images and data never leave your computer
-- **Cross-Platform** - Native apps for macOS and Windows
+## What it does
 
-### Why Local-First?
+You take a screenshot of something important. Maybe it's a to-do list, a recipe, a calendar invite, or just something you want to remember later. Afterthought automatically:
 
-- **Privacy**: Your images stay on your machine
-- **Speed**: No network latency (except AI calls)
-- **Offline**: Fully functional without internet (queues AI processing)
-- **Control**: You own your data 100%
-- **Cost**: You only pay for your own OpenAI usage
+- Spots the new screenshot
+- Sends it to GPT-4 Vision to read and understand it
+- Extracts any text
+- Figures out what category it belongs to (you define these)
+- Pulls out actionable tasks if there are any
+- Stores everything locally so you can search and manage it
 
-## Quick Start
+No more forgetting about screenshots buried in your folders. No more manually uploading images to tools. It just works in the background.
 
-### Prerequisites
+## Why I built this
 
-- macOS 11+ or Windows 10+
-- OpenAI API key ([Get one here](https://platform.openai.com/api-keys))
-- ~500MB disk space
+I screenshot everything. Meeting notes, bugs I need to fix, random ideas, things to buy. But then I never look at them again because they just sit there in a folder. This solves that problem. The AI reads them for me and makes them actually useful.
 
-### Installation
+Also: I don't trust cloud services with my screenshots. They could have anything in them. So everything in Afterthought stays on your machine.
 
-**macOS:**
-```bash
-brew install afterthought
-# OR download from https://afterthought.app
-```
+## Screenshots
 
-**Windows:**
-```bash
-winget install afterthought
-# OR download from https://afterthought.app
-```
+**Main interface - Your vault and tasks side by side**
 
-### First Run
+The left panel shows all your captured images organized by category. The right panel shows tasks that were automatically extracted. Click anything to see details.
 
-1. Launch Afterthought
-2. Enter your OpenAI API key in Settings
-3. Choose folders to watch (default: ~/Screenshots)
-4. Capture an image or take a screenshot - it will be automatically processed!
+**Settings - Custom categories**
 
-## Tech Stack
+Define your own categories with custom prompts. Want to track receipts differently than meeting notes? Just tell the AI what to look for.
 
-| Component | Technology |
-|-----------|-----------|
-| Desktop App | Tauri 2.0 + React |
-| Database | SQLite + FTS5 + sqlite-vss |
-| AI Processing | OpenAI GPT-4o Vision API |
-| File Watching | Tauri fs-watch plugin |
-| State Management | Zustand |
-| UI Framework | React + TailwindCSS |
+## Installation
 
-See [TECH_STACK.md](./TECH_STACK.md) for detailed rationale.
+### Windows
 
-## Architecture
+Download the latest `.msi` installer from [Releases](https://github.com/deepunyk/afterthought/releases)
 
-```
-┌─────────────────────────────────────┐
-│     Afterthought Desktop App        │
-│                                     │
-│  ┌──────────┐    ┌──────────────┐ │
-│  │  File    │───▶│  SQLite DB   │ │
-│  │  Watcher │    │  (Local)     │ │
-│  └──────────┘    └──────────────┘ │
-│                                     │
-│  ┌──────────┐    ┌──────────────┐ │
-│  │    UI    │───▶│  AI Queue    │ │
-│  │ (React)  │    │  (Background)│ │
-│  └──────────┘    └───────┬──────┘ │
-└────────────────────────────┼────────┘
-                             │
-                             ▼
-                      ┌─────────────┐
-                      │  OpenAI API │
-                      │ (User's Key)│
-                      └─────────────┘
-```
+The app will watch your Screenshots folder by default (`C:\Users\YourName\Pictures\Screenshots`)
 
-See [ARCHITECTURE.md](./ARCHITECTURE.md) for complete system design.
+### macOS
+
+Download the latest `.dmg` from [Releases](https://github.com/deepunyk/afterthought/releases)
+
+Default folder: `~/Pictures/Screenshots`
+
+### First time setup
+
+1. Open Afterthought
+2. Go to Settings (⚙️ icon)
+3. Add your OpenAI API key ([get one here](https://platform.openai.com/api-keys))
+4. That's it. Take a screenshot and watch it get processed automatically.
+
+**Note**: You can add or change the folders being watched in Settings > Watched Folders.
+
+## How much does it cost?
+
+The app is free. You just need an OpenAI API key.
+
+Processing a screenshot with GPT-4 Vision costs roughly $0.01-0.03 per image. If you process 50 screenshots a month, expect to pay about $1-2 to OpenAI.
+
+That's way cheaper than most productivity tools. And you're not locked into a subscription.
+
+## Features
+
+### Automatic processing
+
+Point it at your screenshot folder and forget about it. New screenshots get detected and processed automatically.
+
+### AI-powered categorization
+
+The app uses GPT-4 Vision to:
+- Read text from your screenshots (OCR)
+- Categorize them based on rules you define
+- Extract actionable tasks with priority levels
+- Pull out deadlines and create reminders
+
+### Custom categories
+
+Out of the box, the AI will categorize screenshots for you. But you can define your own categories with custom prompts:
+
+- **Receipts**: "Images containing receipts, invoices, or purchase confirmations"
+- **Meetings**: "Screenshots of calendars, meeting invites, or agenda items"
+- **Code**: "Programming code, terminal output, or error messages"
+
+Each category can have its own color and you can choose whether it should auto-generate tasks.
+
+### Task management
+
+Tasks extracted from screenshots show up in the Tasks panel. You can:
+- Mark them as complete
+- Set reminders
+- Edit titles and descriptions
+- Add your own manual tasks
+- Filter by status (pending, done, today, overdue)
+
+The AI figures out priority and due dates when it can.
+
+### Search
+
+Press `Ctrl+K` to search across all your screenshots and tasks. It searches:
+- Extracted text
+- Categories
+- Task titles and descriptions
+- Your own notes
+
+### Keyboard shortcuts
+
+Because clicking is slow:
+
+- `Ctrl+K` - Search
+- `N` - Create new task
+- `J/K` or `↑/↓` - Navigate tasks
+- `D` or `Space` - Toggle task completion
+- `Enter` - Open selected item
+- `Delete` - Delete selected item
+- `Esc` - Close modals/cancel actions
+- `?` - Show all shortcuts
+
+### Privacy-first
+
+- All screenshots and data stored locally in SQLite
+- No cloud sync, no servers, no tracking
+- Your OpenAI API key is stored securely using your OS keychain
+- Images are only sent to OpenAI's API when processing (and only to analyze, not stored there)
+- You control everything
+
+## Tech details
+
+For anyone curious about how this works:
+
+**Frontend**: React + TypeScript + TailwindCSS
+**Backend**: Rust + Tauri 2.0
+**Database**: SQLite with FTS5 (full-text search)
+**AI**: OpenAI GPT-4o Vision API
+
+File watching uses Tauri's native fs-watch plugin. Processing happens in a background queue so it doesn't block the UI. The database schema is simple and stored in your app data directory.
+
+See [ARCHITECTURE.md](./ARCHITECTURE.md) and [TECH_STACK.md](./TECH_STACK.md) if you want more details.
 
 ## Development
 
-### For AI Assistants (Claude, etc.)
-
-**👉 Start here: [CLAUDE_CONTEXT.md](./CLAUDE_CONTEXT.md)**
-
-This guide provides:
-- What files to read for context
-- Where to find next tasks
-- How to mark tasks as complete
-- Architecture and design references
-- Common development tasks
-
-### Setup
+Want to build this yourself or contribute?
 
 ```bash
-# Clone repository
-git clone https://github.com/yourusername/afterthought.git
+# Clone the repo
+git clone https://github.com/deepunyk/afterthought.git
 cd afterthought
 
 # Install dependencies
@@ -116,144 +160,62 @@ npm install
 
 # Run in development mode
 npm run tauri dev
-```
 
-### Project Structure
-
-```
-afterthought/
-├── src/                    # Frontend (React)
-│   ├── components/        # UI components
-│   ├── hooks/            # React hooks
-│   ├── lib/              # Utilities
-│   └── main.tsx          # Entry point
-├── src-tauri/             # Backend (Rust)
-│   ├── src/
-│   │   ├── main.rs       # App entry
-│   │   ├── commands.rs   # Tauri commands
-│   │   ├── watcher.rs    # File watcher
-│   │   ├── db.rs         # Database
-│   │   ├── ai.rs         # OpenAI client
-│   │   └── search.rs     # Search engine
-│   └── Cargo.toml
-├── migrations/            # SQL migrations
-├── docs/                  # Documentation
-└── README.md
-```
-
-### Building
-
-```bash
 # Build for production
 npm run tauri build
-
-# Outputs:
-# macOS: src-tauri/target/release/bundle/dmg/
-# Windows: src-tauri/target/release/bundle/msi/
 ```
 
-## Roadmap
-
-### MVP (Weeks 1-6) ✅
-- [x] Image detection (macOS)
-- [x] AI text extraction & categorization
-- [x] Task detection
-- [x] Timeline view
-- [x] Basic search (FTS5)
-- [x] Local task management
-- [x] Reminders
-
-### Phase 2 (Weeks 7-12) 🚧
-- [ ] Windows support
-- [ ] Semantic search (vector embeddings)
-- [ ] Smart tagging
-- [ ] Deadline prediction
-- [ ] Export functionality
-- [ ] Dark mode
-
-### Phase 3 (Months 4-6) 📋
-- [ ] Advanced AI features
-- [ ] Integrations (Todoist, Notion)
-- [ ] Custom prompts
-- [ ] Local LLM support (offline mode)
-- [ ] Plugin system
-
-See [ROADMAP.md](./ROADMAP.md) for detailed timeline.
+Check out [CLAUDE_CONTEXT.md](./CLAUDE_CONTEXT.md) if you're using Claude or another AI to help with development. It has context about the project structure and where to find things.
 
 ## Documentation
 
-### For Developers
-- **[Claude Context Guide](./CLAUDE_CONTEXT.md)** - Quick start for AI assistants
-- **[Project Status](./PROJECT_STATUS.md)** - Current status, what's done, what's next
-- [Architecture](./ARCHITECTURE.md) - System design and data flow
-- [Tech Stack](./TECH_STACK.md) - Technology choices and rationale
-- [Roadmap](./ROADMAP.md) - Development phases and timeline
-- [Database Schema](./DATABASE_SCHEMA.sql) - Complete SQLite schema
-- [Getting Started](./docs/GETTING_STARTED.md) - Developer setup guide
-- [API Reference](./docs/API.md) - Tauri commands reference
+- [Claude Context Guide](./CLAUDE_CONTEXT.md) - For AI assistants helping with development
+- [Architecture](./ARCHITECTURE.md) - How the system works
+- [Tech Stack](./TECH_STACK.md) - Why these technologies
 - [Contributing](./CONTRIBUTING.md) - How to contribute
 
-## Pricing
+## Known issues / limitations
 
-| Tier | Price | Features |
-|------|-------|----------|
-| **Free** | $0 | Full functionality, bring your own OpenAI key |
-| **Premium** | $10/mo | Includes OpenAI credits (~500 images/mo) |
-| **Lifetime** | $99 | All features forever, lifetime updates |
-
-**OpenAI Costs (if using free tier):**
-- ~$0.01-0.03 per image processed
-- Example: 50 images/month ≈ $0.50-1.50/month
-
-## Privacy & Security
-
-- **Local-First**: All images and data stored on your machine
-- **No Cloud Sync**: Nothing sent to our servers (we don't have servers!)
-- **Encrypted API Key**: Your OpenAI key stored in OS keychain
-- **Open Source**: Audit the code yourself (coming soon)
-- **No Telemetry**: Optional, privacy-respecting analytics only
+- **Windows only shows basic notifications** - Action buttons on notifications don't work on Windows (Tauri limitation)
+- **Processing takes 5-10 seconds** - GPT-4 Vision isn't instant
+- **Only supports OpenAI for now** - Planning to add support for local LLMs and other providers
+- **No mobile app** - It's a desktop-only tool
 
 ## FAQ
 
-**Q: Where are my images stored?**
-A: Locally in the folder you choose (default: `~/Afterthought`). The app also maintains a SQLite database in your app data folder.
+**Q: Does this work offline?**
+A: Partially. The app works offline and you can browse your existing screenshots and tasks. But processing new screenshots requires an internet connection to reach OpenAI's API. When you're offline, screenshots get queued and processed when you're back online.
 
-**Q: Do you store my images?**
-A: No! Everything stays on your computer. The app only sends images to OpenAI when processing.
+**Q: Can I import existing screenshots?**
+A: Yes. Just add the folder containing your screenshots in Settings > Watched Folders. The app will detect them and you can process them individually or in bulk.
 
-**Q: How much does OpenAI cost?**
-A: About $0.01-0.03 per image. If you process 50 images/month, expect ~$0.50-1.50/month.
-
-**Q: Can I use it offline?**
-A: Yes! The app works offline and queues AI processing for when you reconnect.
-
-**Q: Does it work with existing images?**
-A: Yes! Use "Import Folder" to process existing images and screenshots.
+**Q: What image formats are supported?**
+A: PNG, JPG, JPEG, BMP, GIF, and WebP.
 
 **Q: Can I use a different AI provider?**
-A: Not yet, but support for Claude, Gemini, and local LLMs is planned.
+A: Not yet, but it's planned. OpenAI is the only option right now.
+
+**Q: Where is my data stored?**
+A: Screenshots stay where you saved them. The database is stored in:
+- Windows: `C:\Users\YourName\AppData\Roaming\com.afterthought.app\`
+- macOS: `~/Library/Application Support/com.afterthought.app/`
+
+**Q: Can I export my data?**
+A: Not built-in yet, but since everything is in SQLite, you can access the database file directly if needed.
 
 ## Support
 
-- **Issues**: [GitHub Issues](https://github.com/yourusername/afterthought/issues)
-- **Discussions**: [GitHub Discussions](https://github.com/yourusername/afterthought/discussions)
-- **Email**: hello@afterthought.app
-- **Twitter**: [@afterthought_app](https://twitter.com/afterthought_app)
+Found a bug? Have a feature request?
+
+- **Issues**: [github.com/deepunyk/afterthought/issues](https://github.com/deepunyk/afterthought/issues)
+- **Discussions**: [github.com/deepunyk/afterthought/discussions](https://github.com/deepunyk/afterthought/discussions)
 
 ## License
 
 MIT License - see [LICENSE](./LICENSE) for details.
 
-## Credits
-
-Built with:
-- [Tauri](https://tauri.app/) - Desktop app framework
-- [OpenAI](https://openai.com/) - AI processing
-- [SQLite](https://sqlite.org/) - Database
-- [React](https://react.dev/) - UI framework
+Use it however you want. Build on it, sell it, whatever. Just don't blame me if something breaks.
 
 ---
 
-**Made with ❤️ by [Your Name]**
-
-Star this repo if you find it useful!
+Built with [Tauri](https://tauri.app/), [React](https://react.dev/), and [OpenAI](https://openai.com/)

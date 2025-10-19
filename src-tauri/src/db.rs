@@ -10,6 +10,7 @@ pub struct Settings {
     pub watched_folders: String,
     pub auto_process: bool,
     pub notifications_enabled: bool,
+    pub onboarding_completed: bool,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -327,6 +328,26 @@ impl Database {
             tracing::info!("Successfully added 'color' column and updated default colors");
         }
 
+        // Migration: Add onboarding_completed column to settings if it doesn't exist
+        let onboarding_column_exists: bool = sqlx::query_scalar(
+            "SELECT COUNT(*) > 0 FROM pragma_table_info('settings') WHERE name='onboarding_completed'"
+        )
+        .fetch_one(pool)
+        .await?;
+
+        if !onboarding_column_exists {
+            tracing::info!("Adding 'onboarding_completed' column to settings table");
+            sqlx::query(
+                r#"
+                ALTER TABLE settings
+                ADD COLUMN onboarding_completed BOOLEAN DEFAULT FALSE
+                "#
+            )
+            .execute(pool)
+            .await?;
+            tracing::info!("Successfully added 'onboarding_completed' column");
+        }
+
         // Migration: Remove category CHECK constraint to support custom categories
         // SQLite doesn't support dropping constraints, so we need to recreate the table
         // Check if constraint exists by examining the table schema
@@ -484,12 +505,10 @@ impl Database {
     }
 
     pub async fn get_settings(&self) -> Result<Settings> {
-        let settings = sqlx::query_as!(
-            Settings,
+        let row = sqlx::query(
             r#"
             SELECT id, openai_api_key, watched_folders,
-                   auto_process as "auto_process: bool",
-                   notifications_enabled as "notifications_enabled: bool",
+                   auto_process, notifications_enabled, onboarding_completed,
                    created_at, updated_at
             FROM settings WHERE id = 1
             "#
@@ -497,6 +516,17 @@ impl Database {
         .fetch_one(&self.pool)
         .await
         .context("Failed to fetch settings")?;
+
+        let settings = Settings {
+            id: row.get("id"),
+            openai_api_key: row.get("openai_api_key"),
+            watched_folders: row.get("watched_folders"),
+            auto_process: row.get("auto_process"),
+            notifications_enabled: row.get("notifications_enabled"),
+            onboarding_completed: row.get("onboarding_completed"),
+            created_at: row.get("created_at"),
+            updated_at: row.get("updated_at"),
+        };
 
         Ok(settings)
     }
@@ -529,6 +559,25 @@ impl Database {
         }
 
         sql_query.execute(&self.pool).await?;
+
+        Ok(())
+    }
+
+    pub async fn set_onboarding_completed(&self, completed: bool) -> Result<()> {
+        sqlx::query(
+            r#"
+            UPDATE settings
+            SET onboarding_completed = ?,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = 1
+            "#
+        )
+        .bind(completed)
+        .execute(&self.pool)
+        .await
+        .context("Failed to update onboarding status")?;
+
+        tracing::info!("Set onboarding_completed to: {}", completed);
 
         Ok(())
     }

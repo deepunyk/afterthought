@@ -1027,3 +1027,31 @@ pub async fn get_watcher_diagnostics(state: State<'_, AppState>) -> Result<Watch
         recommendations,
     })
 }
+
+/// Set onboarding completed status
+#[tauri::command]
+pub async fn set_onboarding_completed(
+    state: State<'_, AppState>,
+    completed: bool,
+) -> Result<(), String> {
+    let db = state.db.lock().await;
+    db.set_onboarding_completed(completed)
+        .await
+        .map_err(|e| format!("Failed to set onboarding status: {}", e))
+}
+
+/// Get current platform (Windows, macOS, or Linux)
+#[tauri::command]
+pub async fn get_platform() -> Result<String, String> {
+    #[cfg(target_os = "windows")]
+    return Ok("windows".to_string());
+
+    #[cfg(target_os = "macos")]
+    return Ok("darwin".to_string());
+
+    #[cfg(target_os = "linux")]
+    return Ok("linux".to_string());
+
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+    return Ok("unknown".to_string());
+}

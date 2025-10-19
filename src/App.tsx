@@ -11,6 +11,7 @@ import Search from "./components/Search";
 import KeyboardShortcuts from "./components/KeyboardShortcuts";
 import PendingScreenshotPrompt from "./components/PendingScreenshotPrompt";
 import ConfirmDialog from "./components/ConfirmDialog";
+import Onboarding from "./components/Onboarding";
 
 interface Screenshot {
   id: string;
@@ -82,6 +83,7 @@ function App() {
   const [showKeyboardShortcuts, setShowKeyboardShortcuts] = useState(false);
   const [pendingScreenshot, setPendingScreenshot] = useState<{id: string, filename: string, file_path: string} | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [showOnboarding, setShowOnboarding] = useState(false);
 
   // Confirm dialog state
   const [confirmDialog, setConfirmDialog] = useState<{
@@ -237,6 +239,17 @@ function App() {
         loadScreenshots(),
         loadCategories()
       ]);
+
+      // Check onboarding status
+      try {
+        const settings = await invoke<{onboarding_completed: boolean}>("get_settings");
+        if (!settings.onboarding_completed) {
+          setShowOnboarding(true);
+        }
+      } catch (error) {
+        console.error("Failed to check onboarding status:", error);
+      }
+
       setIsLoading(false);
     };
     initializeApp();
@@ -663,6 +676,25 @@ function App() {
 
   const closeTaskDetail = () => {
     setSelectedTask(null);
+  };
+
+  const handleOnboardingComplete = async () => {
+    try {
+      await invoke("set_onboarding_completed", { completed: true });
+      setShowOnboarding(false);
+    } catch (error) {
+      console.error("Failed to save onboarding status:", error);
+    }
+  };
+
+  const handleOnboardingSkip = async () => {
+    // Mark as completed even when skipped so it doesn't show again
+    try {
+      await invoke("set_onboarding_completed", { completed: true });
+      setShowOnboarding(false);
+    } catch (error) {
+      console.error("Failed to save onboarding status:", error);
+    }
   };
 
   const navigateScreenshot = (direction: 'next' | 'prev') => {
@@ -1138,7 +1170,12 @@ function App() {
       </main>
 
       {/* Settings Modal */}
-      {showSettings && <Settings onClose={() => setShowSettings(false)} />}
+      {showSettings && (
+        <Settings
+          onClose={() => setShowSettings(false)}
+          onReplayOnboarding={() => setShowOnboarding(true)}
+        />
+      )}
 
       {/* Keyboard Shortcuts Modal */}
       {showKeyboardShortcuts && (
@@ -1203,6 +1240,14 @@ function App() {
         variant={confirmDialog.title === "Error" ? "warning" : "danger"}
         type={confirmDialog.title === "Error" ? "alert" : "confirm"}
       />
+
+      {/* Onboarding Flow */}
+      {showOnboarding && (
+        <Onboarding
+          onComplete={handleOnboardingComplete}
+          onSkip={handleOnboardingSkip}
+        />
+      )}
     </div>
   );
 }

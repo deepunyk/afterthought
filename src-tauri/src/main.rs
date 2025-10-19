@@ -77,6 +77,8 @@ async fn main() {
             commands::bring_window_forward,
             commands::clear_all_data,
             commands::get_watcher_diagnostics,
+            commands::set_onboarding_completed,
+            commands::get_platform,
         ])
         .setup(move |app| {
             // Get app handle

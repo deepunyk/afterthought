@@ -39,9 +39,10 @@ const getRandomColor = () => {
 
 interface SettingsProps {
   onClose: () => void;
+  onReplayOnboarding?: () => void;
 }
 
-export default function Settings({ onClose }: SettingsProps) {
+export default function Settings({ onClose, onReplayOnboarding }: SettingsProps) {
   const [settings, setSettings] = useState<SettingsData | null>(null);
   const [apiKey, setApiKey] = useState("");
   const [showKey, setShowKey] = useState(false);
@@ -445,6 +446,28 @@ export default function Settings({ onClose }: SettingsProps) {
               <li>Processing time: 3-10 seconds per screenshot</li>
             </ul>
           </div>
+
+          {/* Help & Getting Started */}
+          {onReplayOnboarding && (
+            <div className="pt-4 border-t border-border-subtle">
+              <h3 className="text-lg font-medium text-text-primary mb-4">Help & Getting Started</h3>
+              <p className="text-sm text-text-tertiary mb-4">
+                Need a refresher? Replay the onboarding guide to learn about Afterthought's features and how to use them.
+              </p>
+              <button
+                onClick={() => {
+                  onReplayOnboarding();
+                  onClose();
+                }}
+                className="btn-secondary text-sm w-full flex items-center justify-center gap-2"
+              >
+                <svg className="w-4 h-4" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
+                  <path d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+                </svg>
+                Replay Onboarding Guide
+              </button>
+            </div>
+          )}
 
           {/* Watched Folders Section */}
           <div className="pt-4 border-t border-border-subtle">

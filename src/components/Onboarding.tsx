@@ -134,7 +134,7 @@ export default function Onboarding({ onComplete, onSkip }: OnboardingProps) {
       case "Linux":
         return "~/Pictures";
       default:
-        return "Pictures\\Screenshots or Clipboard";
+        return "Pictures\\Screenshots";
     }
   };
 
@@ -820,36 +820,43 @@ export default function Onboarding({ onComplete, onSkip }: OnboardingProps) {
             </div>
 
             <div className="space-y-3 text-left">
-              {/* Recommended shortcut */}
+              {/* Screenshot shortcuts */}
               <div className="bg-gradient-to-br from-green-500/10 to-emerald-500/10 border border-green-500/30 rounded-lg p-4">
-                <div className="flex items-start gap-3">
-                  <div className="flex-shrink-0 w-8 h-8 rounded-lg bg-green-500/20 flex items-center justify-center">
-                    <svg className="w-4 h-4 text-green-500" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                      <path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                  </div>
-                  <div className="flex-1">
-                    <h3 className="text-sm font-bold text-text-primary mb-2">Use Screenshot Tool</h3>
-                    <div className="bg-bg-elevated border border-border-subtle rounded-lg p-2 mb-2 text-center">
-                      {platform === "Windows" ? (
-                        <div className="space-y-1">
-                          <div>
-                            <kbd className="text-lg font-mono text-green-500 font-bold">Win + Shift + S</kbd>
-                          </div>
-                          <div className="text-xs text-text-tertiary">or</div>
-                          <div>
-                            <kbd className="text-lg font-mono text-green-500 font-bold">Win + PrtScn</kbd>
-                          </div>
-                        </div>
-                      ) : (
-                        <kbd className="text-xl font-mono text-green-500 font-bold">{getScreenshotShortcut()}</kbd>
-                      )}
+                <h3 className="text-sm font-bold text-text-primary mb-3 text-center">Take a Screenshot</h3>
+
+                {platform === "Windows" ? (
+                  <div className="space-y-3">
+                    {/* Option 1: Snipping Tool */}
+                    <div className="bg-bg-elevated rounded-lg p-3 border border-border-subtle">
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="text-xs font-medium text-text-secondary">Snipping Tool</span>
+                        <span className="text-[10px] px-1.5 py-0.5 bg-green-500/20 text-green-500 rounded font-medium">Recommended</span>
+                      </div>
+                      <kbd className="text-lg font-mono text-green-500 font-bold">Win + Shift + S</kbd>
+                      <p className="text-[10px] text-text-tertiary mt-1">Capture specific area</p>
                     </div>
-                    <p className="text-xs text-text-tertiary">
-                      Saves to: <code className="font-mono">{getDefaultScreenshotPath()}</code> • Customize in Settings
+
+                    {/* Option 2: Full Screen */}
+                    <div className="bg-bg-elevated rounded-lg p-3 border border-border-subtle">
+                      <div className="text-xs font-medium text-text-secondary mb-1">Full Screen</div>
+                      <kbd className="text-lg font-mono text-accent font-bold">Win + PrtScn</kbd>
+                      <p className="text-[10px] text-text-tertiary mt-1">Capture entire screen</p>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="bg-bg-elevated border border-border-subtle rounded-lg p-3 text-center">
+                    <kbd className="text-xl font-mono text-green-500 font-bold">{getScreenshotShortcut()}</kbd>
+                    <p className="text-xs text-text-tertiary mt-2">
+                      Saves to: <code className="font-mono text-[10px]">{getDefaultScreenshotPath()}</code>
                     </p>
                   </div>
-                </div>
+                )}
+
+                {platform === "Windows" && (
+                  <p className="text-[10px] text-text-tertiary text-center mt-2">
+                    💡 Customize watched folders in Settings
+                  </p>
+                )}
               </div>
 
               {/* What happens */}

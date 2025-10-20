@@ -531,7 +531,7 @@ function App() {
     });
 
     // Listen for pending screenshot review prompts
-    const pendingScreenshotUnlisten = listen("screenshot-pending-review", (event) => {
+    const pendingScreenshotUnlisten = listen("screenshot-pending-review", async (event) => {
       console.log("📸 Pending screenshot review event received:", event);
       console.log("📸 Event payload:", event.payload);
       console.log("📸 Payload type:", typeof event.payload);
@@ -554,6 +554,14 @@ function App() {
       setPendingScreenshot(data as {id: string, filename: string, file_path: string});
 
       // Close onboarding if it's open so user can see the pending screenshot prompt
+      // Also mark onboarding as completed so it doesn't reopen
+      if (showOnboarding) {
+        try {
+          await invoke("set_onboarding_completed", { completed: true });
+        } catch (error) {
+          console.error("Failed to save onboarding status:", error);
+        }
+      }
       setShowOnboarding(false);
     });
 

@@ -1015,9 +1015,9 @@ export default function Onboarding({ onComplete, onSkip }: OnboardingProps) {
                     </svg>
                   </div>
                   <div className="flex-1">
-                    <h3 className="text-base font-bold text-text-primary mb-2">Recommended: Use Windows Snipping Tool</h3>
+                    <h3 className="text-base font-bold text-text-primary mb-2">Recommended: Use Screenshot Tool</h3>
                     <div className="bg-bg-elevated border border-border-subtle rounded-lg p-3 mb-3">
-                      <kbd className="text-2xl font-mono text-green-500 font-bold">Win + Shift + S</kbd>
+                      <kbd className="text-2xl font-mono text-green-500 font-bold">{getScreenshotShortcut()}</kbd>
                     </div>
                     <p className="text-sm text-text-secondary mb-2">
                       This lets you select a specific area of your screen for better, more focused screenshots.

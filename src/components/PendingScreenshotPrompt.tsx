@@ -127,6 +127,11 @@ export default function PendingScreenshotPrompt({ data, onClose }: PendingScreen
             <p className="text-sm text-text-secondary mt-2">
               <strong className="text-text-primary">Dismiss:</strong> Ignore this image (you can still manually scan for it later)
             </p>
+            <div className="mt-3 pt-3 border-t border-border-subtle">
+              <p className="text-xs text-text-tertiary">
+                ℹ️ Afterthought will minimize after you click either button so you can continue your work
+              </p>
+            </div>
           </div>
 
           {/* Notes Field */}

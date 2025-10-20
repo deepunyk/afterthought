@@ -258,11 +258,11 @@ impl Database {
         if count == 0 {
             // Insert default categories with their prompts (tailored for product/support/engineers)
             let default_categories = vec![
-                ("bug_report", "Bug reports, error messages, stack traces, debugging information, crash logs, failed test results", true),
-                ("feature_request", "Feature requests, product improvements, enhancement ideas, user feedback, requirements", true),
-                ("support_ticket", "Customer support issues, user questions, help requests, troubleshooting steps, configuration problems", true),
-                ("code_review", "Code snippets to review, pull requests, code feedback, implementation notes, technical discussions", true),
-                ("meeting_notes", "Meeting notes, action items, decisions made, team discussions, standups", true),
+                ("bug report", "Bug reports, error messages, stack traces, debugging information, crash logs, failed test results", true),
+                ("feature request", "Feature requests, product improvements, enhancement ideas, user feedback, requirements", true),
+                ("support ticket", "Customer support issues, user questions, help requests, troubleshooting steps, configuration problems", true),
+                ("code review", "Code snippets to review, pull requests, code feedback, implementation notes, technical discussions", true),
+                ("meeting notes", "Meeting notes, action items, decisions made, team discussions, standups", true),
                 ("documentation", "Technical documentation, API references, setup guides, architecture diagrams, process documentation", false),
                 ("reference", "Information to save for later, tutorials, guides, research material, useful links, examples", false),
                 ("other", "General content that doesn't fit other categories", false),

@@ -552,6 +552,9 @@ function App() {
       console.log("📸 Parsed data:", data);
       console.log("📸 Setting pending screenshot state...");
       setPendingScreenshot(data as {id: string, filename: string, file_path: string});
+
+      // Close onboarding if it's open so user can see the pending screenshot prompt
+      setShowOnboarding(false);
     });
 
     // Listen for task updates to refresh selectedScreenshotTasks if needed

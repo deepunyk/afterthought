@@ -63,20 +63,23 @@ export default function PendingScreenshotPrompt({ data, onClose }: PendingScreen
       // Esc to dismiss
       if (e.key === "Escape" && !processing) {
         e.preventDefault();
-        e.stopPropagation(); // Prevent ESC from propagating to parent components
+        e.stopPropagation();
         handleDismiss();
       }
-      // Enter to add to vault (Shift+Enter for new lines in textarea)
+      // Enter to add to vault (unless in textarea with Shift)
       if (e.key === "Enter" && !e.shiftKey && !processing) {
+        const target = e.target as HTMLElement;
+        // Allow Enter in textarea for new lines
+        if (target?.tagName === 'TEXTAREA') return;
         e.preventDefault();
-        e.stopPropagation(); // Prevent Enter from propagating to parent components
+        e.stopPropagation();
         handleAddToVault();
       }
     };
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [processing, notes]); // Include dependencies so shortcuts use current state
+  }, [processing, notes]);
 
   return (
     <div
@@ -88,17 +91,14 @@ export default function PendingScreenshotPrompt({ data, onClose }: PendingScreen
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="border-b border-border-subtle px-6 py-4">
-          <h2 className="text-xl font-semibold text-text-primary">
+        <div className="border-b border-border-subtle px-6 py-3">
+          <h2 className="text-lg font-semibold text-text-primary">
             New Image Detected
           </h2>
-          <p className="text-sm text-text-tertiary mt-1">
-            Would you like to add this image to your vault?
-          </p>
         </div>
 
         {/* Content */}
-        <div className="p-6 space-y-4 overflow-y-auto flex-1">
+        <div className="p-4 space-y-3 overflow-y-auto flex-1">
           {/* Screenshot Preview */}
           <div className="bg-bg-tertiary rounded-lg overflow-hidden border border-border-subtle">
             <img
@@ -113,75 +113,50 @@ export default function PendingScreenshotPrompt({ data, onClose }: PendingScreen
             />
           </div>
 
-          {/* Filename */}
-          <div className="text-sm text-text-secondary">
-            <span className="font-medium">Filename:</span>{" "}
-            <span className="text-text-primary font-mono">{data.filename}</span>
-          </div>
-
-          {/* Info */}
-          <div className="bg-bg-tertiary border border-border-subtle rounded-lg p-4">
-            <p className="text-sm text-text-secondary">
-              <strong className="text-text-primary">Add to Vault:</strong> Process this image with AI to extract text and tasks
-            </p>
-            <p className="text-sm text-text-secondary mt-2">
-              <strong className="text-text-primary">Dismiss:</strong> Ignore this image (you can still manually scan for it later)
-            </p>
-            <div className="mt-3 pt-3 border-t border-border-subtle">
-              <p className="text-xs text-text-tertiary">
-                ℹ️ Afterthought will minimize after you click either button so you can continue your work
-              </p>
-            </div>
-          </div>
-
           {/* Notes Field */}
           <div>
-            <label htmlFor="notes" className="block text-sm font-medium text-text-primary mb-2">
-              Notes (optional)
-              <span className="ml-2 text-xs text-text-tertiary font-normal">
-                (Shift+Enter for new line)
-              </span>
+            <label htmlFor="notes" className="block text-sm font-medium text-text-secondary mb-2">
+              Add notes (optional)
             </label>
             <textarea
               id="notes"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="Add context, priority, deadlines, or any other details..."
-              className="w-full px-3 py-2 bg-bg-secondary border border-border-subtle rounded-lg text-text-primary placeholder-text-tertiary focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent resize-none"
-              rows={3}
+              placeholder="e.g., 'urgent', 'follow up Monday', 'bug in checkout flow'..."
+              className="w-full px-3 py-2.5 bg-bg-secondary border border-border-subtle rounded-lg text-text-primary placeholder-text-placeholder focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent resize-none"
+              rows={2}
             />
-            <div className="mt-2 p-3 bg-bg-tertiary/50 border border-border-subtle rounded-lg">
-              <p className="text-xs text-text-secondary leading-relaxed">
-                <span className="font-medium text-text-primary">💡 Pro tips:</span> Add context to help AI understand your image better:
-              </p>
-              <ul className="mt-2 space-y-1 text-xs text-text-tertiary">
-                <li>• Set priority: <code className="text-accent bg-bg-primary px-1 rounded">high priority</code>, <code className="text-accent bg-bg-primary px-1 rounded">urgent</code></li>
-                <li>• Add deadlines: <code className="text-accent bg-bg-primary px-1 rounded">due tomorrow</code>, <code className="text-accent bg-bg-primary px-1 rounded">deadline Friday</code></li>
-                <li>• Add context: <code className="text-accent bg-bg-primary px-1 rounded">follow up with client</code>, <code className="text-accent bg-bg-primary px-1 rounded">review before meeting</code></li>
-                <li>• Include relevant links for easy access later (e.g., URLs to related pages, tickets, or documents)</li>
-              </ul>
+            <div className="mt-2 p-2.5 bg-bg-tertiary/50 border border-border-subtle rounded text-xs text-text-tertiary">
+              <span className="font-medium">Tip:</span> Add priority (<code className="px-1 rounded bg-bg-primary text-accent">urgent</code>), deadlines (<code className="px-1 rounded bg-bg-primary text-accent">due Friday</code>), reminders (<code className="px-1 rounded bg-bg-primary text-accent">remind me in 2 hours</code>), or context to help organize
             </div>
           </div>
         </div>
 
         {/* Footer */}
-        <div className="border-t border-border-subtle px-6 py-4 flex justify-end gap-3">
-          <button
-            onClick={handleDismiss}
-            disabled={processing}
-            className="btn-secondary disabled:opacity-50 flex items-center gap-2"
-          >
-            <span>Dismiss</span>
-            <kbd className="px-1.5 py-0.5 text-xs bg-bg-tertiary border border-border-subtle rounded">Esc</kbd>
-          </button>
-          <button
-            onClick={handleAddToVault}
-            disabled={processing}
-            className="btn-primary disabled:opacity-50 flex items-center gap-2"
-          >
-            <span>{processing ? "Adding..." : "Add to Vault"}</span>
-            <kbd className="px-1.5 py-0.5 text-xs bg-white/20 border border-white/30 rounded">Enter</kbd>
-          </button>
+        <div className="border-t border-border-subtle px-6 py-4">
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-xs text-text-tertiary">
+              Minimizes after selection so you can continue working
+            </p>
+            <div className="flex gap-2">
+              <button
+                onClick={handleDismiss}
+                disabled={processing}
+                className="btn-secondary disabled:opacity-50 flex items-center gap-2"
+              >
+                <span>Skip</span>
+                <kbd className="px-1.5 py-0.5 text-xs bg-bg-tertiary border border-border-subtle rounded">Esc</kbd>
+              </button>
+              <button
+                onClick={handleAddToVault}
+                disabled={processing}
+                className="btn-primary disabled:opacity-50 flex items-center gap-2"
+              >
+                <span>{processing ? "Adding..." : "Add to Vault"}</span>
+                <kbd className="px-1.5 py-0.5 text-xs bg-white/20 border border-white/30 rounded">Enter</kbd>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </div>

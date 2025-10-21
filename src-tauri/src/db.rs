@@ -305,11 +305,11 @@ impl Database {
 
             // Update existing categories with nice default colors
             let default_colors = vec![
-                ("bug_report", "#ef4444"),      // Red
-                ("feature_request", "#8b5cf6"), // Purple
-                ("support_ticket", "#f59e0b"),  // Amber
-                ("code_review", "#3b82f6"),     // Blue
-                ("meeting_notes", "#10b981"),   // Green
+                ("bug report", "#ef4444"),      // Red
+                ("feature request", "#8b5cf6"), // Purple
+                ("support ticket", "#f59e0b"),  // Amber
+                ("code review", "#3b82f6"),     // Blue
+                ("meeting notes", "#10b981"),   // Green
                 ("documentation", "#6366f1"),   // Indigo
                 ("reference", "#06b6d4"),       // Cyan
                 ("other", "#6b7280"),           // Gray

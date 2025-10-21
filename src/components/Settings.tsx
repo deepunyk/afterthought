@@ -324,7 +324,7 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
     setConfirmDialog({
       isOpen: true,
       title: "Clear All Data",
-      message: "WARNING: This will permanently delete ALL screenshots and tasks from your database.\nThis action CANNOT be undone!\n\nAre you sure you want to continue?",
+      message: "WARNING: This will permanently delete ALL images and tasks from your database.\nThis action CANNOT be undone!\n\nAre you sure you want to continue?",
       variant: "danger",
       onConfirm: () => {
         // Show second confirmation
@@ -441,9 +441,9 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
             <h4 className="text-sm font-medium text-info mb-2">How it works</h4>
             <ul className="text-sm text-text-secondary space-y-1 list-disc list-inside">
               <li>Your API key is stored securely on your device</li>
-              <li>We use GPT-4 Vision to analyze screenshots</li>
-              <li>Cost: ~$0.01-0.03 per screenshot</li>
-              <li>Processing time: 3-10 seconds per screenshot</li>
+              <li>We use GPT-4 Vision to analyze images</li>
+              <li>Cost: ~$0.01-0.03 per image</li>
+              <li>Processing time: 3-10 seconds per image</li>
             </ul>
           </div>
 
@@ -529,7 +529,7 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
           <div className="pt-4 border-t border-border-subtle">
             <h3 className="text-lg font-medium text-text-primary mb-4">Custom Categories</h3>
             <p className="text-sm text-text-tertiary mb-4">
-              Define custom categories with prompts to help AI classify your screenshots. Choose which categories should automatically create tasks.
+              Organize images to match your workflow. Write detailed prompts to help AI understand each category, then enable automatic task creation for items that need follow-up.
             </p>
 
             {/* Categories List */}
@@ -722,7 +722,7 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
                 <div className="flex-1">
                   <h4 className="text-sm font-medium text-text-primary mb-1">Clear All Data</h4>
                   <p className="text-xs text-text-secondary">
-                    Permanently delete all screenshots and tasks from the database. This will not delete the actual screenshot files from your computer.
+                    Permanently delete all images and tasks from the database. This will not delete the actual image files from your computer.
                   </p>
                 </div>
                 <button

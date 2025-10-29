@@ -8,7 +8,7 @@ mod processor;
 mod reminder_checker;
 mod watcher;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use tauri::Manager;
 use tokio::sync::Mutex;
@@ -26,6 +26,7 @@ pub struct AppState {
     pub db: Arc<Mutex<db::Database>>,
     pub processor: Arc<processor::BackgroundProcessor>,
     pub pending_screenshots: Arc<Mutex<HashMap<String, PendingScreenshot>>>,
+    pub dismissed_screenshots: Arc<Mutex<HashSet<String>>>, // Track dismissed file paths to prevent re-showing
 }
 
 #[tokio::main]
@@ -91,6 +92,7 @@ async fn main() {
                 db: db_arc.clone(),
                 processor: Arc::new(processor),
                 pending_screenshots: Arc::new(Mutex::new(HashMap::new())),
+                dismissed_screenshots: Arc::new(Mutex::new(HashSet::new())),
             };
 
             // Manage the state

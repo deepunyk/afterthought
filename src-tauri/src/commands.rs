@@ -810,6 +810,13 @@ pub async fn add_pending_screenshot_to_vault(
 
     tracing::info!("Adding pending screenshot to vault: {}", pending_screenshot.filename);
 
+    // Add to dismissed set to prevent re-showing on subsequent filesystem events
+    {
+        let mut dismissed = state.dismissed_screenshots.lock().await;
+        dismissed.insert(pending_screenshot.file_path.clone());
+        tracing::info!("Added to dismissed set: {}", pending_screenshot.file_path);
+    }
+
     // Insert into database
     let db = state.db.lock().await;
     let (screenshot_id, _is_new) = db
@@ -870,6 +877,13 @@ pub async fn dismiss_pending_screenshot(
     };
 
     tracing::info!("Dismissing pending screenshot: {}", pending_screenshot.filename);
+
+    // Add to dismissed set to prevent re-showing on subsequent filesystem events
+    {
+        let mut dismissed = state.dismissed_screenshots.lock().await;
+        dismissed.insert(pending_screenshot.file_path.clone());
+        tracing::info!("Added to dismissed set: {}", pending_screenshot.file_path);
+    }
 
     // Optionally delete the file
     if delete_file {

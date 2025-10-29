@@ -181,6 +181,13 @@ Rules:
 - summary: One sentence describing what the screenshot shows
 - tasks: Include ONE task maximum. Combine multiple related items into a single comprehensive task with a detailed description listing all items.
   Example: If screenshot shows "Fix bug #123, Update docs, Review PR" → Create ONE task: "Complete development tasks" with description listing all three items.
+- title: Create a clear, actionable task title. **If the image includes an author name (e.g., in a comment, message, or post), include the author's name in the title when relevant.**
+  Examples:
+  * "Review feedback from Sarah on pricing page"
+  * "Respond to John's bug report about checkout"
+  * "Follow up on Alex's feature request for dark mode"
+  * "Check Mike's comment on API documentation"
+  For generic tasks without specific attribution, use standard titles like "Fix login bug" or "Update dashboard metrics"
 - priority: 0=none, 1=low, 2=medium, 3=high (PRIORITIZE user input if they mention priority, otherwise infer from screenshot)
 - confidence: How confident you are this is a task (0.0-1.0)
 - reminder_at: ISO 8601 datetime when to remind about this task. **PRIORITIZE USER INPUT FIRST**

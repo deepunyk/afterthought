@@ -60,20 +60,29 @@ export default function PendingScreenshotPrompt({ data, onClose }: PendingScreen
   // Keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Esc to dismiss
+      // Esc to dismiss (works anywhere, even in textarea)
       if (e.key === "Escape" && !processing) {
         e.preventDefault();
         e.stopPropagation();
         handleDismiss();
       }
-      // Enter to add to vault (unless in textarea with Shift)
-      if (e.key === "Enter" && !e.shiftKey && !processing) {
+      // Enter to add to vault, Shift+Enter for new line in textarea
+      if (e.key === "Enter" && !processing) {
         const target = e.target as HTMLElement;
-        // Allow Enter in textarea for new lines
-        if (target?.tagName === 'TEXTAREA') return;
-        e.preventDefault();
-        e.stopPropagation();
-        handleAddToVault();
+        const isTextarea = target?.tagName === 'TEXTAREA';
+
+        // In textarea: Shift+Enter = new line, Enter = add to vault
+        if (isTextarea && e.shiftKey) {
+          // Allow default behavior (new line)
+          return;
+        }
+
+        // Enter without Shift = add to vault (anywhere, including textarea)
+        if (!e.shiftKey) {
+          e.preventDefault();
+          e.stopPropagation();
+          handleAddToVault();
+        }
       }
     };
 
@@ -125,9 +134,10 @@ export default function PendingScreenshotPrompt({ data, onClose }: PendingScreen
               placeholder="e.g., 'urgent', 'follow up Monday', 'bug in checkout flow'..."
               className="w-full px-3 py-2.5 bg-bg-secondary border border-border-subtle rounded-lg text-text-primary placeholder-text-placeholder focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent resize-none"
               rows={2}
+              autoFocus
             />
             <div className="mt-2 p-2.5 bg-bg-tertiary/50 border border-border-subtle rounded text-xs text-text-tertiary">
-              <span className="font-medium">Tip:</span> Add priority (<code className="px-1 rounded bg-bg-primary text-accent">urgent</code>), deadlines (<code className="px-1 rounded bg-bg-primary text-accent">due Friday</code>), reminders (<code className="px-1 rounded bg-bg-primary text-accent">remind me in 2 hours</code>), or context to help organize
+              <span className="font-medium">Tip:</span> Add priority (<code className="px-1 rounded bg-bg-primary text-accent">urgent</code>), deadlines (<code className="px-1 rounded bg-bg-primary text-accent">due Friday</code>), reminders (<code className="px-1 rounded bg-bg-primary text-accent">remind me in 2 hours</code>), or context to help organize. Use <kbd className="px-1 rounded bg-bg-primary">Shift+Enter</kbd> for new line.
             </div>
           </div>
         </div>

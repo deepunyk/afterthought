@@ -111,6 +111,15 @@ async fn handle_new_screenshot(
         file_size,
     };
 
+    // Check if this screenshot was already dismissed
+    {
+        let dismissed = state.dismissed_screenshots.lock().await;
+        if dismissed.contains(&path_str) {
+            tracing::info!("Image was previously dismissed, skipping duplicate event");
+            return Ok(());
+        }
+    }
+
     // Check if this screenshot is already pending (handle duplicate filesystem events)
     {
         let mut pending = state.pending_screenshots.lock().await;

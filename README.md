@@ -5,7 +5,7 @@ Stop losing track of the important stuff you screenshot.
 Afterthought watches your screenshot folder, reads them with AI, and automatically pulls out tasks, notes, and anything worth remembering. Everything stays on your computer.
 
 [![MIT License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Windows | macOS](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS-lightgrey)](#installation)
+[![Windows | macOS | Linux](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)](#installation)
 
 ---
 
@@ -49,6 +49,12 @@ The app will watch your Screenshots folder by default (`C:\Users\YourName\Pictur
 ### macOS
 
 Download the latest `.dmg` from [Releases](https://github.com/deepunyk/afterthought/releases)
+
+Default folder: `~/Pictures/Screenshots`
+
+### Linux
+
+Download the `.deb` package or `.AppImage` from [Releases](https://github.com/deepunyk/afterthought/releases)
 
 Default folder: `~/Pictures/Screenshots`
 
@@ -159,10 +165,45 @@ cd afterthought
 npm install
 
 # Run in development mode
-npm run tauri dev
+npm run tauri:dev
 
 # Build for production
-npm run tauri build
+npm run tauri:build
+```
+
+### Platform-specific prerequisites
+
+**Linux:**
+```bash
+# Debian/Ubuntu
+sudo apt-get update
+sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+# Arch
+sudo pacman -S webkit2gtk base-devel
+
+# Fedora
+sudo dnf install webkit2gtk4.1-devel openssl-devel
+```
+
+**macOS:**
+- Xcode Command Line Tools: `xcode-select --install`
+
+**Windows:**
+- No additional dependencies required
+
+### Building for multiple platforms
+
+The project includes GitHub Actions workflows that automatically build for Windows, macOS (Intel + Apple Silicon), and Linux. You can also build locally:
+
+```bash
+# Build for your current platform
+npm run tauri:build
+
+# The output will be in src-tauri/target/release/bundle/
+# - Windows: .msi and .exe files
+# - macOS: .dmg and .app files
+# - Linux: .deb and .AppImage files
 ```
 
 Check out [CLAUDE_CONTEXT.md](./CLAUDE_CONTEXT.md) if you're using Claude or another AI to help with development. It has context about the project structure and where to find things.
@@ -199,6 +240,7 @@ A: Not yet, but it's planned. OpenAI is the only option right now.
 A: Screenshots stay where you saved them. The database is stored in:
 - Windows: `C:\Users\YourName\AppData\Roaming\com.afterthought.app\`
 - macOS: `~/Library/Application Support/com.afterthought.app/`
+- Linux: `~/.config/com.afterthought.app/`
 
 **Q: Can I export my data?**
 A: Not built-in yet, but since everything is in SQLite, you can access the database file directly if needed.

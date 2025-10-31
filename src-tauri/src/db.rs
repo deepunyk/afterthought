@@ -617,10 +617,20 @@ impl Database {
         let id = uuid::Uuid::new_v4().to_string();
         let taken_at = chrono::Utc::now().to_rfc3339();
 
+        // Determine device type based on platform
+        #[cfg(target_os = "windows")]
+        let device_type = "windows";
+        #[cfg(target_os = "macos")]
+        let device_type = "macos";
+        #[cfg(target_os = "linux")]
+        let device_type = "linux";
+        #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+        let device_type = "unknown";
+
         sqlx::query(
             r#"
             INSERT INTO screenshots (id, file_path, filename, file_size_bytes, taken_at, status, device_type, source)
-            VALUES (?, ?, ?, ?, ?, 'pending_ai', 'windows', ?)
+            VALUES (?, ?, ?, ?, ?, 'pending_ai', ?, ?)
             "#
         )
         .bind(&id)
@@ -628,6 +638,7 @@ impl Database {
         .bind(filename)
         .bind(file_size)
         .bind(&taken_at)
+        .bind(device_type)
         .bind(source)
         .execute(&self.pool)
         .await

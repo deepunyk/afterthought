@@ -584,8 +584,8 @@ export default function TaskList() {
                   <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clipRule="evenodd" />
                 </svg>
                 {showTasksTooltip && (
-                  <div className="absolute left-0 top-6 z-50 w-72 p-3 bg-bg-elevated border border-border-subtle rounded-lg shadow-lg text-xs text-text-secondary leading-relaxed">
-                    <strong className="text-text-primary">AI-powered task manager</strong> that extracts action items from your screenshots automatically. Set priorities, due dates, and reminders to stay organized. Click any task to edit details or link back to the original screenshot. Press <kbd className="px-1 rounded bg-bg-tertiary text-text-primary">d</kbd> to quickly mark tasks complete.
+                  <div className="absolute left-0 top-6 z-50 w-64 p-3 bg-bg-elevated border border-border-subtle rounded-lg shadow-lg text-xs text-text-secondary leading-relaxed">
+                    Action items automatically extracted from your images. Set priorities, due dates, and reminders. Click any task to edit or view the original image. Press 'd' to mark complete.
                   </div>
                 )}
               </div>

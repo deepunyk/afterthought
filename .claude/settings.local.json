@@ -10,7 +10,8 @@
       "Bash(git push:*)",
       "Bash(npm run build:*)",
       "Bash(git commit -m \"$(cat <<''EOF''\nFix modal glitching and UI polish improvements\n\n- Remove all modal open/close animations to eliminate glitching\n- Remove backdrop blur effect that caused visual flicker when switching modals\n- Fix modal width resizing by determining layout upfront based on screenshot_id\n- Fix grid layout shift by using shouldUseWideLayout instead of displayScreenshot\n- Fix clipped highlight borders in vault by removing overflow-hidden from parent\n- Make pagination sticky at bottom of vault (no longer scrolls with images)\n- Add screenshot title field to database and UI (editable in detail view)\n- Add screenshot category update command with automatic task creation\n- Improve spacing with gap-4 and p-1 padding for grid items\n\nAll modals now open instantly without visual artifacts or layout shifts.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nEOF\n)\")",
-      "Bash(git commit -m \"$(cat <<''EOF''\nRemove loading indicator to eliminate startup flash\n\n- Remove isLoading state and related logic\n- App now renders immediately without loading screen\n- Screenshots load in background and populate when ready\n- Eliminates glitchy flash that appeared on startup\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nEOF\n)\")"
+      "Bash(git commit -m \"$(cat <<''EOF''\nRemove loading indicator to eliminate startup flash\n\n- Remove isLoading state and related logic\n- App now renders immediately without loading screen\n- Screenshots load in background and populate when ready\n- Eliminates glitchy flash that appeared on startup\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nEOF\n)\")",
+      "Bash(git commit:*)"
     ],
     "deny": [],
     "ask": []

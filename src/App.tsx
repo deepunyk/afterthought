@@ -82,7 +82,6 @@ function App() {
   const [showSearch, setShowSearch] = useState(false);
   const [showKeyboardShortcuts, setShowKeyboardShortcuts] = useState(false);
   const [pendingScreenshot, setPendingScreenshot] = useState<{id: string, filename: string, file_path: string} | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
   const [showOnboarding, setShowOnboarding] = useState(false);
 
   // Confirm dialog state
@@ -234,7 +233,6 @@ function App() {
 
     // Load initial data
     const initializeApp = async () => {
-      setIsLoading(true);
       await Promise.all([
         loadScreenshots(),
         loadCategories()
@@ -249,8 +247,6 @@ function App() {
       } catch (error) {
         console.error("Failed to check onboarding status:", error);
       }
-
-      setIsLoading(false);
     };
     initializeApp();
 
@@ -892,14 +888,6 @@ function App() {
 
       {/* Main Content */}
       <main className="flex-1 overflow-auto p-6">
-        {isLoading ? (
-          <div className="flex items-center justify-center h-full">
-            <div className="text-center">
-              <div className="animate-spin h-12 w-12 border-4 border-accent border-t-transparent rounded-full mx-auto mb-4"></div>
-              <p className="text-text-secondary">Loading your images...</p>
-            </div>
-          </div>
-        ) : (
         <div className="max-w-7xl mx-auto space-y-6">
           {/* Processing Result */}
           {processingResult && (
@@ -1178,7 +1166,6 @@ function App() {
             <TaskList />
           </div>
         </div>
-        )}
       </main>
 
       {/* Settings Modal */}

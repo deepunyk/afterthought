@@ -585,7 +585,7 @@ export default function TaskList() {
                 </svg>
                 {showTasksTooltip && (
                   <div className="absolute left-0 top-6 z-50 w-64 p-3 bg-bg-elevated border border-border-subtle rounded-lg shadow-lg text-xs text-text-secondary leading-relaxed">
-                    Action items automatically extracted from your images, or create your own manually. Set priorities, due dates, and reminders. Click any task to edit or view the original image. Press 'd' to mark complete.
+                    Action items automatically extracted from your images, or create your own manually. Set priorities, due dates, and reminders. Click any task to edit or view the original image.
                   </div>
                 )}
               </div>

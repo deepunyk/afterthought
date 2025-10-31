@@ -682,7 +682,10 @@ function App() {
   };
 
   const openTaskDetail = (task: Task) => {
+    // Set task first, then clear screenshot to avoid empty state flash
     setSelectedTask(task);
+    setSelectedScreenshot(null);
+    setSelectedScreenshotTasks([]);
   };
 
   const closeTaskDetail = () => {
@@ -1039,7 +1042,7 @@ function App() {
                 </div>
               </div>
 
-              <div className="flex-1 overflow-y-auto">
+              <div className="flex-1 overflow-y-auto min-h-0">
                 {filteredScreenshots.length === 0 ? (
                   <div className="empty-state">
                     <p className="empty-state-title">
@@ -1060,14 +1063,13 @@ function App() {
                     )}
                   </div>
                 ) : (
-                  <>
-                    {/* Grid View */}
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-                      {paginatedScreenshots.map((screenshot) => (
+                  /* Grid View */
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4 p-1">
+                    {paginatedScreenshots.map((screenshot) => (
                         <div
                           key={screenshot.id}
-                          className={`group relative rounded-lg overflow-hidden cursor-pointer transition-all hover:ring-1 hover:ring-accent/50 ${
-                            selectedScreenshots.has(screenshot.id) ? 'ring-1 ring-accent/50' : ''
+                          className={`group relative rounded-lg cursor-pointer transition-all hover:ring-2 hover:ring-accent/50 ${
+                            selectedScreenshots.has(screenshot.id) ? 'ring-2 ring-accent/50' : ''
                           }`}
                           onClick={() => !bulkSelectMode && openScreenshotDetail(screenshot)}
                         >
@@ -1085,7 +1087,7 @@ function App() {
                           )}
 
                           {/* Screenshot Image */}
-                          <div className="aspect-[4/3] bg-bg-tertiary relative">
+                          <div className="aspect-[4/3] bg-bg-tertiary relative overflow-hidden rounded-t-lg">
                             <img
                               src={convertFileSrc(screenshot.file_path)}
                               alt="Captured image"
@@ -1117,7 +1119,7 @@ function App() {
                           </div>
 
                           {/* Info Bar - Bottom */}
-                          <div className="bg-bg-elevated p-2 border-t border-border-subtle">
+                          <div className="bg-bg-elevated p-2 border-t border-border-subtle rounded-b-lg overflow-hidden">
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-xs text-text-tertiary truncate">
                                 {new Date(screenshot.taken_at).toLocaleDateString()}
@@ -1144,33 +1146,32 @@ function App() {
                           </div>
                         </div>
                       ))}
-                    </div>
-
-                    {/* Pagination Controls */}
-                    {totalPages > 1 && (
-                      <div className="flex items-center justify-between mt-4 pt-4 border-t border-border-subtle">
-                        <button
-                          onClick={() => setScreenshotsPage(Math.max(1, screenshotsPage - 1))}
-                          disabled={screenshotsPage === 1}
-                          className="btn-secondary text-sm disabled:opacity-50 disabled:cursor-not-allowed"
-                        >
-                          ← Previous
-                        </button>
-                        <span className="text-sm text-text-tertiary">
-                          Page {screenshotsPage} of {totalPages}
-                        </span>
-                        <button
-                          onClick={() => setScreenshotsPage(Math.min(totalPages, screenshotsPage + 1))}
-                          disabled={screenshotsPage === totalPages}
-                          className="btn-secondary text-sm disabled:opacity-50 disabled:cursor-not-allowed"
-                        >
-                          Next →
-                        </button>
-                      </div>
-                    )}
-                  </>
+                  </div>
                 )}
               </div>
+
+              {/* Pagination Controls - Sticky at bottom */}
+              {filteredScreenshots.length > 0 && totalPages > 1 && (
+                <div className="flex-shrink-0 flex items-center justify-between pt-4 border-t border-border-subtle">
+                  <button
+                    onClick={() => setScreenshotsPage(Math.max(1, screenshotsPage - 1))}
+                    disabled={screenshotsPage === 1}
+                    className="btn-secondary text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    ← Previous
+                  </button>
+                  <span className="text-sm text-text-tertiary">
+                    Page {screenshotsPage} of {totalPages}
+                  </span>
+                  <button
+                    onClick={() => setScreenshotsPage(Math.min(totalPages, screenshotsPage + 1))}
+                    disabled={screenshotsPage === totalPages}
+                    className="btn-secondary text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    Next →
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Tasks List */}

@@ -233,6 +233,7 @@ impl BackgroundProcessor {
             &job.screenshot_id,
             &result.extracted_text,
             &result.category,
+            result.title.as_deref(),
         )
         .await
         .map_err(|e| format!("Failed to update screenshot: {}", e))?;

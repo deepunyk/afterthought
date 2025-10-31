@@ -7,7 +7,8 @@
       "Bash(cargo check:*)",
       "Bash(git reset:*)",
       "Bash(git commit -m \"$(cat <<''EOF''\nAdd cross-platform compatibility for macOS and Linux\n\n- Fix hardcoded device_type in database to detect platform dynamically\n- Add create_db.sh script for macOS/Linux database setup\n- Add GitHub Actions workflow for multi-platform builds (manual trigger)\n- Update README with Linux support and build instructions\n- Add database setup documentation\n\nThe app now fully supports Windows, macOS, and Linux platforms.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nEOF\n)\")",
-      "Bash(git push:*)"
+      "Bash(git push:*)",
+      "Bash(npm run build:*)"
     ],
     "deny": [],
     "ask": []

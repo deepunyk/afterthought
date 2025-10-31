@@ -114,6 +114,7 @@ pub async fn process_screenshot(
         &screenshot_id,
         &result.extracted_text,
         &result.category,
+        result.title.as_deref(),
     )
     .await
     .map_err(|e| format!("Failed to update screenshot: {}", e))?;
@@ -667,6 +668,161 @@ pub async fn get_screenshot_notes(
     db.get_screenshot_notes(&screenshot_id)
         .await
         .map_err(|e| format!("Failed to get screenshot notes: {}", e))
+}
+
+#[tauri::command]
+pub async fn update_screenshot_title(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    screenshot_id: String,
+    title: String,
+) -> Result<(), String> {
+    let db = state.db.lock().await;
+
+    db.update_screenshot_title(&screenshot_id, &title)
+        .await
+        .map_err(|e| format!("Failed to update screenshot title: {}", e))?;
+
+    drop(db);
+
+    // Emit event to refresh UI
+    if let Err(e) = app.emit("screenshot-updated", &screenshot_id) {
+        tracing::warn!("Failed to emit screenshot-updated event: {}", e);
+    }
+
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn update_screenshot_category(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    screenshot_id: String,
+    category: String,
+) -> Result<(), String> {
+    let db = state.db.lock().await;
+
+    // Get the screenshot to check its current state
+    let screenshot = db.get_screenshot_by_id(&screenshot_id)
+        .await
+        .map_err(|e| format!("Failed to get screenshot: {}", e))?
+        .ok_or_else(|| "Screenshot not found".to_string())?;
+
+    // Update the category
+    db.update_screenshot_category(&screenshot_id, &category)
+        .await
+        .map_err(|e| format!("Failed to update screenshot category: {}", e))?;
+
+    // Check if the new category creates tasks
+    let task_creating_categories = db
+        .get_task_creating_categories()
+        .await
+        .map_err(|e| format!("Failed to get task creating categories: {}", e))?;
+
+    let should_create_tasks = task_creating_categories.contains(&category);
+
+    if should_create_tasks {
+        // Check if there are already tasks for this screenshot
+        let existing_tasks = db.get_tasks(None, 10000, 0)
+            .await
+            .map_err(|e| format!("Failed to get tasks: {}", e))?;
+
+        let screenshot_has_tasks = existing_tasks
+            .iter()
+            .any(|t| t.screenshot_id.as_deref() == Some(screenshot_id.as_str()));
+
+        // Only create tasks if the screenshot doesn't have any tasks yet
+        if !screenshot_has_tasks {
+            tracing::info!("Re-analyzing screenshot with AI for category '{}' to create proper tasks", category);
+
+            // Get API key from settings
+            let settings = db
+                .get_settings()
+                .await
+                .map_err(|e| format!("Failed to get settings: {}", e))?;
+
+            let api_key = settings
+                .openai_api_key
+                .ok_or_else(|| "OpenAI API key not configured".to_string())?;
+
+            // Get all custom categories for AI analysis
+            let custom_categories = db
+                .get_custom_categories()
+                .await
+                .map_err(|e| format!("Failed to get custom categories: {}", e))?;
+
+            // Convert to format needed by AI client
+            let categories: Vec<(String, String, bool)> = custom_categories.iter()
+                .map(|c| (c.name.clone(), c.prompt.clone(), c.creates_tasks))
+                .collect();
+
+            // Get user notes for this screenshot (if any)
+            let user_notes = db.get_screenshot_notes(&screenshot_id)
+                .await
+                .ok()
+                .flatten();
+
+            drop(db); // Release lock before AI call
+
+            // Create AI client and re-analyze the screenshot
+            let ai_client = AIClient::new(api_key)
+                .map_err(|e| format!("Failed to create AI client: {}", e))?;
+
+            let image_path = PathBuf::from(&screenshot.file_path);
+            let result = ai_client
+                .analyze_screenshot(&image_path, &categories, user_notes.as_deref())
+                .await
+                .map_err(|e| format!("Failed to analyze screenshot: {}", e))?;
+
+            // Re-acquire lock to insert tasks
+            let db = state.db.lock().await;
+
+            // Insert tasks from AI analysis
+            if result.tasks.is_empty() {
+                tracing::info!("AI found no tasks, creating default task for screenshot");
+                db.insert_task(
+                    Some(&screenshot_id),
+                    &format!("Review: {}", screenshot.filename),
+                    Some(&result.extracted_text),
+                    Some(&category),
+                    Some(0.5),
+                )
+                .await
+                .map_err(|e| format!("Failed to insert default task: {}", e))?;
+            } else {
+                for task in &result.tasks {
+                    db.insert_task_with_reminder_and_priority(
+                        Some(&screenshot_id),
+                        &task.title,
+                        task.description.as_deref(),
+                        Some(&category),
+                        Some(task.confidence),
+                        task.reminder_at.as_deref(),
+                        task.priority,
+                    )
+                    .await
+                    .map_err(|e| format!("Failed to insert task: {}", e))?;
+                }
+            }
+
+            tracing::info!("✅ Created {} task(s) for screenshot {} in category {}",
+                if result.tasks.is_empty() { 1 } else { result.tasks.len() },
+                screenshot_id,
+                category
+            );
+        } else {
+            tracing::info!("Screenshot {} already has tasks, skipping task creation", screenshot_id);
+        }
+    } else {
+        tracing::info!("Category '{}' does not create tasks, skipping task creation", category);
+    }
+
+    // Emit event to refresh UI
+    if let Err(e) = app.emit("screenshot-category-updated", &screenshot_id) {
+        tracing::warn!("Failed to emit screenshot-category-updated event: {}", e);
+    }
+
+    Ok(())
 }
 
 #[derive(Serialize)]

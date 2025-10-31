@@ -55,6 +55,7 @@ pub struct AnalysisResult {
     pub category: String,
     pub tasks: Vec<TaskItem>,
     pub summary: Option<String>,
+    pub title: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -73,6 +74,7 @@ impl Default for AnalysisResult {
             category: "other".to_string(),
             tasks: Vec::new(),
             summary: None,
+            title: None,
         }
     }
 }
@@ -161,6 +163,7 @@ Respond ONLY with valid JSON in this exact format:
 {{
   "extracted_text": "All visible text here...",
   "category": "{}",
+  "title": "Short descriptive title for the screenshot",
   "summary": "Brief description of the screenshot",
   "tasks": [
     {{
@@ -178,10 +181,18 @@ Rules:
 - category: Must be one of: {}
   Categories explained:
 {}
+- title: Create a short (3-8 words), descriptive title for this screenshot. Make it specific and meaningful.
+  Examples:
+  * "Login page bug in production"
+  * "Q4 roadmap planning notes"
+  * "Customer feedback on checkout flow"
+  * "API rate limiting issue"
+  * "Meeting notes from product sync"
+  If the screenshot has an obvious subject or topic, use that. Avoid generic titles like "Screenshot" or "Image".
 - summary: One sentence describing what the screenshot shows
 - tasks: Include ONE task maximum. Combine multiple related items into a single comprehensive task with a detailed description listing all items.
   Example: If screenshot shows "Fix bug #123, Update docs, Review PR" → Create ONE task: "Complete development tasks" with description listing all three items.
-- title: Create a clear, actionable task title. **If the image includes an author name (e.g., in a comment, message, or post), include the author's name in the title when relevant.**
+- tasks[].title: Create a clear, actionable task title. **If the image includes an author name (e.g., in a comment, message, or post), include the author's name in the title when relevant.**
   Examples:
   * "Review feedback from Sarah on pricing page"
   * "Respond to John's bug report about checkout"

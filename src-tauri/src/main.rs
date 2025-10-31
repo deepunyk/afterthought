@@ -70,6 +70,8 @@ async fn main() {
             commands::delete_custom_category,
             commands::update_screenshot_notes,
             commands::get_screenshot_notes,
+            commands::update_screenshot_title,
+            commands::update_screenshot_category,
             commands::search_screenshots,
             commands::get_task_by_id,
             commands::add_pending_screenshot_to_vault,

@@ -27,6 +27,7 @@ pub struct Screenshot {
     pub category: Option<String>,
     pub source: String,
     pub user_notes: Option<String>,
+    pub title: Option<String>,
     pub created_at: String,
 }
 
@@ -348,6 +349,26 @@ impl Database {
             tracing::info!("Successfully added 'onboarding_completed' column");
         }
 
+        // Migration: Add title column to screenshots if it doesn't exist
+        let title_column_exists: bool = sqlx::query_scalar(
+            "SELECT COUNT(*) > 0 FROM pragma_table_info('screenshots') WHERE name='title'"
+        )
+        .fetch_one(pool)
+        .await?;
+
+        if !title_column_exists {
+            tracing::info!("Adding 'title' column to screenshots table");
+            sqlx::query(
+                r#"
+                ALTER TABLE screenshots
+                ADD COLUMN title TEXT
+                "#
+            )
+            .execute(pool)
+            .await?;
+            tracing::info!("Successfully added 'title' column to screenshots");
+        }
+
         // Migration: Remove category CHECK constraint to support custom categories
         // SQLite doesn't support dropping constraints, so we need to recreate the table
         // Check if constraint exists by examining the table schema
@@ -653,7 +674,7 @@ impl Database {
         let rows = sqlx::query(
             r#"
             SELECT id, file_path, filename, file_size_bytes, taken_at, status,
-                   extracted_text, category, source, user_notes, created_at
+                   extracted_text, category, source, user_notes, title, created_at
             FROM screenshots
             WHERE NOT is_archived AND source = 'watcher'
             ORDER BY taken_at DESC
@@ -677,6 +698,7 @@ impl Database {
             category: row.get("category"),
             source: row.get("source"),
             user_notes: row.get("user_notes"),
+            title: row.get("title"),
             created_at: row.get("created_at"),
         }).collect();
 
@@ -688,12 +710,14 @@ impl Database {
         screenshot_id: &str,
         extracted_text: &str,
         category: &str,
+        title: Option<&str>,
     ) -> Result<()> {
         match sqlx::query(
             r#"
             UPDATE screenshots
             SET extracted_text = ?,
                 category = ?,
+                title = ?,
                 status = 'processed',
                 processed_at = CURRENT_TIMESTAMP,
                 updated_at = CURRENT_TIMESTAMP
@@ -702,6 +726,7 @@ impl Database {
         )
         .bind(extracted_text)
         .bind(category)
+        .bind(title)
         .bind(screenshot_id)
         .execute(&self.pool)
         .await {
@@ -718,7 +743,7 @@ impl Database {
         let rows = sqlx::query(
             r#"
             SELECT id, file_path, filename, file_size_bytes, taken_at, status,
-                   extracted_text, category, source, user_notes, created_at
+                   extracted_text, category, source, user_notes, title, created_at
             FROM screenshots
             WHERE status = 'pending_ai' AND source = 'watcher'
             ORDER BY taken_at DESC
@@ -741,6 +766,7 @@ impl Database {
             category: row.get("category"),
             source: row.get("source"),
             user_notes: row.get("user_notes"),
+            title: row.get("title"),
             created_at: row.get("created_at"),
         }).collect();
 
@@ -1273,6 +1299,91 @@ impl Database {
         Ok(())
     }
 
+    /// Update screenshot category
+    pub async fn update_screenshot_category(
+        &self,
+        screenshot_id: &str,
+        category: &str,
+    ) -> Result<()> {
+        sqlx::query(
+            r#"
+            UPDATE screenshots
+            SET category = ?,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+            "#
+        )
+        .bind(category)
+        .bind(screenshot_id)
+        .execute(&self.pool)
+        .await
+        .context("Failed to update screenshot category")?;
+
+        tracing::info!("Updated category for screenshot {} to: {}", screenshot_id, category);
+
+        Ok(())
+    }
+
+    /// Update screenshot title
+    pub async fn update_screenshot_title(
+        &self,
+        screenshot_id: &str,
+        title: &str,
+    ) -> Result<()> {
+        sqlx::query(
+            r#"
+            UPDATE screenshots
+            SET title = ?,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+            "#
+        )
+        .bind(title)
+        .bind(screenshot_id)
+        .execute(&self.pool)
+        .await
+        .context("Failed to update screenshot title")?;
+
+        tracing::info!("Updated title for screenshot {} to: {}", screenshot_id, title);
+
+        Ok(())
+    }
+
+    /// Get screenshot by ID
+    pub async fn get_screenshot_by_id(&self, screenshot_id: &str) -> Result<Option<Screenshot>> {
+        let row = sqlx::query(
+            r#"
+            SELECT id, file_path, filename, file_size_bytes, taken_at, status,
+                   extracted_text, category, source, user_notes, title, created_at
+            FROM screenshots
+            WHERE id = ?
+            "#
+        )
+        .bind(screenshot_id)
+        .fetch_optional(&self.pool)
+        .await
+        .context("Failed to fetch screenshot")?;
+
+        if let Some(row) = row {
+            Ok(Some(Screenshot {
+                id: row.get("id"),
+                file_path: row.get("file_path"),
+                filename: row.get("filename"),
+                file_size_bytes: row.get("file_size_bytes"),
+                taken_at: row.get("taken_at"),
+                status: row.get("status"),
+                extracted_text: row.get("extracted_text"),
+                category: row.get("category"),
+                source: row.get("source"),
+                user_notes: row.get("user_notes"),
+                title: row.get("title"),
+                created_at: row.get("created_at"),
+            }))
+        } else {
+            Ok(None)
+        }
+    }
+
     /// Get comprehensive text for a screenshot (for embedding generation)
     /// Includes: extracted_text + user_notes + task titles and descriptions
     pub async fn get_screenshot_searchable_text(&self, screenshot_id: &str) -> Result<String> {
@@ -1412,7 +1523,7 @@ impl Database {
         let screenshot_rows = sqlx::query(
             r#"
             SELECT id, file_path, filename, file_size_bytes, taken_at, status,
-                   extracted_text, category, source, user_notes, created_at
+                   extracted_text, category, source, user_notes, title, created_at
             FROM screenshots
             WHERE NOT is_archived
               AND (
@@ -1445,6 +1556,7 @@ impl Database {
             category: row.get("category"),
             source: row.get("source"),
             user_notes: row.get("user_notes"),
+            title: row.get("title"),
             created_at: row.get("created_at"),
         }).collect();
 
@@ -1466,7 +1578,7 @@ impl Database {
                 let query_str = format!(
                     r#"
                     SELECT id, file_path, filename, file_size_bytes, taken_at, status,
-                           extracted_text, category, source, user_notes, created_at
+                           extracted_text, category, source, user_notes, title, created_at
                     FROM screenshots
                     WHERE id IN ({}) AND NOT is_archived
                     ORDER BY taken_at DESC
@@ -1495,6 +1607,7 @@ impl Database {
                             category: row.get("category"),
                             source: row.get("source"),
                             user_notes: row.get("user_notes"),
+                            title: row.get("title"),
                             created_at: row.get("created_at"),
                         });
                     }
@@ -1514,7 +1627,7 @@ impl Database {
         let rows = sqlx::query(
             r#"
             SELECT s.id, s.file_path, s.filename, s.file_size_bytes, s.taken_at, s.status,
-                   s.extracted_text, s.category, s.source, s.user_notes, s.created_at,
+                   s.extracted_text, s.category, s.source, s.user_notes, s.title, s.created_at,
                    e.embedding_data
             FROM screenshots s
             INNER JOIN screenshot_embeddings e ON s.id = e.screenshot_id
@@ -1540,6 +1653,7 @@ impl Database {
                 category: row.get("category"),
                 source: row.get("source"),
                 user_notes: row.get("user_notes"),
+                title: row.get("title"),
                 created_at: row.get("created_at"),
             };
 

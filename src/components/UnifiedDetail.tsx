@@ -16,6 +16,7 @@ interface Screenshot {
   extracted_text: string | null;
   category: string | null;
   user_notes?: string | null;
+  title?: string | null;
 }
 
 interface Task {
@@ -50,7 +51,6 @@ interface UnifiedDetailProps {
 export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext, onPrev, hasNext = false, hasPrev = false, onTaskClick }: UnifiedDetailProps) {
   const [relatedScreenshot, setRelatedScreenshot] = useState<Screenshot | null>(null);
   const [relatedTasks, setRelatedTasks] = useState<Task[]>(tasks || []);
-  const [loading, setLoading] = useState(false);
   const [notes, setNotes] = useState<string>("");
   const [isEditingNotes, setIsEditingNotes] = useState(false);
   const [savingNotes, setSavingNotes] = useState(false);
@@ -70,6 +70,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
   const [isEditingDescription, setIsEditingDescription] = useState(false);
   const [isEditingDueDate, setIsEditingDueDate] = useState(false);
   const [isEditingReminder, setIsEditingReminder] = useState(false);
+  const [isEditingScreenshotTitle, setIsEditingScreenshotTitle] = useState(false);
 
   // Saving states
   const [savingTitle, setSavingTitle] = useState(false);
@@ -79,8 +80,14 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
   const [savingCategory, setSavingCategory] = useState(false);
   const [savingDueDate, setSavingDueDate] = useState(false);
   const [savingReminder, setSavingReminder] = useState(false);
+  const [savingScreenshotCategory, setSavingScreenshotCategory] = useState(false);
+  const [savingScreenshotTitle, setSavingScreenshotTitle] = useState(false);
   const [expandedScreenshot, setExpandedScreenshot] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
+
+  // Screenshot editing state
+  const [editedScreenshotCategory, setEditedScreenshotCategory] = useState<string>("");
+  const [editedScreenshotTitle, setEditedScreenshotTitle] = useState<string>("");
 
   // Confirm dialog state
   const [confirmDialog, setConfirmDialog] = useState<{
@@ -117,11 +124,13 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
     }
   }, [screenshot, tasks]);
 
-  // Load screenshot notes
+  // Load screenshot notes, category, and title
   useEffect(() => {
     const currentScreenshot = screenshot || relatedScreenshot;
     if (currentScreenshot) {
       setNotes(currentScreenshot.user_notes || "");
+      setEditedScreenshotCategory(currentScreenshot.category || "");
+      setEditedScreenshotTitle(currentScreenshot.title || currentScreenshot.filename || "");
     }
   }, [screenshot, relatedScreenshot]);
 
@@ -176,9 +185,21 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
       }
     });
 
+    // Listen for screenshot category updates
+    const screenshotCategoryUpdateUnlisten = listen("screenshot-category-updated", async () => {
+      console.log("UnifiedDetail: screenshot-category-updated event received");
+
+      // Refresh related tasks in case a task was created
+      const currentScreenshot = screenshot || relatedScreenshot;
+      if (currentScreenshot) {
+        loadRelatedTasks(currentScreenshot.id);
+      }
+    });
+
     return () => {
       categoryUpdateUnlisten.then((fn) => fn());
       taskUpdateUnlisten.then((fn) => fn());
+      screenshotCategoryUpdateUnlisten.then((fn) => fn());
     };
   }, [task, isEditingTitle, isEditingDescription, isEditingDueDate, isEditingReminder, justSaved]);
 
@@ -305,7 +326,6 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
   }, [onClose, isEditingNotes, isEditingTitle, isEditingDescription, isEditingDueDate, isEditingReminder, notes, editedTitle, editedDescription, editedStatus, editedPriority, editedCategory, editedDueDate, editedReminderAt, onNext, onPrev, hasNext, hasPrev, primaryTask, expandedScreenshot, task, confirmDialog.isOpen]);
 
   const loadRelatedScreenshot = async (screenshotId: string) => {
-    setLoading(true);
     try {
       const screenshots = await invoke<Screenshot[]>("get_screenshots", {
         limit: 10000,
@@ -315,13 +335,10 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
       setRelatedScreenshot(found || null);
     } catch (error) {
       console.error("Failed to load screenshot:", error);
-    } finally {
-      setLoading(false);
     }
   };
 
   const loadRelatedTasks = async (screenshotId: string) => {
-    setLoading(true);
     try {
       const allTasks = await invoke<Task[]>("get_tasks", {
         status: null,
@@ -332,8 +349,6 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
       setRelatedTasks(found);
     } catch (error) {
       console.error("Failed to load tasks:", error);
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -382,6 +397,36 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
       });
     } finally {
       setSavingNotes(false);
+    }
+  };
+
+  const saveScreenshotTitle = async () => {
+    const currentScreenshot = screenshot || relatedScreenshot;
+    if (!currentScreenshot) return;
+
+    setSavingScreenshotTitle(true);
+    try {
+      await invoke("update_screenshot_title", {
+        screenshotId: currentScreenshot.id,
+        title: editedScreenshotTitle,
+      });
+
+      // Update local screenshot object to reflect changes immediately
+      currentScreenshot.title = editedScreenshotTitle;
+
+      // If we're using relatedScreenshot, update that state too
+      if (relatedScreenshot) {
+        setRelatedScreenshot({ ...relatedScreenshot, title: editedScreenshotTitle });
+      }
+
+      setIsEditingScreenshotTitle(false);
+      setJustSaved(true);
+      setTimeout(() => setJustSaved(false), 1000);
+    } catch (error) {
+      console.error("Failed to save screenshot title:", error);
+      alert(`Failed to save title: ${error}`);
+    } finally {
+      setSavingScreenshotTitle(false);
     }
   };
 
@@ -507,13 +552,17 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
   const displayScreenshot = screenshot || relatedScreenshot;
   const displayTasks = relatedTasks.length > 0 ? relatedTasks : (task ? [task] : []);
 
+  // Determine modal width upfront to prevent resize glitch
+  // Use wide layout if: we have a screenshot prop, OR task has a screenshot_id (even if not loaded yet)
+  const shouldUseWideLayout = screenshot || (task && task.screenshot_id);
+
   return (
     <div
-      className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+      className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4"
       onClick={onClose}
     >
       <div
-        className={`bg-bg-elevated border border-border-emphasis rounded-2xl shadow-modal w-full max-h-[90vh] overflow-hidden flex flex-col ${displayScreenshot ? 'max-w-6xl' : 'max-w-3xl'}`}
+        className={`bg-bg-elevated border border-border-emphasis rounded-2xl shadow-modal w-full max-h-[90vh] overflow-hidden flex flex-col ${shouldUseWideLayout ? 'max-w-6xl' : 'max-w-3xl'}`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -532,12 +581,22 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
 
           {/* Center: Title */}
           <div className="flex-1 min-w-0">
+            {/* Task Title Editing */}
             {primaryTask && isEditingTitle ? (
               <div className="space-y-1">
                 <input
                   type="text"
                   value={editedTitle}
                   onChange={(e) => setEditedTitle(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      saveTitle();
+                    } else if (e.key === "Escape") {
+                      setEditedTitle(task?.title || "");
+                      setIsEditingTitle(false);
+                    }
+                  }}
+                  onBlur={saveTitle}
                   placeholder="Task title"
                   className="w-full px-2 py-1 bg-bg-primary border border-accent rounded text-lg font-semibold text-text-primary placeholder:text-text-placeholder focus:outline-none focus:ring-2 focus:ring-accent/20"
                   autoFocus
@@ -547,28 +606,69 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                   {savingTitle ? "Saving..." : "Enter to save, Esc to cancel"}
                 </p>
               </div>
-            ) : (
+            ) : primaryTask ? (
               <div
                 onClick={(e) => {
-                  if (primaryTask) {
-                    e.stopPropagation();
-                    setIsEditingTitle(true);
-                  }
+                  e.stopPropagation();
+                  setIsEditingTitle(true);
                 }}
-                className={`${primaryTask ? 'cursor-pointer hover:opacity-70 transition-opacity' : ''}`}
-                title={primaryTask ? "Click to edit title" : undefined}
+                className="cursor-pointer hover:opacity-70 transition-opacity"
+                title="Click to edit title"
               >
                 <h2 className="text-xl font-semibold text-text-primary truncate">
-                  {primaryTask ? primaryTask.title : displayScreenshot?.filename || "Details"}
+                  {primaryTask.title}
                 </h2>
                 <p className="text-sm text-text-tertiary mt-1">
-                  {primaryTask
-                    ? formatHumanFriendlyDate(primaryTask.created_at)
-                    : displayScreenshot
-                      ? formatHumanFriendlyDate(displayScreenshot.taken_at)
-                      : ""}
+                  {formatHumanFriendlyDate(primaryTask.created_at)}
                 </p>
               </div>
+            ) : null}
+
+            {/* Screenshot Title Editing */}
+            {!primaryTask && displayScreenshot && (
+              <>
+                {isEditingScreenshotTitle ? (
+                  <div className="space-y-1">
+                    <input
+                      type="text"
+                      value={editedScreenshotTitle}
+                      onChange={(e) => setEditedScreenshotTitle(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          saveScreenshotTitle();
+                        } else if (e.key === "Escape") {
+                          setEditedScreenshotTitle(displayScreenshot.title || displayScreenshot.filename || "");
+                          setIsEditingScreenshotTitle(false);
+                        }
+                      }}
+                      onBlur={saveScreenshotTitle}
+                      placeholder="Screenshot title"
+                      className="w-full px-2 py-1 bg-bg-primary border border-accent rounded text-lg font-semibold text-text-primary placeholder:text-text-placeholder focus:outline-none focus:ring-2 focus:ring-accent/20"
+                      autoFocus
+                      disabled={savingScreenshotTitle}
+                    />
+                    <p className="text-xs text-text-tertiary">
+                      {savingScreenshotTitle ? "Saving..." : "Enter to save, Esc to cancel"}
+                    </p>
+                  </div>
+                ) : (
+                  <div
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setIsEditingScreenshotTitle(true);
+                    }}
+                    className="cursor-pointer hover:opacity-70 transition-opacity"
+                    title="Click to edit title"
+                  >
+                    <h2 className="text-xl font-semibold text-text-primary truncate">
+                      {displayScreenshot.title || displayScreenshot.filename}
+                    </h2>
+                    <p className="text-sm text-text-tertiary mt-1">
+                      {formatHumanFriendlyDate(displayScreenshot.taken_at)}
+                    </p>
+                  </div>
+                )}
+              </>
             )}
           </div>
 
@@ -628,7 +728,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
 
         {/* Content (scrollable) */}
         <div className="flex-1 overflow-y-auto">
-          <div className={`p-6 ${displayScreenshot ? 'grid grid-cols-1 lg:grid-cols-2 gap-6' : ''}`}>
+          <div className={`p-6 ${shouldUseWideLayout ? 'grid grid-cols-1 lg:grid-cols-2 gap-6' : ''}`}>
             {/* Screenshot Column */}
             {displayScreenshot && (
               <div>
@@ -712,6 +812,75 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                       )}
                     </div>
                   )}
+                </div>
+
+                {/* Screenshot Category */}
+                <div className="mt-4">
+                  <span className="text-xs text-text-tertiary block mb-1">
+                    Category
+                    {savingScreenshotCategory && (
+                      <span className="ml-2 text-xs text-text-tertiary font-normal">
+                        (Saving...)
+                      </span>
+                    )}
+                  </span>
+                  <select
+                    value={editedScreenshotCategory}
+                    onChange={async (e) => {
+                      const newCategory = e.target.value;
+                      setEditedScreenshotCategory(newCategory);
+                      // Save immediately on selection
+                      if (!displayScreenshot) return;
+                      setSavingScreenshotCategory(true);
+                      try {
+                        await invoke("update_screenshot_category", {
+                          screenshotId: displayScreenshot.id,
+                          category: newCategory || null,
+                        });
+                        // Update the screenshot object
+                        displayScreenshot.category = newCategory || null;
+                        setJustSaved(true);
+                        setTimeout(() => setJustSaved(false), 1000);
+                      } catch (error) {
+                        console.error("Failed to save screenshot category:", error);
+                        alert(`Failed to save category: ${error}`);
+                      } finally {
+                        setSavingScreenshotCategory(false);
+                      }
+                    }}
+                    className="text-sm cursor-pointer w-full px-3 py-2.5 rounded-lg border font-medium transition-all focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:opacity-50 capitalize appearance-none bg-no-repeat bg-right pr-8"
+                    style={
+                      editedScreenshotCategory
+                        ? (() => {
+                            const categoryObj = getCategoryByName(editedScreenshotCategory);
+                            const bgColor = categoryObj?.color || "#6b7280";
+                            return {
+                              backgroundColor: `${bgColor}15`,
+                              borderColor: `${bgColor}40`,
+                              color: bgColor,
+                              backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23666' d='M2.5 4.5L6 8l3.5-3.5'/%3E%3C/svg%3E")`,
+                              backgroundPosition: 'right 0.75rem center',
+                              backgroundSize: '12px 12px'
+                            };
+                          })()
+                        : {
+                            backgroundColor: 'var(--color-bg-tertiary)',
+                            borderColor: 'var(--color-border-subtle)',
+                            color: 'var(--color-text-primary)',
+                            backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23666' d='M2.5 4.5L6 8l3.5-3.5'/%3E%3C/svg%3E")`,
+                            backgroundPosition: 'right 0.75rem center',
+                            backgroundSize: '12px 12px'
+                          }
+                    }
+                    disabled={savingScreenshotCategory}
+                  >
+                    <option value="">None</option>
+                    {categories.map((cat: any) => (
+                      <option key={cat.id} value={cat.name}>
+                        {cat.name}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 {/* Extracted Text */}
@@ -1214,9 +1383,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                 </>
               )}
 
-              {loading && (
-                <div className="text-center text-text-tertiary text-sm">Loading...</div>
-              )}
+              {/* Removed loading indicator - data loads quickly in the background */}
             </div>
           </div>
         </div>

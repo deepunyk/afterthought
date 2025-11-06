@@ -464,16 +464,16 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
                   id="model"
                   value={selectedModel}
                   onChange={(e) => handleModelChange(e.target.value)}
-                  className="input"
+                  className="input-select"
                 >
-                  <option value="gpt-5-nano">GPT-5 Nano - Latest & most cost-efficient (default)</option>
-                  <option value="gpt-4o-mini">GPT-4o Mini - Fast & reliable</option>
-                  <option value="gpt-4.1-mini">GPT-4.1 Mini - Enhanced performance</option>
+                  <option value="gpt-5-nano">GPT-5 Nano (Default)</option>
+                  <option value="gpt-4o-mini">GPT-4o Mini</option>
+                  <option value="gpt-4.1-mini">GPT-4.1 Mini</option>
                 </select>
                 <p className="text-xs text-text-tertiary mt-2">
-                  {selectedModel === "gpt-5-nano" && "⚡ Latest model with best cost efficiency ($0.05/1M input, $0.40/1M output). Excellent for everyday use with state-of-the-art performance."}
-                  {selectedModel === "gpt-4o-mini" && "🔄 Proven reliable model. Fast processing with good quality. Well-tested for screenshot analysis."}
-                  {selectedModel === "gpt-4.1-mini" && "🚀 Enhanced GPT-4.1 model with 50% lower latency. Better at reasoning tasks and vision analysis. 1M token context."}
+                  {selectedModel === "gpt-5-nano" && "Latest model with best cost efficiency. $0.05/1M input, $0.40/1M output."}
+                  {selectedModel === "gpt-4o-mini" && "Proven reliable. Fast processing with good quality for screenshot analysis."}
+                  {selectedModel === "gpt-4.1-mini" && "Enhanced performance with 50% lower latency. 1M token context."}
                 </p>
               </div>
             </div>

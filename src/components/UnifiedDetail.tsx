@@ -6,35 +6,15 @@ import ConfirmDialog from "./ConfirmDialog";
 import { renderMarkdownWithLinks, linkifyText } from "../utils/linkify";
 import { formatHumanFriendlyDate, formatHumanFriendlyDateTime } from "../utils/dateUtils";
 import { open } from "@tauri-apps/plugin-shell";
-
-interface Screenshot {
-  id: string;
-  filename: string;
-  file_path: string;
-  taken_at: string;
-  status: string;
-  extracted_text: string | null;
-  category: string | null;
-  user_notes?: string | null;
-  title?: string | null;
-}
-
-interface Task {
-  id: string;
-  screenshot_id: string | null;
-  title: string;
-  description: string | null;
-  category: string | null;
-  due_date: string | null;
-  reminder_at: string | null;
-  reminder_sent: boolean;
-  status: string;
-  completed_at: string | null;
-  priority: number;
-  ai_confidence: number | null;
-  ai_extracted: boolean;
-  created_at: string;
-}
+import { Screenshot, Task, CustomCategory } from "../types";
+import { getPriorityBadge } from "../utils/taskHelpers";
+import { getCategoryByName } from "../utils/categoryHelpers";
+import {
+  EVENTS,
+  DEFAULT_TASK_LIMIT,
+  DEFAULT_OFFSET,
+  AUTO_SAVE_FEEDBACK_DURATION_MS,
+} from "../constants";
 
 interface UnifiedDetailProps {
   screenshot?: Screenshot | null;
@@ -63,7 +43,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
   const [editedCategory, setEditedCategory] = useState("");
   const [editedDueDate, setEditedDueDate] = useState<string | null>(null);
   const [editedReminderAt, setEditedReminderAt] = useState<string | null>(null);
-  const [categories, setCategories] = useState<any[]>([]);
+  const [categories, setCategories] = useState<CustomCategory[]>([]);
 
   // Individual field editing states for inline editing (only for text fields and date/reminder pickers)
   const [isEditingTitle, setIsEditingTitle] = useState(false);
@@ -139,18 +119,24 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
     loadCategories();
 
     // Listen for category updates
-    const categoryUpdateUnlisten = listen("categories-updated", () => {
-      console.log("UnifiedDetail: categories-updated event received");
+    const categoryUpdateUnlisten = listen(EVENTS.CATEGORIES_UPDATED, () => {
+      if (import.meta.env.DEV) {
+        console.log("UnifiedDetail: categories-updated event received");
+      }
       loadCategories();
     });
 
     // Listen for task updates to refresh the current task if it was updated elsewhere
-    const taskUpdateUnlisten = listen("task-updated", async () => {
-      console.log("UnifiedDetail: task-updated event received, justSaved:", justSaved);
+    const taskUpdateUnlisten = listen(EVENTS.TASK_UPDATED, async () => {
+      if (import.meta.env.DEV) {
+        console.log("UnifiedDetail: task-updated event received, justSaved:", justSaved);
+      }
 
       // Skip refresh if we just saved (to prevent overwriting local changes)
       if (justSaved) {
-        console.log("Skipping refresh because we just saved");
+        if (import.meta.env.DEV) {
+          console.log("Skipping refresh because we just saved");
+        }
         return;
       }
 
@@ -161,8 +147,8 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
         try {
           const allTasks = await invoke<Task[]>("get_tasks", {
             status: null,
-            limit: 10000,
-            offset: 0,
+            limit: DEFAULT_TASK_LIMIT,
+            offset: DEFAULT_OFFSET,
           });
           const updatedTask = allTasks.find((t) => t.id === task.id);
 
@@ -186,8 +172,10 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
     });
 
     // Listen for screenshot category updates
-    const screenshotCategoryUpdateUnlisten = listen("screenshot-category-updated", async () => {
-      console.log("UnifiedDetail: screenshot-category-updated event received");
+    const screenshotCategoryUpdateUnlisten = listen(EVENTS.SCREENSHOT_CATEGORY_UPDATED, async () => {
+      if (import.meta.env.DEV) {
+        console.log("UnifiedDetail: screenshot-category-updated event received");
+      }
 
       // Refresh related tasks in case a task was created
       const currentScreenshot = screenshot || relatedScreenshot;
@@ -352,21 +340,6 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
     }
   };
 
-  const getCategoryByName = (categoryName: string | null) => {
-    if (!categoryName) return undefined;
-    return categories.find(cat => cat.name === categoryName);
-  };
-
-  const getPriorityBadge = (priority: number) => {
-    const badges = {
-      0: { text: "None", className: "bg-priority-none/10 text-priority-none" },
-      1: { text: "Low", className: "bg-priority-low/10 text-priority-low" },
-      2: { text: "Med", className: "bg-priority-medium/10 text-priority-medium" },
-      3: { text: "High", className: "bg-priority-high/10 text-priority-high" },
-    };
-    return badges[priority as keyof typeof badges] || badges[0];
-  };
-
   const saveNotes = async () => {
     const currentScreenshot = screenshot || relatedScreenshot;
     if (!currentScreenshot) return;
@@ -421,10 +394,17 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
 
       setIsEditingScreenshotTitle(false);
       setJustSaved(true);
-      setTimeout(() => setJustSaved(false), 1000);
+      setTimeout(() => setJustSaved(false), AUTO_SAVE_FEEDBACK_DURATION_MS);
     } catch (error) {
-      console.error("Failed to save screenshot title:", error);
-      alert(`Failed to save title: ${error}`);
+      if (import.meta.env.DEV) {
+        console.error("Failed to save screenshot title:", error);
+      }
+      setConfirmDialog({
+        isOpen: true,
+        title: "Error",
+        message: `Failed to save title: ${error}`,
+        onConfirm: () => setConfirmDialog(prev => ({ ...prev, isOpen: false })),
+      });
     } finally {
       setSavingScreenshotTitle(false);
     }
@@ -447,9 +427,11 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
       task.title = editedTitle;
       setJustSaved(true);
       setIsEditingTitle(false);
-      setTimeout(() => setJustSaved(false), 1000);
+      setTimeout(() => setJustSaved(false), AUTO_SAVE_FEEDBACK_DURATION_MS);
     } catch (error) {
-      console.error("Failed to save title:", error);
+      if (import.meta.env.DEV) {
+        console.error("Failed to save title:", error);
+      }
       setConfirmDialog({
         isOpen: true,
         title: "Error",
@@ -478,9 +460,11 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
       task.description = editedDescription || null;
       setJustSaved(true);
       setIsEditingDescription(false);
-      setTimeout(() => setJustSaved(false), 1000);
+      setTimeout(() => setJustSaved(false), AUTO_SAVE_FEEDBACK_DURATION_MS);
     } catch (error) {
-      console.error("Failed to save description:", error);
+      if (import.meta.env.DEV) {
+        console.error("Failed to save description:", error);
+      }
       setConfirmDialog({
         isOpen: true,
         title: "Error",
@@ -506,7 +490,9 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
       // Update local task object
       task.status = newStatus;
     } catch (error) {
-      console.error("Failed to toggle task status:", error);
+      if (import.meta.env.DEV) {
+        console.error("Failed to toggle task status:", error);
+      }
       setConfirmDialog({
         isOpen: true,
         title: "Error",
@@ -520,19 +506,29 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
   useEffect(() => {
     const handleLinkClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement;
-      console.log("Click detected on:", target.tagName, target.className);
+      if (import.meta.env.DEV) {
+        console.log("Click detected on:", target.tagName, target.className);
+      }
 
       if (target.tagName === "A" && target.classList.contains("linkified-url")) {
         e.preventDefault();
         e.stopPropagation();
         const url = target.getAttribute("data-url");
-        console.log("Opening URL:", url);
+        if (import.meta.env.DEV) {
+          console.log("Opening URL:", url);
+        }
 
         if (url) {
           open(url)
-            .then(() => console.log("URL opened successfully"))
+            .then(() => {
+              if (import.meta.env.DEV) {
+                console.log("URL opened successfully");
+              }
+            })
             .catch((err) => {
-              console.error("Failed to open URL:", err);
+              if (import.meta.env.DEV) {
+                console.error("Failed to open URL:", err);
+              }
               setConfirmDialog({
                 isOpen: true,
                 title: "Error",
@@ -676,7 +672,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
           <div className="flex items-center gap-3 flex-shrink-0">
             {(primaryTask?.category || displayScreenshot?.category) && (() => {
               const categoryName = primaryTask?.category || displayScreenshot?.category || null;
-              const categoryObj = getCategoryByName(categoryName);
+              const categoryObj = getCategoryByName(categories, categoryName);
               const bgColor = categoryObj?.color || "#6b7280";
               return (
                 <span
@@ -840,10 +836,17 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                         // Update the screenshot object
                         displayScreenshot.category = newCategory || null;
                         setJustSaved(true);
-                        setTimeout(() => setJustSaved(false), 1000);
+                        setTimeout(() => setJustSaved(false), AUTO_SAVE_FEEDBACK_DURATION_MS);
                       } catch (error) {
-                        console.error("Failed to save screenshot category:", error);
-                        alert(`Failed to save category: ${error}`);
+                        if (import.meta.env.DEV) {
+                          console.error("Failed to save screenshot category:", error);
+                        }
+                        setConfirmDialog({
+                          isOpen: true,
+                          title: "Error",
+                          message: `Failed to save category: ${error}`,
+                          onConfirm: () => setConfirmDialog(prev => ({ ...prev, isOpen: false })),
+                        });
                       } finally {
                         setSavingScreenshotCategory(false);
                       }
@@ -852,7 +855,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                     style={
                       editedScreenshotCategory
                         ? (() => {
-                            const categoryObj = getCategoryByName(editedScreenshotCategory);
+                            const categoryObj = getCategoryByName(categories, editedScreenshotCategory);
                             const bgColor = categoryObj?.color || "#6b7280";
                             return {
                               backgroundColor: `${bgColor}15`,
@@ -1014,10 +1017,17 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                               });
                               task.status = newStatus;
                               setJustSaved(true);
-                              setTimeout(() => setJustSaved(false), 1000);
+                              setTimeout(() => setJustSaved(false), AUTO_SAVE_FEEDBACK_DURATION_MS);
                             } catch (error) {
-                              console.error("Failed to save status:", error);
-                              alert(`Failed to save status: ${error}`);
+                              if (import.meta.env.DEV) {
+                                console.error("Failed to save status:", error);
+                              }
+                              setConfirmDialog({
+                                isOpen: true,
+                                title: "Error",
+                                message: `Failed to save status: ${error}`,
+                                onConfirm: () => setConfirmDialog(prev => ({ ...prev, isOpen: false })),
+                              });
                             } finally {
                               setSavingStatus(false);
                             }
@@ -1070,10 +1080,17 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                               });
                               task.priority = newPriority;
                               setJustSaved(true);
-                              setTimeout(() => setJustSaved(false), 1000);
+                              setTimeout(() => setJustSaved(false), AUTO_SAVE_FEEDBACK_DURATION_MS);
                             } catch (error) {
-                              console.error("Failed to save priority:", error);
-                              alert(`Failed to save priority: ${error}`);
+                              if (import.meta.env.DEV) {
+                                console.error("Failed to save priority:", error);
+                              }
+                              setConfirmDialog({
+                                isOpen: true,
+                                title: "Error",
+                                message: `Failed to save priority: ${error}`,
+                                onConfirm: () => setConfirmDialog(prev => ({ ...prev, isOpen: false })),
+                              });
                             } finally {
                               setSavingPriority(false);
                             }
@@ -1130,10 +1147,17 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                               task.category = newCategory || null;
                               setEditedCategory(newCategory); // Keep state in sync
                               setJustSaved(true);
-                              setTimeout(() => setJustSaved(false), 1000);
+                              setTimeout(() => setJustSaved(false), AUTO_SAVE_FEEDBACK_DURATION_MS);
                             } catch (error) {
-                              console.error("Failed to save category:", error);
-                              alert(`Failed to save category: ${error}`);
+                              if (import.meta.env.DEV) {
+                                console.error("Failed to save category:", error);
+                              }
+                              setConfirmDialog({
+                                isOpen: true,
+                                title: "Error",
+                                message: `Failed to save category: ${error}`,
+                                onConfirm: () => setConfirmDialog(prev => ({ ...prev, isOpen: false })),
+                              });
                             } finally {
                               setSavingCategory(false);
                             }
@@ -1142,7 +1166,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                           style={
                             editedCategory
                               ? (() => {
-                                  const categoryObj = getCategoryByName(editedCategory);
+                                  const categoryObj = getCategoryByName(categories, editedCategory);
                                   const bgColor = categoryObj?.color || "#6b7280";
                                   return {
                                     backgroundColor: `${bgColor}15`,
@@ -1212,10 +1236,17 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                                 task.due_date = editedDueDate;
                                 setJustSaved(true);
                                 setIsEditingDueDate(false);
-                                setTimeout(() => setJustSaved(false), 1000);
+                                setTimeout(() => setJustSaved(false), AUTO_SAVE_FEEDBACK_DURATION_MS);
                               } catch (error) {
-                                console.error("Failed to save due date:", error);
-                                alert(`Failed to save due date: ${error}`);
+                                if (import.meta.env.DEV) {
+                                  console.error("Failed to save due date:", error);
+                                }
+                                setConfirmDialog({
+                                  isOpen: true,
+                                  title: "Error",
+                                  message: `Failed to save due date: ${error}`,
+                                  onConfirm: () => setConfirmDialog(prev => ({ ...prev, isOpen: false })),
+                                });
                               } finally {
                                 setSavingDueDate(false);
                               }
@@ -1280,10 +1311,17 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                                 task.reminder_at = editedReminderAt;
                                 setJustSaved(true);
                                 setIsEditingReminder(false);
-                                setTimeout(() => setJustSaved(false), 1000);
+                                setTimeout(() => setJustSaved(false), AUTO_SAVE_FEEDBACK_DURATION_MS);
                               } catch (error) {
-                                console.error("Failed to save reminder:", error);
-                                alert(`Failed to save reminder: ${error}`);
+                                if (import.meta.env.DEV) {
+                                  console.error("Failed to save reminder:", error);
+                                }
+                                setConfirmDialog({
+                                  isOpen: true,
+                                  title: "Error",
+                                  message: `Failed to save reminder: ${error}`,
+                                  onConfirm: () => setConfirmDialog(prev => ({ ...prev, isOpen: false })),
+                                });
                               } finally {
                                 setSavingReminder(false);
                               }

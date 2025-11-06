@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 const OPENAI_API_URL: &str = "https://api.openai.com/v1/chat/completions";
-const DEFAULT_MODEL: &str = "gpt-4o";
+const DEFAULT_MODEL: &str = "gpt-5-nano";
 
 #[derive(Debug, Serialize)]
 struct OpenAIRequest {
@@ -86,7 +86,7 @@ pub struct AIClient {
 }
 
 impl AIClient {
-    pub fn new(api_key: String) -> Result<Self> {
+    pub fn new(api_key: String, model: Option<String>) -> Result<Self> {
         let client = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(60))
             .build()
@@ -95,7 +95,7 @@ impl AIClient {
         Ok(Self {
             api_key,
             client,
-            model: DEFAULT_MODEL.to_string(),
+            model: model.unwrap_or_else(|| DEFAULT_MODEL.to_string()),
         })
     }
 

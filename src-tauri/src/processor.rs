@@ -8,28 +8,56 @@ use tokio::sync::mpsc;
 use tokio::sync::Mutex;
 use tokio::time::sleep;
 
+/// Maximum number of OpenAI API requests allowed per minute to avoid rate limiting
 const MAX_REQUESTS_PER_MINUTE: u32 = 10;
+
+/// Time window for rate limiting (60 seconds)
 const RATE_LIMIT_WINDOW: Duration = Duration::from_secs(60);
 
+/// Represents a screenshot processing job in the queue
+///
+/// Each job contains the screenshot ID, file path, and retry count
+/// for tracking failed processing attempts.
 #[derive(Debug, Clone)]
 pub struct ProcessingJob {
+    /// Unique identifier for the screenshot in the database
     pub screenshot_id: String,
+
+    /// Filesystem path to the screenshot image file
     pub file_path: String,
+
+    /// Number of times this job has been retried after failure
+    /// Maximum of 3 retries are attempted before giving up
     pub retry_count: u32,
 }
 
+/// Background processor for handling screenshot AI analysis asynchronously
+///
+/// This processor runs in a separate tokio task and processes screenshots
+/// one at a time with rate limiting to avoid overwhelming the OpenAI API.
+/// Failed jobs are automatically retried with exponential backoff.
 pub struct BackgroundProcessor {
+    /// Channel sender for queuing new processing jobs
     tx: mpsc::Sender<ProcessingJob>,
 }
 
 impl BackgroundProcessor {
+    /// Creates a new background processor and spawns the worker task
+    ///
+    /// # Arguments
+    /// * `db` - Shared database connection wrapped in Arc<Mutex>
+    /// * `app_handle` - Tauri app handle for emitting events to the frontend
+    ///
+    /// # Returns
+    /// A new BackgroundProcessor instance with an active worker thread
     pub fn new(db: Arc<Mutex<Database>>, app_handle: AppHandle) -> Self {
+        // Create a channel with buffer size of 100 jobs
         let (tx, rx) = mpsc::channel::<ProcessingJob>(100);
 
         // Clone tx for the worker loop to use for retries
         let tx_clone = tx.clone();
 
-        // Spawn background worker
+        // Spawn background worker task
         tokio::spawn(async move {
             Self::worker_loop(rx, tx_clone, db, app_handle).await;
         });
@@ -37,6 +65,14 @@ impl BackgroundProcessor {
         Self { tx }
     }
 
+    /// Queues a screenshot for AI processing
+    ///
+    /// # Arguments
+    /// * `screenshot_id` - Unique identifier for the screenshot
+    /// * `file_path` - Filesystem path to the image file
+    ///
+    /// # Returns
+    /// Ok(()) if queued successfully, Err with message if channel is closed
     pub async fn queue_screenshot(&self, screenshot_id: String, file_path: String) -> Result<(), String> {
         let job = ProcessingJob {
             screenshot_id,
@@ -182,8 +218,8 @@ impl BackgroundProcessor {
             .ok()
             .flatten();
 
-        // Create AI client
-        let ai_client = AIClient::new(api_key)
+        // Create AI client with configured model
+        let ai_client = AIClient::new(api_key, Some(settings.openai_model.clone()))
             .map_err(|e| format!("Failed to create AI client: {}", e))?;
 
         // Analyze screenshot with user notes

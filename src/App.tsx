@@ -12,56 +12,15 @@ import KeyboardShortcuts from "./components/KeyboardShortcuts";
 import PendingScreenshotPrompt from "./components/PendingScreenshotPrompt";
 import ConfirmDialog from "./components/ConfirmDialog";
 import Onboarding from "./components/Onboarding";
-
-interface Screenshot {
-  id: string;
-  filename: string;
-  file_path: string;
-  taken_at: string;
-  status: string;
-  extracted_text: string | null;
-  category: string | null;
-  user_notes?: string | null;
-}
-
-interface AnalysisResult {
-  extracted_text: string;
-  category: string;
-  tasks: Array<{
-    title: string;
-    description: string | null;
-    priority: number;
-    confidence: number;
-  }>;
-  summary: string | null;
-}
-
-interface Task {
-  id: string;
-  screenshot_id: string | null;
-  title: string;
-  description: string | null;
-  category: string | null;
-  due_date: string | null;
-  reminder_at: string | null;
-  reminder_sent: boolean;
-  status: string;
-  completed_at: string | null;
-  priority: number;
-  ai_confidence: number | null;
-  ai_extracted: boolean;
-  created_at: string;
-}
-
-interface CustomCategory {
-  id: number;
-  name: string;
-  prompt: string;
-  creates_tasks: boolean;
-  color: string;
-  created_at: string;
-  updated_at: string;
-}
+import { Screenshot, Task, CustomCategory, AnalysisResult } from "./types";
+import {
+  SCREENSHOTS_PER_PAGE,
+  DEFAULT_SCREENSHOT_LIMIT,
+  DEFAULT_OFFSET,
+  FOCUS_RELOAD_DELAY_MS,
+  SCREENSHOT_DETECTION_DELAY_MS,
+  EVENTS,
+} from "./constants";
 
 function App() {
   const [allScreenshots, setAllScreenshots] = useState<Screenshot[]>([]); // All screenshots loaded
@@ -75,7 +34,6 @@ function App() {
   const [selectedScreenshots, setSelectedScreenshots] = useState<Set<string>>(new Set());
   const [bulkSelectMode, setBulkSelectMode] = useState(false);
   const [screenshotsPage, setScreenshotsPage] = useState(1);
-  const screenshotsPerPage = 12;
   const [categories, setCategories] = useState<CustomCategory[]>([]);
   const [notifications, setNotifications] = useState<NotificationData[]>([]);
   const [showVaultTooltip, setShowVaultTooltip] = useState(false);
@@ -291,15 +249,19 @@ function App() {
     const handleFocus = () => {
       clearTimeout(focusTimeout);
       focusTimeout = setTimeout(() => {
-        console.log("Window focused, reloading screenshots...");
+        if (import.meta.env.DEV) {
+          console.log("Window focused, reloading screenshots...");
+        }
         loadScreenshots();
-      }, 500); // Wait 500ms after focus to reload
+      }, FOCUS_RELOAD_DELAY_MS);
     };
     window.addEventListener("focus", handleFocus);
 
     // Listen for new screenshot events
-    const screenshotUnlisten = listen("screenshot-detected", (event) => {
-      console.log("New screenshot detected:", event.payload);
+    const screenshotUnlisten = listen(EVENTS.SCREENSHOT_DETECTED, (event) => {
+      if (import.meta.env.DEV) {
+        console.log("New screenshot detected:", event.payload);
+      }
 
       // Reset to page 1 and clear filters to see the new screenshot
       // This will trigger the useEffect to reload
@@ -307,16 +269,20 @@ function App() {
       setScreenshotsPage(1);
 
       // Force immediate reload in addition to useEffect
-      setTimeout(() => loadScreenshots(), 100);
+      setTimeout(() => loadScreenshots(), SCREENSHOT_DETECTION_DELAY_MS);
     });
 
     // Listen for screenshot processing completion
-    const processingUnlisten = listen("screenshot-processed", async (event) => {
-      console.log("🎉 Screenshot processed event received:", event.payload);
+    const processingUnlisten = listen(EVENTS.SCREENSHOT_PROCESSED, async (event) => {
+      if (import.meta.env.DEV) {
+        console.log("🎉 Screenshot processed event received:", event.payload);
+      }
       const screenshotId = event.payload as string;
 
       // Reload both screenshots and tasks
-      console.log("Reloading screenshots and tasks...");
+      if (import.meta.env.DEV) {
+        console.log("Reloading screenshots and tasks...");
+      }
       await loadScreenshots();
       // Tasks will reload via their own event listener
 
@@ -438,37 +404,49 @@ function App() {
 
           // If this screenshot is currently open in detail view, update it
           if (selectedScreenshot && selectedScreenshot.id === screenshotId) {
-            console.log("Updating currently open screenshot in detail view");
+            if (import.meta.env.DEV) {
+              console.log("Updating currently open screenshot in detail view");
+            }
             setSelectedScreenshot(screenshot);
             setSelectedScreenshotTasks(screenshotTasks);
           }
         }
       } catch (error) {
-        console.error("Failed to update screenshot details:", error);
+        if (import.meta.env.DEV) {
+          console.error("Failed to update screenshot details:", error);
+        }
       }
     });
 
     // Listen for screenshot deletion
-    const deleteUnlisten = listen("screenshot-deleted", () => {
-      console.log("Screenshot deleted, refreshing data");
+    const deleteUnlisten = listen(EVENTS.SCREENSHOT_DELETED, () => {
+      if (import.meta.env.DEV) {
+        console.log("Screenshot deleted, refreshing data");
+      }
       loadScreenshots();
     });
 
-    const bulkDeleteUnlisten = listen("screenshots-deleted", () => {
-      console.log("Screenshots deleted, refreshing data");
+    const bulkDeleteUnlisten = listen(EVENTS.SCREENSHOTS_DELETED, () => {
+      if (import.meta.env.DEV) {
+        console.log("Screenshots deleted, refreshing data");
+      }
       loadScreenshots();
       setSelectedScreenshots(new Set());
       setBulkSelectMode(false);
     });
 
-    const categoriesUnlisten = listen("categories-updated", () => {
-      console.log("Categories updated, refreshing data");
+    const categoriesUnlisten = listen(EVENTS.CATEGORIES_UPDATED, () => {
+      if (import.meta.env.DEV) {
+        console.log("Categories updated, refreshing data");
+      }
       loadCategories();
       loadScreenshots(); // Reload screenshots to refresh category counts
     });
 
-    const notesUnlisten = listen("screenshot-notes-updated", async (event) => {
-      console.log("Screenshot notes updated, refreshing data");
+    const notesUnlisten = listen(EVENTS.SCREENSHOT_NOTES_UPDATED, async (event) => {
+      if (import.meta.env.DEV) {
+        console.log("Screenshot notes updated, refreshing data");
+      }
       const screenshotId = event.payload as string;
 
       // Reload screenshots
@@ -477,8 +455,8 @@ function App() {
       // If the updated screenshot is currently open, update it
       if (selectedScreenshot && selectedScreenshot.id === screenshotId) {
         const allScreenshotsData = await invoke<Screenshot[]>("get_screenshots", {
-          limit: 10000,
-          offset: 0,
+          limit: DEFAULT_SCREENSHOT_LIMIT,
+          offset: DEFAULT_OFFSET,
         });
         const updatedScreenshot = allScreenshotsData.find((s) => s.id === screenshotId);
         if (updatedScreenshot) {
@@ -488,8 +466,10 @@ function App() {
     });
 
     // Listen for reminder notifications and open task detail
-    const reminderUnlisten = listen("reminder-due", async (event) => {
-      console.log("Reminder due, opening task:", event.payload);
+    const reminderUnlisten = listen(EVENTS.REMINDER_DUE, async (event) => {
+      if (import.meta.env.DEV) {
+        console.log("Reminder due, opening task:", event.payload);
+      }
       const task = event.payload as Task;
 
       // Show a clickable notification in the UI
@@ -508,10 +488,12 @@ function App() {
 
       // Show a desktop notification using Tauri notification plugin
       try {
-        console.log("📤 Sending task reminder notification...");
-        console.log("   Task ID:", task.id);
-        console.log("   Title:", "Task Reminder");
-        console.log("   Body:", `📋 ${task.title}`);
+        if (import.meta.env.DEV) {
+          console.log("📤 Sending task reminder notification...");
+          console.log("   Task ID:", task.id);
+          console.log("   Title:", "Task Reminder");
+          console.log("   Body:", `📋 ${task.title}`);
+        }
 
         sendNotification({
           title: "Task Reminder",
@@ -520,17 +502,23 @@ function App() {
             taskId: task.id,
           },
         });
-        console.log("✅ Task reminder notification sent successfully");
+        if (import.meta.env.DEV) {
+          console.log("✅ Task reminder notification sent successfully");
+        }
       } catch (error) {
-        console.error("❌ Failed to send task reminder notification:", error);
+        if (import.meta.env.DEV) {
+          console.error("❌ Failed to send task reminder notification:", error);
+        }
       }
     });
 
     // Listen for pending screenshot review prompts
-    const pendingScreenshotUnlisten = listen("screenshot-pending-review", async (event) => {
-      console.log("📸 Pending screenshot review event received:", event);
-      console.log("📸 Event payload:", event.payload);
-      console.log("📸 Payload type:", typeof event.payload);
+    const pendingScreenshotUnlisten = listen(EVENTS.SCREENSHOT_PENDING_REVIEW, async (event) => {
+      if (import.meta.env.DEV) {
+        console.log("📸 Pending screenshot review event received:", event);
+        console.log("📸 Event payload:", event.payload);
+        console.log("📸 Payload type:", typeof event.payload);
+      }
 
       // Handle both string and object payloads
       let data;
@@ -538,15 +526,19 @@ function App() {
         try {
           data = JSON.parse(event.payload);
         } catch (e) {
-          console.error("Failed to parse payload:", e);
+          if (import.meta.env.DEV) {
+            console.error("Failed to parse payload:", e);
+          }
           return;
         }
       } else {
         data = event.payload;
       }
 
-      console.log("📸 Parsed data:", data);
-      console.log("📸 Setting pending screenshot state...");
+      if (import.meta.env.DEV) {
+        console.log("📸 Parsed data:", data);
+        console.log("📸 Setting pending screenshot state...");
+      }
       setPendingScreenshot(data as {id: string, filename: string, file_path: string});
 
       // Close onboarding if it's open so user can see the pending screenshot prompt
@@ -555,15 +547,19 @@ function App() {
         try {
           await invoke("set_onboarding_completed", { completed: true });
         } catch (error) {
-          console.error("Failed to save onboarding status:", error);
+          if (import.meta.env.DEV) {
+            console.error("Failed to save onboarding status:", error);
+          }
         }
       }
       setShowOnboarding(false);
     });
 
     // Listen for task updates to refresh selectedScreenshotTasks if needed
-    const taskUpdatedUnlisten = listen("task-updated", async () => {
-      console.log("Task updated, refreshing screenshot tasks if needed");
+    const taskUpdatedUnlisten = listen(EVENTS.TASK_UPDATED, async () => {
+      if (import.meta.env.DEV) {
+        console.log("Task updated, refreshing screenshot tasks if needed");
+      }
 
       // Use functional update to avoid stale closure issues
       setSelectedScreenshotTasks((currentTasks) => {
@@ -580,7 +576,9 @@ function App() {
             );
             setSelectedScreenshotTasks(screenshotTasks);
           }).catch((error) => {
-            console.error("Failed to refresh screenshot tasks:", error);
+            if (import.meta.env.DEV) {
+              console.error("Failed to refresh screenshot tasks:", error);
+            }
           });
         }
         return currentTasks; // Return unchanged while async fetch completes
@@ -588,8 +586,10 @@ function App() {
     });
 
     // Listen for data clearing
-    const dataClearedUnlisten = listen("data-cleared", () => {
-      console.log("Data cleared, refreshing everything");
+    const dataClearedUnlisten = listen(EVENTS.DATA_CLEARED, () => {
+      if (import.meta.env.DEV) {
+        console.log("Data cleared, refreshing everything");
+      }
       loadScreenshots();
       // Close any open details
       setSelectedScreenshot(null);
@@ -651,7 +651,7 @@ function App() {
     setSelectedScreenshot(screenshot);
 
     // Emit event to notify TaskList to refresh
-    emit("screenshot-detail-opened", screenshot.id);
+    emit(EVENTS.SCREENSHOT_DETAIL_OPENED, screenshot.id);
 
     // Load tasks for this screenshot
     try {
@@ -806,12 +806,12 @@ function App() {
     : allScreenshots;
 
   // Client-side pagination
-  const startIndex = (screenshotsPage - 1) * screenshotsPerPage;
-  const endIndex = startIndex + screenshotsPerPage;
+  const startIndex = (screenshotsPage - 1) * SCREENSHOTS_PER_PAGE;
+  const endIndex = startIndex + SCREENSHOTS_PER_PAGE;
   const paginatedScreenshots = filteredScreenshots.slice(startIndex, endIndex);
 
   // Calculate total pages based on filtered results
-  const totalPages = Math.ceil(filteredScreenshots.length / screenshotsPerPage);
+  const totalPages = Math.ceil(filteredScreenshots.length / SCREENSHOTS_PER_PAGE);
 
   // Category counts - dynamically calculated from all loaded screenshots
   const categoryCounts: Record<string, number> = {

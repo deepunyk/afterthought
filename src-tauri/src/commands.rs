@@ -17,10 +17,11 @@ pub async fn get_settings(state: State<'_, AppState>) -> Result<Settings, String
 pub async fn update_settings(
     state: State<'_, AppState>,
     api_key: Option<String>,
+    openai_model: Option<String>,
     watched_folders: Option<String>,
 ) -> Result<(), String> {
     let db = state.db.lock().await;
-    db.update_settings(api_key, watched_folders)
+    db.update_settings(api_key, openai_model, watched_folders)
         .await
         .map_err(|e| format!("Failed to update settings: {}", e))
 }
@@ -98,8 +99,8 @@ pub async fn process_screenshot(
         .ok()
         .flatten();
 
-    // Create AI client
-    let ai_client = AIClient::new(api_key)
+    // Create AI client with configured model
+    let ai_client = AIClient::new(api_key, Some(settings.openai_model.clone()))
         .map_err(|e| format!("Failed to create AI client: {}", e))?;
 
     // Analyze screenshot with user notes
@@ -627,7 +628,7 @@ pub async fn update_screenshot_notes(
     if let Some(api_key) = settings.openai_api_key {
         if !searchable_text.is_empty() {
             // Create AI client and regenerate embedding
-            match AIClient::new(api_key) {
+            match AIClient::new(api_key, Some(settings.openai_model.clone())) {
                 Ok(ai_client) => {
                     match ai_client.generate_embedding(&searchable_text).await {
                         Ok(embedding) => {
@@ -745,6 +746,8 @@ pub async fn update_screenshot_category(
                 .openai_api_key
                 .ok_or_else(|| "OpenAI API key not configured".to_string())?;
 
+            let openai_model = settings.openai_model.clone();
+
             // Get all custom categories for AI analysis
             let custom_categories = db
                 .get_custom_categories()
@@ -765,7 +768,7 @@ pub async fn update_screenshot_category(
             drop(db); // Release lock before AI call
 
             // Create AI client and re-analyze the screenshot
-            let ai_client = AIClient::new(api_key)
+            let ai_client = AIClient::new(api_key, Some(openai_model))
                 .map_err(|e| format!("Failed to create AI client: {}", e))?;
 
             let image_path = PathBuf::from(&screenshot.file_path);
@@ -872,7 +875,7 @@ pub async fn search_screenshots(
             .ok_or_else(|| "OpenAI API key not configured".to_string())?;
 
         // Create AI client and generate embedding for query
-        let ai_client = AIClient::new(api_key)
+        let ai_client = AIClient::new(api_key, Some(settings.openai_model.clone()))
             .map_err(|e| format!("Failed to create AI client: {}", e))?;
 
         let query_embedding = ai_client

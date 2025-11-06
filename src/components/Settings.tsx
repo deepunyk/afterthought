@@ -8,6 +8,7 @@ import ConfirmDialog from "./ConfirmDialog";
 interface SettingsData {
   id: number;
   openai_api_key: string | null;
+  openai_model: string;
   watched_folders: string;
   auto_process: boolean;
   notifications_enabled: boolean;
@@ -45,6 +46,7 @@ interface SettingsProps {
 export default function Settings({ onClose, onReplayOnboarding }: SettingsProps) {
   const [settings, setSettings] = useState<SettingsData | null>(null);
   const [apiKey, setApiKey] = useState("");
+  const [selectedModel, setSelectedModel] = useState("gpt-5-nano");
   const [showKey, setShowKey] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [validating, setValidating] = useState(false);
@@ -109,6 +111,7 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
       if (result.openai_api_key) {
         setApiKey(result.openai_api_key);
       }
+      setSelectedModel(result.openai_model || "gpt-5-nano");
       // Parse watched folders from JSON
       try {
         let folders = JSON.parse(result.watched_folders || "[]");
@@ -137,6 +140,21 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
     }
   };
 
+  const handleModelChange = async (model: string) => {
+    setSelectedModel(model);
+    try {
+      await invoke("update_settings", {
+        apiKey: null,
+        openaiModel: model,
+        watchedFolders: null,
+      });
+      setMessage({ type: "success", text: `Model changed to ${model}` });
+    } catch (error) {
+      console.error("Failed to update model:", error);
+      setMessage({ type: "error", text: `Failed to update model: ${error}` });
+    }
+  };
+
   const testApiKey = async () => {
     if (!apiKey.trim()) {
       setMessage({ type: "error", text: "Enter an API key first" });
@@ -161,6 +179,7 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
         // Auto-save if valid
         await invoke("update_settings", {
           apiKey,
+          openaiModel: null,
           watchedFolders: null,
         });
         await loadSettings();
@@ -206,6 +225,7 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
         // Save to database
         await invoke("update_settings", {
           apiKey: null,
+          openaiModel: null,
           watchedFolders: JSON.stringify(newFolders),
         });
 
@@ -234,6 +254,7 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
       // Save to database
       await invoke("update_settings", {
         apiKey: null,
+        openaiModel: null,
         watchedFolders: JSON.stringify(newFolders),
       });
 
@@ -433,6 +454,28 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
                   {validating ? "Testing with OpenAI..." : "🔑 Test & Save API Key"}
                 </button>
               </div>
+
+              {/* Model Selection */}
+              <div>
+                <label htmlFor="model" className="block text-sm font-medium text-text-secondary mb-2">
+                  AI Model
+                </label>
+                <select
+                  id="model"
+                  value={selectedModel}
+                  onChange={(e) => handleModelChange(e.target.value)}
+                  className="input"
+                >
+                  <option value="gpt-5-nano">GPT-5 Nano - Latest & most cost-efficient (default)</option>
+                  <option value="gpt-4o-mini">GPT-4o Mini - Fast & reliable</option>
+                  <option value="gpt-4.1-mini">GPT-4.1 Mini - Enhanced performance</option>
+                </select>
+                <p className="text-xs text-text-tertiary mt-2">
+                  {selectedModel === "gpt-5-nano" && "⚡ Latest model with best cost efficiency ($0.05/1M input, $0.40/1M output). Excellent for everyday use with state-of-the-art performance."}
+                  {selectedModel === "gpt-4o-mini" && "🔄 Proven reliable model. Fast processing with good quality. Well-tested for screenshot analysis."}
+                  {selectedModel === "gpt-4.1-mini" && "🚀 Enhanced GPT-4.1 model with 50% lower latency. Better at reasoning tasks and vision analysis. 1M token context."}
+                </p>
+              </div>
             </div>
           </div>
 
@@ -441,8 +484,8 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
             <h4 className="text-sm font-medium text-info mb-2">How it works</h4>
             <ul className="text-sm text-text-secondary space-y-1 list-disc list-inside">
               <li>Your API key is stored securely on your device</li>
-              <li>We use GPT-4 Vision to analyze images</li>
-              <li>Cost: ~$0.01-0.03 per image</li>
+              <li>Select the AI model that fits your needs and budget</li>
+              <li>Cost: ~$0.005-0.03 per image depending on model</li>
               <li>Processing time: 3-10 seconds per image</li>
             </ul>
           </div>

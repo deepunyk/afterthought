@@ -7,6 +7,7 @@ use std::path::PathBuf;
 pub struct Settings {
     pub id: i64,
     pub openai_api_key: Option<String>,
+    pub openai_model: String,
     pub watched_folders: String,
     pub auto_process: bool,
     pub notifications_enabled: bool,
@@ -114,7 +115,7 @@ impl Database {
             CREATE TABLE IF NOT EXISTS settings (
                 id INTEGER PRIMARY KEY CHECK (id = 1),
                 openai_api_key TEXT,
-                openai_model TEXT DEFAULT 'gpt-4o',
+                openai_model TEXT DEFAULT 'gpt-5-nano',
                 watched_folders TEXT DEFAULT '[]',
                 auto_process BOOLEAN DEFAULT TRUE,
                 batch_size INTEGER DEFAULT 5,
@@ -510,9 +511,20 @@ impl Database {
             .execute(pool)
             .await?;
 
-        // TEMPORARY: FTS disabled due to corruption issues
-        // TODO: Redesign FTS to use standalone table instead of content= parameter
-        tracing::info!("FTS disabled temporarily - text search will use LIKE queries");
+        // FTS (Full-Text Search) Decision:
+        // FTS has been intentionally disabled due to SQLite FTS5 corruption issues when using
+        // the content= parameter to reference external tables. This corruption occurred during
+        // table migrations and schema changes.
+        //
+        // Current Implementation: Text search uses LIKE queries on multiple columns
+        // (extracted_text, filename, user_notes, category) which provides adequate performance
+        // for typical use cases (< 10,000 screenshots).
+        //
+        // Future Consideration: If performance becomes an issue with large datasets, consider:
+        // 1. Implementing standalone FTS5 table (not using content= parameter)
+        // 2. Manual trigger-based synchronization between screenshots and FTS table
+        // 3. Or continue using semantic search via embeddings for better quality results
+        tracing::info!("Text search using LIKE queries (FTS5 disabled by design)");
 
         // Drop FTS table and triggers if they exist
         let _ = sqlx::query("DROP TRIGGER IF EXISTS screenshots_fts_insert").execute(pool).await;
@@ -528,7 +540,7 @@ impl Database {
     pub async fn get_settings(&self) -> Result<Settings> {
         let row = sqlx::query(
             r#"
-            SELECT id, openai_api_key, watched_folders,
+            SELECT id, openai_api_key, openai_model, watched_folders,
                    auto_process, notifications_enabled, onboarding_completed,
                    created_at, updated_at
             FROM settings WHERE id = 1
@@ -541,6 +553,7 @@ impl Database {
         let settings = Settings {
             id: row.get("id"),
             openai_api_key: row.get("openai_api_key"),
+            openai_model: row.get("openai_model"),
             watched_folders: row.get("watched_folders"),
             auto_process: row.get("auto_process"),
             notifications_enabled: row.get("notifications_enabled"),
@@ -552,12 +565,15 @@ impl Database {
         Ok(settings)
     }
 
-    pub async fn update_settings(&self, api_key: Option<String>, watched_folders: Option<String>) -> Result<()> {
+    pub async fn update_settings(&self, api_key: Option<String>, openai_model: Option<String>, watched_folders: Option<String>) -> Result<()> {
         let mut query = String::from("UPDATE settings SET ");
         let mut updates = Vec::new();
 
         if api_key.is_some() {
             updates.push("openai_api_key = ?");
+        }
+        if openai_model.is_some() {
+            updates.push("openai_model = ?");
         }
         if watched_folders.is_some() {
             updates.push("watched_folders = ?");
@@ -574,6 +590,9 @@ impl Database {
 
         if let Some(key) = api_key {
             sql_query = sql_query.bind(key);
+        }
+        if let Some(model) = openai_model {
+            sql_query = sql_query.bind(model);
         }
         if let Some(folders) = watched_folders {
             sql_query = sql_query.bind(folders);

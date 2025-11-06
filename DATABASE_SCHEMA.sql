@@ -21,7 +21,7 @@ CREATE TABLE settings (
 
     -- API Configuration
     openai_api_key TEXT,                   -- Encrypted, stored in OS keychain
-    openai_model TEXT DEFAULT 'gpt-4o',    -- AI model to use
+    openai_model TEXT DEFAULT 'gpt-5-nano',   -- AI model to use
 
     -- Watched Folders (JSON array)
     watched_folders TEXT DEFAULT '[]',     -- e.g. ["/Users/x/Screenshots", "/Users/x/Desktop"]

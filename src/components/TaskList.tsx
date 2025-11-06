@@ -6,36 +6,25 @@ import TaskForm from "./TaskForm";
 import ConfirmDialog from "./ConfirmDialog";
 import { linkifyText } from "../utils/linkify";
 import { formatHumanFriendlyDate } from "../utils/dateUtils";
-
-interface Task {
-  id: string;
-  screenshot_id: string | null;
-  title: string;
-  description: string | null;
-  category: string | null;
-  due_date: string | null;
-  reminder_at: string | null;
-  reminder_sent: boolean;
-  status: string;
-  completed_at: string | null;
-  priority: number;
-  ai_confidence: number | null;
-  ai_extracted: boolean;
-  created_at: string;
-}
-
-interface CustomCategory {
-  id: number;
-  name: string;
-  prompt: string;
-  creates_tasks: boolean;
-  color: string;
-  created_at: string;
-  updated_at: string;
-}
-
-type FilterType = "all" | "pending" | "done" | "today" | "overdue";
-type SortType = "created" | "priority" | "due_date" | "reminder";
+import { Task, CustomCategory, FilterType, SortType, ViewMode } from "../types";
+import {
+  TASKS_PER_PAGE_NORMAL,
+  TASKS_PER_PAGE_COMPACT,
+  DEFAULT_TASK_LIMIT,
+  DEFAULT_OFFSET,
+  TASK_COMPLETE_ANIMATION_DURATION_MS,
+  STORAGE_KEYS,
+  EVENTS
+} from "../constants";
+import {
+  getPriorityBadge,
+  isToday,
+  isOverdue,
+  formatReminderDisplay,
+  sortTasks,
+  filterTasks
+} from "../utils/taskHelpers";
+import { getCategoryByName, getCategoryStyles } from "../utils/categoryHelpers";
 
 export default function TaskList() {
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -48,11 +37,11 @@ export default function TaskList() {
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalTasks, setTotalTasks] = useState(0);
-  const [viewMode, setViewMode] = useState<'normal' | 'compact'>(() => {
-    const saved = localStorage.getItem('taskViewMode');
-    return (saved === 'compact' || saved === 'normal') ? saved : 'normal';
+  const [viewMode, setViewMode] = useState<ViewMode>(() => {
+    const saved = localStorage.getItem(STORAGE_KEYS.TASK_VIEW_MODE);
+    return (saved === 'compact' || saved === 'normal') ? saved as ViewMode : 'normal';
   });
-  const tasksPerPage = viewMode === 'compact' ? 12 : 5;
+  const tasksPerPage = viewMode === 'compact' ? TASKS_PER_PAGE_COMPACT : TASKS_PER_PAGE_NORMAL;
   const [showTasksTooltip, setShowTasksTooltip] = useState(false);
   const [showTaskForm, setShowTaskForm] = useState(false);
   const [categories, setCategories] = useState<CustomCategory[]>([]);
@@ -75,80 +64,14 @@ export default function TaskList() {
     onConfirm: () => {},
   });
 
-  const isToday = (dateString: string | null): boolean => {
-    if (!dateString) return false;
-    const date = new Date(dateString);
-    const today = new Date();
-    return date.toDateString() === today.toDateString();
-  };
-
-  const isOverdue = (task: Task): boolean => {
-    if (!task.due_date || task.status === "done") return false;
-    const dueDate = new Date(task.due_date);
-    const now = new Date();
-    return dueDate < now;
-  };
-
-  const sortTasks = (tasks: Task[], sortType: SortType): Task[] => {
-    const sorted = [...tasks];
-    switch (sortType) {
-      case "priority":
-        sorted.sort((a, b) => b.priority - a.priority);
-        break;
-      case "due_date":
-        sorted.sort((a, b) => {
-          if (!a.due_date) return 1;
-          if (!b.due_date) return -1;
-          return new Date(a.due_date).getTime() - new Date(b.due_date).getTime();
-        });
-        break;
-      case "reminder":
-        sorted.sort((a, b) => {
-          if (!a.reminder_at) return 1;
-          if (!b.reminder_at) return -1;
-          return new Date(a.reminder_at).getTime() - new Date(b.reminder_at).getTime();
-        });
-        break;
-      case "created":
-      default:
-        sorted.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
-        break;
-    }
-    return sorted;
-  };
-
-  const filterTasks = (tasks: Task[], filterType: FilterType): Task[] => {
-    let filtered = tasks;
-
-    switch (filterType) {
-      case "pending":
-        filtered = tasks.filter(t => t.status === "pending");
-        break;
-      case "done":
-        filtered = tasks.filter(t => t.status === "done");
-        break;
-      case "today":
-        filtered = tasks.filter(t => t.status !== "done" && isToday(t.due_date));
-        break;
-      case "overdue":
-        filtered = tasks.filter(t => isOverdue(t));
-        break;
-      case "all":
-      default:
-        break;
-    }
-
-    return filtered;
-  };
-
   const loadTasks = useCallback(async () => {
     setLoading(true);
     try {
       // Load all tasks
       const allResult = await invoke<Task[]>("get_tasks", {
         status: null,
-        limit: 10000,
-        offset: 0,
+        limit: DEFAULT_TASK_LIMIT,
+        offset: DEFAULT_OFFSET,
       });
       setAllTasks(allResult);
 
@@ -163,6 +86,7 @@ export default function TaskList() {
       const paginated = sorted.slice(offset, offset + tasksPerPage);
       setTasks(paginated);
     } catch (error) {
+      // Error loading tasks (production error handling could go here)
       console.error("Failed to load tasks:", error);
     } finally {
       setLoading(false);
@@ -176,11 +100,6 @@ export default function TaskList() {
     } catch (error) {
       console.error("Failed to load categories:", error);
     }
-  };
-
-  const getCategoryByName = (categoryName: string | null): CustomCategory | undefined => {
-    if (!categoryName) return undefined;
-    return categories.find(cat => cat.name === categoryName);
   };
 
   useEffect(() => {
@@ -259,6 +178,7 @@ export default function TaskList() {
         return;
       }
 
+
       // Keyboard navigation for tasks (j/k like vim)
       if (tasks.length > 0 && !selectedTask) {
         // 'j' or Down Arrow - move down
@@ -320,14 +240,8 @@ export default function TaskList() {
   }, [tasks, focusedTaskIndex, selectedTask, bulkSelectMode, showTaskForm, confirmDialog.isOpen]);
 
   useEffect(() => {
-    console.log("TaskList: Setting up event listeners...");
-
     // Listen for task/screenshot updates
-    const processUnlisten = listen("screenshot-processed", (event) => {
-      console.log("TaskList: screenshot-processed event received!", event);
-      console.log("TaskList: Current filter:", filter);
-      console.log("TaskList: Calling loadTasks...");
-
+    const processUnlisten = listen(EVENTS.SCREENSHOT_PROCESSED, () => {
       // Reset to page 1 and show pending tasks when new tasks are created
       setCurrentPage(1);
       if (filter !== "pending") {
@@ -337,28 +251,21 @@ export default function TaskList() {
       }
     });
 
-    const deleteUnlisten = listen("task-deleted", () => {
-      console.log("TaskList: task-deleted event received");
+    const deleteUnlisten = listen(EVENTS.TASK_DELETED, () => {
       loadTasks();
     });
 
-    const bulkDeleteUnlisten = listen("tasks-deleted", () => {
-      console.log("TaskList: tasks-deleted event received");
+    const bulkDeleteUnlisten = listen(EVENTS.TASKS_DELETED, () => {
       loadTasks();
       setSelectedTasks(new Set());
       setBulkSelectMode(false);
     });
 
-    // Listen for task updates
-    const updateUnlisten = listen("task-updated", () => {
-      console.log("TaskList: task-updated event received");
+    const updateUnlisten = listen(EVENTS.TASK_UPDATED, () => {
       loadTasks();
     });
 
-    // Listen for task creation
-    const createUnlisten = listen("task-created", () => {
-      console.log("TaskList: task-created event received");
-
+    const createUnlisten = listen(EVENTS.TASK_CREATED, () => {
       // Reset to page 1 and show pending tasks when new tasks are created
       setCurrentPage(1);
       if (filter !== "pending") {
@@ -368,21 +275,15 @@ export default function TaskList() {
       }
     });
 
-    // Listen for when a screenshot detail is opened - refresh tasks then too
-    const screenshotDetailUnlisten = listen("screenshot-detail-opened", (event) => {
-      console.log("TaskList: screenshot-detail-opened event received!", event);
+    const screenshotDetailUnlisten = listen(EVENTS.SCREENSHOT_DETAIL_OPENED, () => {
       loadTasks();
     });
 
-    // Listen for category updates
-    const categoriesUnlisten = listen("categories-updated", () => {
-      console.log("TaskList: categories-updated event received");
+    const categoriesUnlisten = listen(EVENTS.CATEGORIES_UPDATED, () => {
       loadCategories();
     });
 
-    // Listen for data clearing
-    const dataClearedUnlisten = listen("data-cleared", () => {
-      console.log("TaskList: data-cleared event received");
+    const dataClearedUnlisten = listen(EVENTS.DATA_CLEARED, () => {
       // Reset to page 1 and reload tasks
       setCurrentPage(1);
       loadTasks();
@@ -391,7 +292,6 @@ export default function TaskList() {
     });
 
     return () => {
-      console.log("TaskList: Cleaning up event listeners");
       processUnlisten.then((fn) => fn());
       deleteUnlisten.then((fn) => fn());
       bulkDeleteUnlisten.then((fn) => fn());
@@ -417,7 +317,7 @@ export default function TaskList() {
           newSet.delete(taskId);
           return newSet;
         });
-      }, 800);
+      }, TASK_COMPLETE_ANIMATION_DURATION_MS);
     }
 
     try {
@@ -487,56 +387,6 @@ export default function TaskList() {
     });
   };
 
-  const getPriorityBadge = (priority: number) => {
-    const badges = {
-      0: { text: "None", className: "bg-priority-none/10 text-priority-none" },
-      1: { text: "Low", className: "bg-priority-low/10 text-priority-low" },
-      2: { text: "Med", className: "bg-priority-medium/10 text-priority-medium" },
-      3: { text: "High", className: "bg-priority-high/10 text-priority-high" },
-    };
-    return badges[priority as keyof typeof badges] || badges[0];
-  };
-
-
-  const formatReminderDisplay = (isoString: string) => {
-    const date = new Date(isoString);
-    const now = new Date();
-    const diffMs = date.getTime() - now.getTime();
-    const diffHours = Math.round(diffMs / (1000 * 60 * 60));
-    const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
-
-    // Handle past reminders
-    if (diffMs < 0) {
-      const absDiffHours = Math.abs(diffHours);
-      const absDiffDays = Math.abs(diffDays);
-
-      if (absDiffHours < 1) {
-        return "Now";
-      } else if (absDiffHours < 24) {
-        return `${absDiffHours}h ago`;
-      } else if (absDiffDays === 1) {
-        return "Yesterday";
-      } else if (absDiffDays < 7) {
-        return `${absDiffDays}d ago`;
-      } else {
-        return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-      }
-    }
-
-    // Handle future reminders
-    if (diffHours < 1) {
-      return "Soon";
-    } else if (diffHours < 24) {
-      return `${diffHours}h`;
-    } else if (diffDays === 1) {
-      return "Tomorrow";
-    } else if (diffDays < 7) {
-      return `${diffDays}d`;
-    } else {
-      return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-    }
-  };
-
   const navigateTask = (direction: 'next' | 'prev') => {
     if (!selectedTask) return;
 
@@ -550,9 +400,9 @@ export default function TaskList() {
   };
 
   const toggleViewMode = () => {
-    const newMode = viewMode === 'normal' ? 'compact' : 'normal';
+    const newMode: ViewMode = viewMode === 'normal' ? 'compact' : 'normal';
     setViewMode(newMode);
-    localStorage.setItem('taskViewMode', newMode);
+    localStorage.setItem(STORAGE_KEYS.TASK_VIEW_MODE, newMode);
     // Reset to page 1 when switching view modes
     setCurrentPage(1);
   };
@@ -981,16 +831,12 @@ export default function TaskList() {
                     {/* Metadata */}
                     <div className={`flex items-center ${viewMode === 'compact' ? 'gap-1.5 mt-1 text-[10px]' : 'gap-2 mt-2 text-xs'} text-text-tertiary flex-wrap`}>
                       {task.category && (() => {
-                        const categoryObj = getCategoryByName(task.category);
-                        const bgColor = categoryObj?.color || "#6b7280";
+                        const categoryObj = getCategoryByName(categories, task.category);
+                        const styles = getCategoryStyles(categoryObj);
                         return (
                           <span
                             className={`${viewMode === 'compact' ? 'text-[10px] px-1.5 py-0.5' : 'text-xs px-2 py-0.5'} rounded capitalize font-medium`}
-                            style={{
-                              backgroundColor: `${bgColor}20`,
-                              color: bgColor,
-                              border: `1px solid ${bgColor}40`
-                            }}
+                            style={styles}
                           >
                             {task.category}
                           </span>

@@ -15,6 +15,8 @@ export default function SnippingOverlay() {
   const [isDrawing, setIsDrawing] = useState(false);
   const [isCapturing, setIsCapturing] = useState(false);
   const [backgroundImage, setBackgroundImage] = useState<string | null>(null);
+  const [notes, setNotes] = useState("");
+  const [showNotes, setShowNotes] = useState(false);
   const currentWindow = getCurrentWebviewWindow();
 
   const handleMouseDown = (e: React.MouseEvent) => {
@@ -77,7 +79,8 @@ export default function SnippingOverlay() {
         x: physicalX,
         y: physicalY,
         width: physicalWidth,
-        height: physicalHeight
+        height: physicalHeight,
+        notes: notes.trim() || null
       });
 
       // Close overlay
@@ -111,24 +114,41 @@ export default function SnippingOverlay() {
 
     // Handle keyboard shortcuts
     const handleKeyDown = async (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement;
+      const isTextarea = target?.tagName === 'TEXTAREA';
+
       if (e.key === "Escape") {
+        // Close notes if open, otherwise close overlay
+        if (showNotes && isTextarea) {
+          e.preventDefault();
+          setShowNotes(false);
+          return;
+        }
         // Clear the pre-captured screen from state
         await invoke("clear_snipping_capture");
         currentWindow.close();
       } else if (e.key === "Enter" && selection && !isCapturing) {
-        // Capture on Enter key if valid selection exists
-        const width = Math.abs(selection.currentX - selection.startX);
-        const height = Math.abs(selection.currentY - selection.startY);
-        if (width > 10 && height > 10) {
-          e.preventDefault();
-          handleCapture();
+        // In textarea: Shift+Enter = new line, Enter = capture
+        if (isTextarea && e.shiftKey) {
+          // Allow default behavior (new line)
+          return;
+        }
+
+        // Enter without Shift = capture
+        if (!e.shiftKey) {
+          const width = Math.abs(selection.currentX - selection.startX);
+          const height = Math.abs(selection.currentY - selection.startY);
+          if (width > 10 && height > 10) {
+            e.preventDefault();
+            handleCapture();
+          }
         }
       }
     };
 
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [currentWindow, selection, isCapturing]);
+  }, [currentWindow, selection, isCapturing, showNotes]);
 
   // Calculate selection rectangle
   const selectionRect = selection
@@ -213,7 +233,7 @@ export default function SnippingOverlay() {
 
           {/* Floating toolbar */}
           <div
-            className="absolute flex items-center gap-2 rounded-lg shadow-2xl"
+            className="absolute rounded-lg shadow-2xl"
             style={{
               left: selectionRect.left + selectionRect.width / 2,
               top: selectionRect.top + selectionRect.height + 16,
@@ -228,10 +248,11 @@ export default function SnippingOverlay() {
               background: "rgba(17, 24, 39, 0.95)",
               backdropFilter: "blur(12px)",
               border: "1px solid rgba(255, 255, 255, 0.1)",
-              padding: "8px 12px",
               zIndex: 50,
             }}
           >
+            {/* Main toolbar row */}
+            <div className="flex items-center gap-2 px-3 py-2">
             {/* Dimensions display */}
             <div className="flex items-center gap-2 px-3 py-1.5 text-sm text-gray-300 border-r border-gray-600">
               <svg
@@ -251,6 +272,31 @@ export default function SnippingOverlay() {
                 {selectionRect.width} × {selectionRect.height}
               </span>
             </div>
+
+            {/* Add Notes button */}
+            <button
+              onClick={() => setShowNotes(!showNotes)}
+              disabled={isCapturing}
+              className={`flex items-center gap-2 px-3 py-1.5 ${
+                showNotes ? 'bg-gray-600' : 'bg-gray-700'
+              } hover:bg-gray-600 disabled:opacity-50 text-white text-sm font-medium rounded-md transition-colors`}
+              title="Add notes (optional)"
+            >
+              <svg
+                className="w-4 h-4"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
+                />
+              </svg>
+              {notes.trim() ? `Notes (${notes.trim().length})` : 'Notes'}
+            </button>
 
             {/* Capture button */}
             <button
@@ -307,6 +353,24 @@ export default function SnippingOverlay() {
                 </span>
               )}
             </button>
+            </div>
+
+            {/* Expandable notes section */}
+            {showNotes && (
+              <div className="border-t border-gray-700 px-3 py-3">
+                <textarea
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Add notes, context, or reminders (optional)..."
+                  className="w-full px-3 py-2 bg-gray-800/50 border border-gray-600 rounded text-white placeholder-gray-400 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-none"
+                  rows={2}
+                  autoFocus
+                />
+                <p className="mt-2 text-xs text-gray-400">
+                  <span className="font-medium">Tip:</span> Add urgency, deadlines, or context. Use <kbd className="px-1 rounded bg-gray-700 text-gray-300">Shift+Enter</kbd> for new line, <kbd className="px-1 rounded bg-gray-700 text-gray-300">Enter</kbd> to capture.
+                </p>
+              </div>
+            )}
           </div>
         </>
       )}

@@ -1,7 +1,7 @@
 use crate::AppState;
 use image::DynamicImage;
 use std::path::PathBuf;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use xcap::Monitor;
 
 /// Screen capture functionality for the snipping tool
@@ -26,12 +26,13 @@ impl ScreenCapture {
 /// Tauri command to capture a region of the screen
 #[tauri::command]
 pub async fn capture_snip_region(
-    _app: AppHandle,
+    app: AppHandle,
     state: State<'_, AppState>,
     x: i32,
     y: i32,
     width: u32,
     height: u32,
+    notes: Option<String>,
 ) -> Result<String, String> {
     tracing::info!("Capturing region: x={}, y={}, width={}, height={}", x, y, width, height);
 
@@ -93,14 +94,70 @@ pub async fn capture_snip_region(
 
     tracing::info!("Screenshot saved to: {:?}", filepath);
 
+    let filepath_str = filepath.to_string_lossy().to_string();
+    let filename = filepath.file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("unknown.png")
+        .to_string();
+
+    // Add to dismissed set to prevent showing the "new image detected" modal
+    {
+        let mut dismissed = state.dismissed_screenshots.lock().await;
+        dismissed.insert(filepath_str.clone());
+        tracing::info!("Added snip to dismissed set: {}", filepath_str);
+    }
+
+    // Get file size
+    let file_size = std::fs::metadata(&filepath)
+        .ok()
+        .map(|m| m.len() as i64);
+
+    // Insert into database
+    let (screenshot_id, is_new) = db
+        .insert_screenshot(&filepath_str, &filename, file_size, "snipping_tool")
+        .await
+        .map_err(|e| format!("Failed to insert screenshot: {}", e))?;
+
+    tracing::info!("Snip inserted into database with ID: {}, is_new: {}", screenshot_id, is_new);
+
+    // Update notes if provided
+    if let Some(notes_text) = notes {
+        if !notes_text.trim().is_empty() {
+            db.update_screenshot_notes(&screenshot_id, &notes_text)
+                .await
+                .map_err(|e| format!("Failed to update notes: {}", e))?;
+            tracing::info!("Updated notes for screenshot: {}", screenshot_id);
+        }
+    }
+
+    drop(db);
+
+    // Emit event to frontend to refresh the screenshot list
+    if let Err(e) = app.emit("screenshot-detected", screenshot_id.clone()) {
+        tracing::warn!("Failed to emit screenshot-detected event: {}", e);
+    }
+
+    // Queue for processing if new
+    if is_new {
+        if let Err(e) = state
+            .processor
+            .queue_screenshot(screenshot_id.clone(), filepath_str.clone())
+            .await
+        {
+            tracing::warn!("Failed to queue screenshot for processing: {}", e);
+        } else {
+            tracing::info!("Queued snip for AI processing: {}", screenshot_id);
+        }
+    }
+
     // Clean up the temp preview file
     let temp_dir = std::env::temp_dir();
-    let temp_path = temp_dir.join("afterthought_snipping_preview.png");
+    let temp_path = temp_dir.join("afterthought_snipping_preview.jpg");
     if temp_path.exists() {
         let _ = std::fs::remove_file(&temp_path);
     }
 
-    Ok(filepath.to_string_lossy().to_string())
+    Ok(filepath_str)
 }
 
 /// Internal helper to show the snipping overlay (called from shortcut)
@@ -149,11 +206,19 @@ pub async fn show_snipping_overlay_internal(app: AppHandle, app_state: &AppState
     tracing::info!("Full screen captured and stored");
 
     // Pre-save the image to temp file so it's ready when React loads
+    // Use JPEG for faster encoding (screen captures compress well as JPEG)
     let temp_dir = std::env::temp_dir();
-    let temp_path = temp_dir.join("afterthought_snipping_preview.png");
-    full_screen_dynamic
-        .save(&temp_path)
-        .map_err(|e| format!("Failed to pre-save preview: {}", e))?;
+    let temp_path = temp_dir.join("afterthought_snipping_preview.jpg");
+
+    // Convert to RGB (JPEG doesn't support alpha channel anyway)
+    let rgb_image = full_screen_dynamic.to_rgb8();
+    let jpeg_encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(
+        std::fs::File::create(&temp_path)
+            .map_err(|e| format!("Failed to create temp file: {}", e))?,
+        85 // Good quality/speed tradeoff
+    );
+    rgb_image.write_with_encoder(jpeg_encoder)
+        .map_err(|e| format!("Failed to encode JPEG: {}", e))?;
 
     tracing::info!("Preview image pre-saved to: {:?}", temp_path);
 
@@ -258,7 +323,7 @@ pub async fn get_snipping_preview_path(state: State<'_, AppState>) -> Result<Str
     if capture_lock.is_some() {
         // Image was already pre-saved in show_snipping_overlay_internal
         let temp_dir = std::env::temp_dir();
-        let temp_path = temp_dir.join("afterthought_snipping_preview.png");
+        let temp_path = temp_dir.join("afterthought_snipping_preview.jpg");
 
         // Verify the file exists
         if !temp_path.exists() {
@@ -281,7 +346,7 @@ pub async fn clear_snipping_capture(state: State<'_, AppState>) -> Result<(), St
 
     // Also clean up the temp preview file
     let temp_dir = std::env::temp_dir();
-    let temp_path = temp_dir.join("afterthought_snipping_preview.png");
+    let temp_path = temp_dir.join("afterthought_snipping_preview.jpg");
     if temp_path.exists() {
         let _ = std::fs::remove_file(&temp_path);
     }

@@ -12,6 +12,8 @@ pub struct Settings {
     pub auto_process: bool,
     pub notifications_enabled: bool,
     pub onboarding_completed: bool,
+    pub snipping_shortcut: String,
+    pub snipping_folder: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -350,6 +352,26 @@ impl Database {
             tracing::info!("Successfully added 'onboarding_completed' column");
         }
 
+        // Migration: Add snipping_shortcut column to settings if it doesn't exist
+        let snipping_shortcut_column_exists: bool = sqlx::query_scalar(
+            "SELECT COUNT(*) > 0 FROM pragma_table_info('settings') WHERE name='snipping_shortcut'"
+        )
+        .fetch_one(pool)
+        .await?;
+
+        if !snipping_shortcut_column_exists {
+            tracing::info!("Adding 'snipping_shortcut' column to settings table");
+            sqlx::query(
+                r#"
+                ALTER TABLE settings
+                ADD COLUMN snipping_shortcut TEXT DEFAULT 'Ctrl+Alt+S'
+                "#
+            )
+            .execute(pool)
+            .await?;
+            tracing::info!("Successfully added 'snipping_shortcut' column");
+        }
+
         // Migration: Add title column to screenshots if it doesn't exist
         let title_column_exists: bool = sqlx::query_scalar(
             "SELECT COUNT(*) > 0 FROM pragma_table_info('screenshots') WHERE name='title'"
@@ -368,6 +390,26 @@ impl Database {
             .execute(pool)
             .await?;
             tracing::info!("Successfully added 'title' column to screenshots");
+        }
+
+        // Migration: Add snipping_folder column to settings if it doesn't exist
+        let snipping_folder_column_exists: bool = sqlx::query_scalar(
+            "SELECT COUNT(*) > 0 FROM pragma_table_info('settings') WHERE name='snipping_folder'"
+        )
+        .fetch_one(pool)
+        .await?;
+
+        if !snipping_folder_column_exists {
+            tracing::info!("Adding 'snipping_folder' column to settings table");
+            sqlx::query(
+                r#"
+                ALTER TABLE settings
+                ADD COLUMN snipping_folder TEXT
+                "#
+            )
+            .execute(pool)
+            .await?;
+            tracing::info!("Successfully added 'snipping_folder' column");
         }
 
         // Migration: Remove category CHECK constraint to support custom categories
@@ -542,7 +584,7 @@ impl Database {
             r#"
             SELECT id, openai_api_key, openai_model, watched_folders,
                    auto_process, notifications_enabled, onboarding_completed,
-                   created_at, updated_at
+                   snipping_shortcut, snipping_folder, created_at, updated_at
             FROM settings WHERE id = 1
             "#
         )
@@ -558,6 +600,8 @@ impl Database {
             auto_process: row.get("auto_process"),
             notifications_enabled: row.get("notifications_enabled"),
             onboarding_completed: row.get("onboarding_completed"),
+            snipping_shortcut: row.get("snipping_shortcut"),
+            snipping_folder: row.get("snipping_folder"),
             created_at: row.get("created_at"),
             updated_at: row.get("updated_at"),
         };
@@ -618,6 +662,46 @@ impl Database {
         .context("Failed to update onboarding status")?;
 
         tracing::info!("Set onboarding_completed to: {}", completed);
+
+        Ok(())
+    }
+
+    pub async fn update_snipping_shortcut(&self, shortcut: &str) -> Result<()> {
+        sqlx::query(
+            r#"
+            UPDATE settings
+            SET snipping_shortcut = ?,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = 1
+            "#
+        )
+        .bind(shortcut)
+        .execute(&self.pool)
+        .await
+        .context("Failed to update snipping shortcut")?;
+
+        tracing::info!("Updated snipping_shortcut to: {}", shortcut);
+
+        Ok(())
+    }
+
+    pub async fn update_snipping_folder(&self, folder: Option<String>) -> Result<()> {
+        let folder_clone = folder.clone();
+
+        sqlx::query(
+            r#"
+            UPDATE settings
+            SET snipping_folder = ?,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = 1
+            "#
+        )
+        .bind(folder)
+        .execute(&self.pool)
+        .await
+        .context("Failed to update snipping folder")?;
+
+        tracing::info!("Updated snipping_folder to: {:?}", folder_clone);
 
         Ok(())
     }

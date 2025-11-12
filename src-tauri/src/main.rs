@@ -6,6 +6,7 @@ mod commands;
 mod db;
 mod processor;
 mod reminder_checker;
+mod snipping;
 mod watcher;
 
 use std::collections::{HashMap, HashSet};
@@ -27,6 +28,7 @@ pub struct AppState {
     pub processor: Arc<processor::BackgroundProcessor>,
     pub pending_screenshots: Arc<Mutex<HashMap<String, PendingScreenshot>>>,
     pub dismissed_screenshots: Arc<Mutex<HashSet<String>>>, // Track dismissed file paths to prevent re-showing
+    pub snipping_capture: Arc<Mutex<Option<image::DynamicImage>>>, // Store full-screen capture for snipping tool
 }
 
 #[tokio::main]
@@ -45,6 +47,7 @@ async fn main() {
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             commands::get_settings,
             commands::update_settings,
@@ -82,6 +85,14 @@ async fn main() {
             commands::get_watcher_diagnostics,
             commands::set_onboarding_completed,
             commands::get_platform,
+            snipping::capture_snip_region,
+            snipping::show_snipping_overlay,
+            snipping::register_snipping_shortcut,
+            snipping::unregister_snipping_shortcut,
+            snipping::update_snipping_shortcut,
+            snipping::update_snipping_folder,
+            snipping::clear_snipping_capture,
+            snipping::get_snipping_preview_path,
         ])
         .setup(move |app| {
             // Get app handle
@@ -95,6 +106,7 @@ async fn main() {
                 processor: Arc::new(processor),
                 pending_screenshots: Arc::new(Mutex::new(HashMap::new())),
                 dismissed_screenshots: Arc::new(Mutex::new(HashSet::new())),
+                snipping_capture: Arc::new(Mutex::new(None)),
             };
 
             // Manage the state
@@ -115,6 +127,18 @@ async fn main() {
             tauri::async_runtime::spawn(async move {
                 let checker = reminder_checker::ReminderChecker::new(reminder_db, reminder_handle);
                 checker.start().await;
+            });
+
+            // Register snipping shortcut
+            let snipping_handle = app_handle.clone();
+            let snipping_state = app_state.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Err(e) = snipping::register_snipping_shortcut_internal(
+                    snipping_handle,
+                    &snipping_state
+                ).await {
+                    tracing::error!("Failed to register snipping shortcut: {}", e);
+                }
             });
 
             Ok(())

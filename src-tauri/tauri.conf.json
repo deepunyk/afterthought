@@ -33,7 +33,8 @@
           "$PICTURE/**",
           "$USERPROFILE/OneDrive/Pictures/**",
           "$HOME/Desktop/**",
-          "$HOME/Pictures/**"
+          "$HOME/Pictures/**",
+          "$TEMP/**"
         ]
       },
       "capabilities": [
@@ -59,7 +60,23 @@
             "core:window:allow-set-focus",
             "core:window:allow-minimize",
             "core:window:allow-unminimize",
-            "core:window:allow-set-always-on-top"
+            "core:window:allow-set-always-on-top",
+            "core:window:allow-create",
+            "core:window:allow-close",
+            "global-shortcut:default",
+            "global-shortcut:allow-register",
+            "global-shortcut:allow-unregister",
+            "global-shortcut:allow-is-registered",
+            "global-shortcut:allow-unregister-all"
+          ]
+        },
+        {
+          "identifier": "snipping-capability",
+          "windows": ["snipping-overlay"],
+          "permissions": [
+            "core:default",
+            "core:window:allow-close",
+            "core:window:allow-set-focus"
           ]
         }
       ]

@@ -12,6 +12,9 @@ interface SettingsData {
   watched_folders: string;
   auto_process: boolean;
   notifications_enabled: boolean;
+  onboarding_completed: boolean;
+  snipping_shortcut: string;
+  snipping_folder: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -66,6 +69,15 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
   // Watched folders state
   const [watchedFolders, setWatchedFolders] = useState<string[]>([]);
 
+  // Snipping shortcut state
+  const [snippingShortcut, setSnippingShortcut] = useState("Ctrl+Alt+S");
+  const [editingShortcut, setEditingShortcut] = useState(false);
+  const [newShortcut, setNewShortcut] = useState("");
+  const [shortcutError, setShortcutError] = useState<string | null>(null);
+
+  // Snipping folder state
+  const [snippingFolder, setSnippingFolder] = useState<string | null>(null);
+
   // Confirm dialog state
   const [confirmDialog, setConfirmDialog] = useState<{
     isOpen: boolean;
@@ -112,6 +124,8 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
         setApiKey(result.openai_api_key);
       }
       setSelectedModel(result.openai_model || "gpt-5-nano");
+      setSnippingShortcut(result.snipping_shortcut || "Ctrl+Alt+S");
+      setSnippingFolder(result.snipping_folder || null);
       // Parse watched folders from JSON
       try {
         let folders = JSON.parse(result.watched_folders || "[]");
@@ -265,6 +279,72 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
     } catch (error) {
       console.error("Failed to remove folder:", error);
       setMessage({ type: "error", text: `Failed to remove folder: ${error}` });
+    }
+  };
+
+  const handleUpdateShortcut = async () => {
+    if (!newShortcut.trim()) {
+      setShortcutError("Shortcut cannot be empty");
+      return;
+    }
+
+    try {
+      await invoke("update_snipping_shortcut", {
+        newShortcut: newShortcut.trim(),
+      });
+
+      setSnippingShortcut(newShortcut.trim());
+      setEditingShortcut(false);
+      setShortcutError(null);
+      setMessage({ type: "success", text: "Snipping shortcut updated successfully!" });
+    } catch (error) {
+      console.error("Failed to update shortcut:", error);
+      setShortcutError(String(error));
+    }
+  };
+
+  const handleCancelShortcutEdit = () => {
+    setNewShortcut("");
+    setEditingShortcut(false);
+    setShortcutError(null);
+  };
+
+  const handleSelectSnippingFolder = async () => {
+    try {
+      const selected = await open({
+        directory: true,
+        multiple: false,
+        title: "Select Snipping Folder",
+      });
+
+      if (selected) {
+        const folderPath = Array.isArray(selected) ? selected[0] : selected;
+
+        // Update in database
+        await invoke("update_snipping_folder", {
+          newFolder: folderPath,
+        });
+
+        setSnippingFolder(folderPath);
+        setMessage({ type: "success", text: "Snipping folder updated successfully!" });
+      }
+    } catch (error) {
+      console.error("Failed to select snipping folder:", error);
+      setMessage({ type: "error", text: `Failed to update snipping folder: ${error}` });
+    }
+  };
+
+  const handleClearSnippingFolder = async () => {
+    try {
+      await invoke("update_snipping_folder", {
+        newFolder: null,
+      });
+
+      setSnippingFolder(null);
+      setMessage({ type: "success", text: "Snipping folder cleared. Will use first watched folder." });
+    } catch (error) {
+      console.error("Failed to clear snipping folder:", error);
+      setMessage({ type: "error", text: `Failed to clear snipping folder: ${error}` });
     }
   };
 
@@ -488,6 +568,131 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
               <li>Cost: ~$0.005-0.03 per image depending on model</li>
               <li>Processing time: 3-10 seconds per image</li>
             </ul>
+          </div>
+
+          {/* Snipping Tool Section */}
+          <div className="pt-4 border-t border-border-subtle">
+            <h3 className="text-lg font-medium text-text-primary mb-4">Snipping Tool</h3>
+            <p className="text-sm text-text-tertiary mb-4">
+              Capture custom screen regions on-demand using the built-in snipping tool.
+            </p>
+
+            {/* Shortcut Configuration */}
+            <div className="mb-4">
+              <label className="block text-sm font-medium text-text-secondary mb-2">
+                Keyboard Shortcut
+              </label>
+
+              {!editingShortcut ? (
+                <div className="bg-bg-tertiary border border-border-subtle rounded-lg p-4">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      {snippingShortcut.split('+').map((key, index) => (
+                        <span key={index} className="flex items-center gap-2">
+                          {index > 0 && <span className="text-text-tertiary">+</span>}
+                          <kbd className="px-2 py-1 text-xs font-semibold text-text-primary bg-bg-primary border border-border-subtle rounded">
+                            {key.trim()}
+                          </kbd>
+                        </span>
+                      ))}
+                    </div>
+                    <button
+                      onClick={() => {
+                        setEditingShortcut(true);
+                        setNewShortcut(snippingShortcut);
+                      }}
+                      className="btn-secondary text-xs"
+                    >
+                      Change
+                    </button>
+                  </div>
+                  <p className="text-xs text-text-tertiary mt-2">
+                    Opens the snipping overlay. Drag to select a region, then release to capture. Press ESC to cancel.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={newShortcut}
+                      onChange={(e) => setNewShortcut(e.target.value)}
+                      placeholder="e.g., Ctrl+Alt+S"
+                      className="input flex-1"
+                    />
+                    <button
+                      onClick={handleUpdateShortcut}
+                      className="btn-primary"
+                    >
+                      Save
+                    </button>
+                    <button
+                      onClick={handleCancelShortcutEdit}
+                      className="btn-secondary"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                  {shortcutError && (
+                    <p className="text-xs text-error">{shortcutError}</p>
+                  )}
+                  <p className="text-xs text-text-tertiary">
+                    Examples: Ctrl+Alt+S, Ctrl+Shift+X, Win+Shift+A
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Snipping Folder Configuration */}
+            <div className="mb-4">
+              <label className="block text-sm font-medium text-text-secondary mb-2">
+                Save Location
+              </label>
+
+              <div className="bg-bg-tertiary border border-border-subtle rounded-lg p-4">
+                <div className="flex items-center justify-between mb-2">
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm text-text-primary truncate">
+                      {snippingFolder || "Using first watched folder"}
+                    </p>
+                    {snippingFolder && (
+                      <p className="text-xs text-text-tertiary mt-1">Custom snipping folder</p>
+                    )}
+                    {!snippingFolder && (
+                      <p className="text-xs text-text-tertiary mt-1">
+                        {watchedFolders.length > 0 ? watchedFolders[0] : "No watched folders configured"}
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex gap-2 ml-4">
+                    <button
+                      onClick={handleSelectSnippingFolder}
+                      className="btn-secondary text-xs whitespace-nowrap"
+                    >
+                      {snippingFolder ? "Change" : "Set Custom"}
+                    </button>
+                    {snippingFolder && (
+                      <button
+                        onClick={handleClearSnippingFolder}
+                        className="btn-secondary text-xs"
+                        title="Use first watched folder instead"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <p className="text-xs text-text-tertiary">
+                  Choose a specific folder for snipping tool captures, or leave unset to use your first watched folder.
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-info-bg border border-info/20 rounded-lg p-3">
+              <p className="text-xs text-text-secondary">
+                💡 Screenshots captured with the snipping tool are automatically saved and processed by AI.
+              </p>
+            </div>
           </div>
 
           {/* Help & Getting Started */}

@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { convertFileSrc } from "@tauri-apps/api/core";
@@ -64,13 +64,9 @@ export default function SnippingOverlay() {
     }
   };
 
-  const handleCapture = useCallback(async () => {
-    if (!selection || isCapturing) {
-      console.log("handleCapture called but blocked:", { selection: !!selection, isCapturing });
-      return;
-    }
+  const handleCapture = async () => {
+    if (!selection || isCapturing) return;
 
-    console.log("Starting capture with selection:", selection);
     setIsCapturing(true);
 
     // Calculate normalized coordinates (in CSS pixels)
@@ -79,26 +75,15 @@ export default function SnippingOverlay() {
     const width = Math.abs(selection.currentX - selection.startX);
     const height = Math.abs(selection.currentY - selection.startY);
 
-    console.log("Calculated dimensions:", { x, y, width, height });
-
     try {
       // Convert CSS pixels to physical pixels using device pixel ratio
-      // This handles Windows display scaling (125%, 150%, 200%, etc.)
       const scale = window.devicePixelRatio;
       const physicalX = Math.round(x * scale);
       const physicalY = Math.round(y * scale);
       const physicalWidth = Math.round(width * scale);
       const physicalHeight = Math.round(height * scale);
 
-      console.log("Calling backend with physical coords:", {
-        physicalX,
-        physicalY,
-        physicalWidth,
-        physicalHeight,
-        notes: notes.trim() || null
-      });
-
-      // Call Rust backend to capture region (from pre-captured full screen)
+      // Call Rust backend to capture region
       await invoke("capture_snip_region", {
         x: physicalX,
         y: physicalY,
@@ -107,7 +92,6 @@ export default function SnippingOverlay() {
         notes: notes.trim() || null
       });
 
-      console.log("Capture successful, closing window");
       // Close overlay
       await currentWindow.close();
     } catch (error) {
@@ -115,12 +99,12 @@ export default function SnippingOverlay() {
       setIsCapturing(false);
       alert(`Failed to capture screenshot: ${error}`);
     }
-  }, [selection, isCapturing, notes, currentWindow]);
+  };
 
-  const handleCancel = useCallback(async () => {
+  const handleCancel = async () => {
     await invoke("clear_snipping_capture");
     currentWindow.close();
-  }, [currentWindow]);
+  };
 
   useEffect(() => {
     // Load the pre-captured screenshot as background
@@ -142,14 +126,6 @@ export default function SnippingOverlay() {
       const target = e.target as HTMLElement;
       const isTextarea = target?.tagName === 'TEXTAREA';
 
-      console.log("Key pressed:", e.key, {
-        selection: !!selection,
-        isCapturing,
-        isTextarea,
-        showNotes,
-        shiftKey: e.shiftKey
-      });
-
       if (e.key === "Escape") {
         // Close notes if open, otherwise close overlay
         if (showNotes && isTextarea) {
@@ -157,44 +133,22 @@ export default function SnippingOverlay() {
           setShowNotes(false);
           return;
         }
-        // Clear the pre-captured screen from state
         handleCancel();
-      } else if (e.key === "Enter") {
-        console.log("Enter key detected, checking conditions...");
+      } else if (e.key === "Enter" && !isTextarea && selection && !isCapturing) {
+        // Enter = capture (outside textarea)
+        const width = Math.abs(selection.currentX - selection.startX);
+        const height = Math.abs(selection.currentY - selection.startY);
 
-        // In textarea: Shift+Enter = new line, Enter = capture
-        if (isTextarea && e.shiftKey) {
-          console.log("Shift+Enter in textarea, allowing new line");
-          // Allow default behavior (new line)
-          return;
-        }
-
-        // Enter without Shift = capture
-        if (!e.shiftKey && selection && !isCapturing) {
-          const width = Math.abs(selection.currentX - selection.startX);
-          const height = Math.abs(selection.currentY - selection.startY);
-          console.log("Checking selection dimensions:", { width, height });
-
-          if (width > 10 && height > 10) {
-            console.log("Valid selection, capturing...");
-            e.preventDefault();
-            await handleCapture();
-          } else {
-            console.log("Selection too small to capture");
-          }
-        } else {
-          console.log("Capture blocked:", {
-            shiftKey: e.shiftKey,
-            hasSelection: !!selection,
-            isCapturing
-          });
+        if (width > 10 && height > 10) {
+          e.preventDefault();
+          await handleCapture();
         }
       }
     };
 
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [selection, isCapturing, showNotes, handleCapture, handleCancel]);
+  }, [selection, isCapturing, showNotes]);
 
   // Calculate selection rectangle
   const selectionRect = selection
@@ -299,27 +253,7 @@ export default function SnippingOverlay() {
           >
             {/* Main toolbar row */}
             <div className="flex items-center gap-2 px-3 py-2">
-            {/* Dimensions display */}
-            <div className="flex items-center gap-2 px-3 py-1.5 text-sm text-gray-300 border-r border-gray-600">
-              <svg
-                className="w-4 h-4"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"
-                />
-              </svg>
-              <span className="font-mono text-xs">
-                {selectionRect.width} × {selectionRect.height}
-              </span>
-            </div>
-
-            {/* Add Notes button */}
+            {/* Notes button */}
             <button
               onClick={() => setShowNotes(!showNotes)}
               disabled={isCapturing}
@@ -341,7 +275,7 @@ export default function SnippingOverlay() {
                   d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
                 />
               </svg>
-              {notes.trim() ? `Notes (${notes.trim().length})` : 'Notes'}
+              Notes
             </button>
 
             {/* Capture button */}
@@ -349,7 +283,6 @@ export default function SnippingOverlay() {
               onClick={handleCapture}
               disabled={isCapturing}
               className="flex items-center gap-2 px-4 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-800 disabled:opacity-50 text-white text-sm font-medium rounded-md transition-colors"
-              title="Capture selection (Enter)"
             >
               <svg
                 className="w-4 h-4"
@@ -365,11 +298,6 @@ export default function SnippingOverlay() {
                 />
               </svg>
               {isCapturing ? "Capturing..." : "Capture"}
-              {!isCapturing && (
-                <span className="ml-1 px-1.5 py-0.5 text-xs bg-blue-500 rounded font-mono">
-                  ↵
-                </span>
-              )}
             </button>
 
             {/* Cancel button */}
@@ -377,7 +305,6 @@ export default function SnippingOverlay() {
               onClick={handleCancel}
               disabled={isCapturing}
               className="flex items-center gap-2 px-4 py-1.5 bg-gray-700 hover:bg-gray-600 disabled:opacity-50 text-white text-sm font-medium rounded-md transition-colors"
-              title="Cancel snipping (Esc)"
             >
               <svg
                 className="w-4 h-4"
@@ -393,11 +320,6 @@ export default function SnippingOverlay() {
                 />
               </svg>
               Cancel
-              {!isCapturing && (
-                <span className="ml-1 px-1.5 py-0.5 text-xs bg-gray-600 rounded font-mono">
-                  ESC
-                </span>
-              )}
             </button>
             </div>
 
@@ -407,14 +329,11 @@ export default function SnippingOverlay() {
                 <textarea
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Add notes, context, or reminders (optional)..."
+                  placeholder="Add notes..."
                   className="w-full px-3 py-2 bg-gray-800/50 border border-gray-600 rounded text-white placeholder-gray-400 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-none"
                   rows={2}
                   autoFocus
                 />
-                <p className="mt-2 text-xs text-gray-400">
-                  <span className="font-medium">Tip:</span> Add urgency, deadlines, or context. Use <kbd className="px-1 rounded bg-gray-700 text-gray-300">Shift+Enter</kbd> for new line, <kbd className="px-1 rounded bg-gray-700 text-gray-300">Enter</kbd> to capture.
-                </p>
               </div>
             )}
           </div>
@@ -432,10 +351,7 @@ export default function SnippingOverlay() {
           }}
         >
           <p className="text-white text-sm font-medium">
-            Click and drag to select an area
-          </p>
-          <p className="text-gray-400 text-xs mt-1">
-            Press <span className="text-gray-300 font-mono">ESC</span> to cancel
+            Drag to select area
           </p>
         </div>
       )}

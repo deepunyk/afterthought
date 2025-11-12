@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { convertFileSrc } from "@tauri-apps/api/core";
@@ -20,6 +20,16 @@ export default function SnippingOverlay() {
   const currentWindow = getCurrentWebviewWindow();
 
   const handleMouseDown = (e: React.MouseEvent) => {
+    // Don't start selection if clicking on interactive elements
+    const target = e.target as HTMLElement;
+    if (
+      target.closest('button') ||
+      target.closest('textarea') ||
+      target.closest('input')
+    ) {
+      return;
+    }
+
     setIsDrawing(true);
     setSelection({
       startX: e.clientX,
@@ -54,9 +64,13 @@ export default function SnippingOverlay() {
     }
   };
 
-  const handleCapture = async () => {
-    if (!selection || isCapturing) return;
+  const handleCapture = useCallback(async () => {
+    if (!selection || isCapturing) {
+      console.log("handleCapture called but blocked:", { selection: !!selection, isCapturing });
+      return;
+    }
 
+    console.log("Starting capture with selection:", selection);
     setIsCapturing(true);
 
     // Calculate normalized coordinates (in CSS pixels)
@@ -64,6 +78,8 @@ export default function SnippingOverlay() {
     const y = Math.min(selection.startY, selection.currentY);
     const width = Math.abs(selection.currentX - selection.startX);
     const height = Math.abs(selection.currentY - selection.startY);
+
+    console.log("Calculated dimensions:", { x, y, width, height });
 
     try {
       // Convert CSS pixels to physical pixels using device pixel ratio
@@ -74,6 +90,14 @@ export default function SnippingOverlay() {
       const physicalWidth = Math.round(width * scale);
       const physicalHeight = Math.round(height * scale);
 
+      console.log("Calling backend with physical coords:", {
+        physicalX,
+        physicalY,
+        physicalWidth,
+        physicalHeight,
+        notes: notes.trim() || null
+      });
+
       // Call Rust backend to capture region (from pre-captured full screen)
       await invoke("capture_snip_region", {
         x: physicalX,
@@ -83,6 +107,7 @@ export default function SnippingOverlay() {
         notes: notes.trim() || null
       });
 
+      console.log("Capture successful, closing window");
       // Close overlay
       await currentWindow.close();
     } catch (error) {
@@ -90,12 +115,12 @@ export default function SnippingOverlay() {
       setIsCapturing(false);
       alert(`Failed to capture screenshot: ${error}`);
     }
-  };
+  }, [selection, isCapturing, notes, currentWindow]);
 
-  const handleCancel = async () => {
+  const handleCancel = useCallback(async () => {
     await invoke("clear_snipping_capture");
     currentWindow.close();
-  };
+  }, [currentWindow]);
 
   useEffect(() => {
     // Load the pre-captured screenshot as background
@@ -117,6 +142,14 @@ export default function SnippingOverlay() {
       const target = e.target as HTMLElement;
       const isTextarea = target?.tagName === 'TEXTAREA';
 
+      console.log("Key pressed:", e.key, {
+        selection: !!selection,
+        isCapturing,
+        isTextarea,
+        showNotes,
+        shiftKey: e.shiftKey
+      });
+
       if (e.key === "Escape") {
         // Close notes if open, otherwise close overlay
         if (showNotes && isTextarea) {
@@ -125,30 +158,43 @@ export default function SnippingOverlay() {
           return;
         }
         // Clear the pre-captured screen from state
-        await invoke("clear_snipping_capture");
-        currentWindow.close();
-      } else if (e.key === "Enter" && selection && !isCapturing) {
+        handleCancel();
+      } else if (e.key === "Enter") {
+        console.log("Enter key detected, checking conditions...");
+
         // In textarea: Shift+Enter = new line, Enter = capture
         if (isTextarea && e.shiftKey) {
+          console.log("Shift+Enter in textarea, allowing new line");
           // Allow default behavior (new line)
           return;
         }
 
         // Enter without Shift = capture
-        if (!e.shiftKey) {
+        if (!e.shiftKey && selection && !isCapturing) {
           const width = Math.abs(selection.currentX - selection.startX);
           const height = Math.abs(selection.currentY - selection.startY);
+          console.log("Checking selection dimensions:", { width, height });
+
           if (width > 10 && height > 10) {
+            console.log("Valid selection, capturing...");
             e.preventDefault();
-            handleCapture();
+            await handleCapture();
+          } else {
+            console.log("Selection too small to capture");
           }
+        } else {
+          console.log("Capture blocked:", {
+            shiftKey: e.shiftKey,
+            hasSelection: !!selection,
+            isCapturing
+          });
         }
       }
     };
 
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [currentWindow, selection, isCapturing, showNotes]);
+  }, [selection, isCapturing, showNotes, handleCapture, handleCancel]);
 
   // Calculate selection rectangle
   const selectionRect = selection

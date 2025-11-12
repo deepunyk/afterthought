@@ -179,22 +179,41 @@ pub async fn show_snipping_overlay_internal(app: AppHandle, app_state: &AppState
         }
     }
 
-    // CAPTURE THE FULL SCREEN FIRST, before showing the overlay
-    tracing::info!("Capturing full screen before showing overlay");
+    // CAPTURE THE SCREEN WHERE THE MOUSE CURSOR IS
+    tracing::info!("Capturing screen at cursor position");
+
+    // Get cursor position to determine which monitor to capture
+    let cursor_pos = app
+        .cursor_position()
+        .map_err(|e| format!("Failed to get cursor position: {}", e))?;
+
+    tracing::info!("Cursor position: x={}, y={}", cursor_pos.x, cursor_pos.y);
 
     // Capture the screen and convert to DynamicImage immediately, then drop the monitor
-    let full_screen_dynamic = {
-        let monitors = Monitor::all().map_err(|e| format!("Failed to get monitors: {}", e))?;
-        let monitor = monitors
-            .into_iter()
-            .next()
-            .ok_or("No monitors found")?;
+    // Store monitor info for window positioning
+    let (full_screen_dynamic, monitor_x, monitor_y, monitor_width, monitor_height) = {
+        // Find the monitor at the cursor position
+        let monitor = Monitor::from_point(cursor_pos.x as i32, cursor_pos.y as i32)
+            .map_err(|e| format!("Failed to get monitor at cursor position: {}", e))?;
+
+        let mon_x = monitor.x().map_err(|e| format!("Failed to get monitor x: {}", e))?;
+        let mon_y = monitor.y().map_err(|e| format!("Failed to get monitor y: {}", e))?;
+        let mon_width = monitor.width().map_err(|e| format!("Failed to get monitor width: {}", e))?;
+        let mon_height = monitor.height().map_err(|e| format!("Failed to get monitor height: {}", e))?;
+
+        tracing::info!(
+            "Capturing monitor: {}x{} at position ({}, {})",
+            mon_width,
+            mon_height,
+            mon_x,
+            mon_y
+        );
 
         let full_screen = monitor
             .capture_image()
-            .map_err(|e| format!("Failed to capture full screen: {}", e))?;
+            .map_err(|e| format!("Failed to capture screen: {}", e))?;
 
-        DynamicImage::ImageRgba8(full_screen)
+        (DynamicImage::ImageRgba8(full_screen), mon_x, mon_y, mon_width, mon_height)
         // monitor is dropped here, before the await
     };
 
@@ -222,7 +241,7 @@ pub async fn show_snipping_overlay_internal(app: AppHandle, app_state: &AppState
 
     tracing::info!("Preview image pre-saved to: {:?}", temp_path);
 
-    // Now create and show the transparent fullscreen overlay
+    // Now create and show the transparent overlay on the captured monitor
     let overlay = WebviewWindowBuilder::new(
         &app,
         "snipping-overlay",
@@ -232,12 +251,22 @@ pub async fn show_snipping_overlay_internal(app: AppHandle, app_state: &AppState
     .transparent(true)
     .decorations(false)
     .always_on_top(true)
-    .fullscreen(true)
     .skip_taskbar(true)
     .resizable(false)
     .visible(false) // Start invisible to avoid flash
+    // Position and size the window to match the captured monitor
+    .position(monitor_x as f64, monitor_y as f64)
+    .inner_size(monitor_width as f64, monitor_height as f64)
     .build()
     .map_err(|e| format!("Failed to create overlay window: {}", e))?;
+
+    tracing::info!(
+        "Created overlay window at ({}, {}) with size {}x{}",
+        monitor_x,
+        monitor_y,
+        monitor_width,
+        monitor_height
+    );
 
     // Set focus and show
     overlay

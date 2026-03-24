@@ -3,7 +3,7 @@ use crate::db::{CustomCategory, Screenshot, Settings, Task};
 use crate::AppState;
 use serde::Serialize;
 use std::path::PathBuf;
-use tauri::{Emitter, State};
+use tauri::{Emitter, Manager, State};
 
 #[tauri::command]
 pub async fn get_settings(state: State<'_, AppState>) -> Result<Settings, String> {
@@ -155,9 +155,11 @@ pub async fn process_screenshot(
 
     drop(db);
 
-    // Emit event to frontend to refresh
-    if let Err(e) = app.emit("screenshot-processed", &screenshot_id) {
-        tracing::warn!("Failed to emit screenshot-processed event: {}", e);
+    // Emit event to main window only (not to transient windows like snipping overlay)
+    if let Some(main_window) = app.get_webview_window("main") {
+        if let Err(e) = main_window.emit("screenshot-processed", &screenshot_id) {
+            tracing::warn!("Failed to emit screenshot-processed event: {}", e);
+        }
     }
 
     Ok(result)
@@ -193,9 +195,11 @@ pub async fn update_task_status(
 
     drop(db);
 
-    // Emit event to refresh UI
-    if let Err(e) = app.emit("task-updated", &task_id) {
-        tracing::warn!("Failed to emit task-updated event: {}", e);
+    // Emit event to main window only (not to transient windows like snipping overlay)
+    if let Some(main_window) = app.get_webview_window("main") {
+        if let Err(e) = main_window.emit("task-updated", &task_id) {
+            tracing::warn!("Failed to emit task-updated event: {}", e);
+        }
     }
 
     Ok(())
@@ -374,9 +378,11 @@ pub async fn delete_screenshot(
 
     drop(db);
 
-    // Emit event to refresh UI
-    if let Err(e) = app.emit("screenshot-deleted", &screenshot_id) {
-        tracing::warn!("Failed to emit screenshot-deleted event: {}", e);
+    // Emit event to main window only (not to transient windows like snipping overlay)
+    if let Some(main_window) = app.get_webview_window("main") {
+        if let Err(e) = main_window.emit("screenshot-deleted", &screenshot_id) {
+            tracing::warn!("Failed to emit screenshot-deleted event: {}", e);
+        }
     }
 
     Ok(())
@@ -395,9 +401,11 @@ pub async fn delete_screenshots(
 
     drop(db);
 
-    // Emit event to refresh UI
-    if let Err(e) = app.emit("screenshots-deleted", count) {
-        tracing::warn!("Failed to emit screenshots-deleted event: {}", e);
+    // Emit event to main window only (not to transient windows like snipping overlay)
+    if let Some(main_window) = app.get_webview_window("main") {
+        if let Err(e) = main_window.emit("screenshots-deleted", count) {
+            tracing::warn!("Failed to emit screenshots-deleted event: {}", e);
+        }
     }
 
     Ok(count)
@@ -416,9 +424,11 @@ pub async fn delete_task(
 
     drop(db);
 
-    // Emit event to refresh UI
-    if let Err(e) = app.emit("task-deleted", &task_id) {
-        tracing::warn!("Failed to emit task-deleted event: {}", e);
+    // Emit event to main window only (not to transient windows like snipping overlay)
+    if let Some(main_window) = app.get_webview_window("main") {
+        if let Err(e) = main_window.emit("task-deleted", &task_id) {
+            tracing::warn!("Failed to emit task-deleted event: {}", e);
+        }
     }
 
     Ok(())
@@ -437,9 +447,11 @@ pub async fn delete_tasks(
 
     drop(db);
 
-    // Emit event to refresh UI
-    if let Err(e) = app.emit("tasks-deleted", count) {
-        tracing::warn!("Failed to emit tasks-deleted event: {}", e);
+    // Emit event to main window only (not to transient windows like snipping overlay)
+    if let Some(main_window) = app.get_webview_window("main") {
+        if let Err(e) = main_window.emit("tasks-deleted", count) {
+            tracing::warn!("Failed to emit tasks-deleted event: {}", e);
+        }
     }
 
     Ok(count)
@@ -470,9 +482,11 @@ pub async fn add_custom_category(
 
     drop(db);
 
-    // Emit event to refresh UI
-    if let Err(e) = app.emit("categories-updated", ()) {
-        tracing::warn!("Failed to emit categories-updated event: {}", e);
+    // Emit event to main window only (not to transient windows like snipping overlay)
+    if let Some(main_window) = app.get_webview_window("main") {
+        if let Err(e) = main_window.emit("categories-updated", ()) {
+            tracing::warn!("Failed to emit categories-updated event: {}", e);
+        }
     }
 
     Ok(id)
@@ -495,9 +509,11 @@ pub async fn update_custom_category(
 
     drop(db);
 
-    // Emit event to refresh UI
-    if let Err(e) = app.emit("categories-updated", ()) {
-        tracing::warn!("Failed to emit categories-updated event: {}", e);
+    // Emit event to main window only (not to transient windows like snipping overlay)
+    if let Some(main_window) = app.get_webview_window("main") {
+        if let Err(e) = main_window.emit("categories-updated", ()) {
+            tracing::warn!("Failed to emit categories-updated event: {}", e);
+        }
     }
 
     Ok(())
@@ -516,9 +532,11 @@ pub async fn delete_custom_category(
 
     drop(db);
 
-    // Emit event to refresh UI
-    if let Err(e) = app.emit("categories-updated", ()) {
-        tracing::warn!("Failed to emit categories-updated event: {}", e);
+    // Emit event to main window only (not to transient windows like snipping overlay)
+    if let Some(main_window) = app.get_webview_window("main") {
+        if let Err(e) = main_window.emit("categories-updated", ()) {
+            tracing::warn!("Failed to emit categories-updated event: {}", e);
+        }
     }
 
     Ok(())
@@ -551,9 +569,11 @@ pub async fn create_task(
 
     drop(db);
 
-    // Emit event to refresh UI
-    if let Err(e) = app.emit("task-created", &task_id) {
-        tracing::warn!("Failed to emit task-created event: {}", e);
+    // Emit event to main window only (not to transient windows like snipping overlay)
+    if let Some(main_window) = app.get_webview_window("main") {
+        if let Err(e) = main_window.emit("task-created", &task_id) {
+            tracing::warn!("Failed to emit task-created event: {}", e);
+        }
     }
 
     Ok(task_id)
@@ -594,9 +614,11 @@ pub async fn update_task(
 
     drop(db);
 
-    // Emit event to refresh UI
-    if let Err(e) = app.emit("task-updated", &task_id) {
-        tracing::warn!("Failed to emit task-updated event: {}", e);
+    // Emit event to main window only (not to transient windows like snipping overlay)
+    if let Some(main_window) = app.get_webview_window("main") {
+        if let Err(e) = main_window.emit("task-updated", &task_id) {
+            tracing::warn!("Failed to emit task-updated event: {}", e);
+        }
     }
 
     Ok(())
@@ -652,9 +674,11 @@ pub async fn update_screenshot_notes(
 
     drop(db);
 
-    // Emit event to refresh UI
-    if let Err(e) = app.emit("screenshot-notes-updated", &screenshot_id) {
-        tracing::warn!("Failed to emit screenshot-notes-updated event: {}", e);
+    // Emit event to main window only (not to transient windows like snipping overlay)
+    if let Some(main_window) = app.get_webview_window("main") {
+        if let Err(e) = main_window.emit("screenshot-notes-updated", &screenshot_id) {
+            tracing::warn!("Failed to emit screenshot-notes-updated event: {}", e);
+        }
     }
 
     Ok(())
@@ -686,9 +710,11 @@ pub async fn update_screenshot_title(
 
     drop(db);
 
-    // Emit event to refresh UI
-    if let Err(e) = app.emit("screenshot-updated", &screenshot_id) {
-        tracing::warn!("Failed to emit screenshot-updated event: {}", e);
+    // Emit event to main window only (not to transient windows like snipping overlay)
+    if let Some(main_window) = app.get_webview_window("main") {
+        if let Err(e) = main_window.emit("screenshot-updated", &screenshot_id) {
+            tracing::warn!("Failed to emit screenshot-updated event: {}", e);
+        }
     }
 
     Ok(())
@@ -820,9 +846,11 @@ pub async fn update_screenshot_category(
         tracing::info!("Category '{}' does not create tasks, skipping task creation", category);
     }
 
-    // Emit event to refresh UI
-    if let Err(e) = app.emit("screenshot-category-updated", &screenshot_id) {
-        tracing::warn!("Failed to emit screenshot-category-updated event: {}", e);
+    // Emit event to main window only (not to transient windows like snipping overlay)
+    if let Some(main_window) = app.get_webview_window("main") {
+        if let Err(e) = main_window.emit("screenshot-category-updated", &screenshot_id) {
+            tracing::warn!("Failed to emit screenshot-category-updated event: {}", e);
+        }
     }
 
     Ok(())
@@ -1002,9 +1030,11 @@ pub async fn add_pending_screenshot_to_vault(
 
     tracing::info!("✅ Screenshot added to vault with ID: {}", screenshot_id);
 
-    // Emit event to frontend to refresh the screenshot list
-    if let Err(e) = app.emit("screenshot-detected", screenshot_id.clone()) {
-        tracing::warn!("Failed to emit screenshot-detected event: {}", e);
+    // Emit event to main window only (not to transient windows like snipping overlay)
+    if let Some(main_window) = app.get_webview_window("main") {
+        if let Err(e) = main_window.emit("screenshot-detected", screenshot_id.clone()) {
+            tracing::warn!("Failed to emit screenshot-detected event: {}", e);
+        }
     }
 
     // Queue for processing
@@ -1129,9 +1159,11 @@ pub async fn clear_all_data(
 
     drop(db);
 
-    // Emit events to refresh UI
-    if let Err(e) = app.emit("data-cleared", ()) {
-        tracing::warn!("Failed to emit data-cleared event: {}", e);
+    // Emit event to main window only (not to transient windows like snipping overlay)
+    if let Some(main_window) = app.get_webview_window("main") {
+        if let Err(e) = main_window.emit("data-cleared", ()) {
+            tracing::warn!("Failed to emit data-cleared event: {}", e);
+        }
     }
 
     tracing::info!("✅ All data cleared successfully");

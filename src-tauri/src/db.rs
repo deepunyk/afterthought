@@ -117,7 +117,7 @@ impl Database {
             CREATE TABLE IF NOT EXISTS settings (
                 id INTEGER PRIMARY KEY CHECK (id = 1),
                 openai_api_key TEXT,
-                openai_model TEXT DEFAULT 'gpt-5-nano',
+                openai_model TEXT DEFAULT 'gpt-5.4-nano',
                 watched_folders TEXT DEFAULT '[]',
                 auto_process BOOLEAN DEFAULT TRUE,
                 batch_size INTEGER DEFAULT 5,
@@ -138,6 +138,19 @@ impl Database {
         sqlx::query("INSERT OR IGNORE INTO settings (id) VALUES (1)")
             .execute(pool)
             .await?;
+
+        // Upgrade older defaults in-place while preserving explicit newer model choices.
+        sqlx::query(
+            r#"
+            UPDATE settings
+            SET openai_model = 'gpt-5.4-nano'
+            WHERE openai_model IS NULL
+               OR trim(openai_model) = ''
+               OR openai_model = 'gpt-5-nano'
+            "#,
+        )
+        .execute(pool)
+        .await?;
 
         // Create screenshots table
         sqlx::query(
@@ -717,8 +730,9 @@ impl Database {
         .await?;
 
         if let Some(existing_id) = existing {
-            // Update the source if it's being detected by watcher
-            if source == "watcher" {
+            // Update the source if it's being detected by watcher or if new source is "manual" (snipping tool)
+            // "manual" takes precedence over "watcher" or "initial_scan"
+            if source == "watcher" || source == "manual" {
                 sqlx::query(
                     r#"
                     UPDATE screenshots
@@ -751,7 +765,8 @@ impl Database {
         #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
         let device_type = "unknown";
 
-        sqlx::query(
+        // Try to insert - if it fails due to UNIQUE constraint (race condition), fetch the existing record
+        match sqlx::query(
             r#"
             INSERT INTO screenshots (id, file_path, filename, file_size_bytes, taken_at, status, device_type, source)
             VALUES (?, ?, ?, ?, ?, 'pending_ai', ?, ?)
@@ -766,11 +781,32 @@ impl Database {
         .bind(source)
         .execute(&self.pool)
         .await
-        .context("Failed to insert screenshot")?;
+        {
+            Ok(_) => {
+                tracing::info!("Inserted screenshot: {} ({}) [source: {}]", filename, id, source);
+                Ok((id, true)) // Return new ID and true (newly inserted)
+            }
+            Err(e) => {
+                // Check if this is a UNIQUE constraint violation (race condition)
+                if e.to_string().contains("UNIQUE constraint failed") {
+                    tracing::warn!("Race condition detected inserting screenshot, fetching existing record: {}", filename);
+                    // Another thread inserted it between our check and insert, fetch it now
+                    let existing_id: String = sqlx::query_scalar(
+                        "SELECT id FROM screenshots WHERE file_path = ?"
+                    )
+                    .bind(file_path)
+                    .fetch_one(&self.pool)
+                    .await
+                    .context("Failed to fetch screenshot after UNIQUE constraint violation")?;
 
-        tracing::info!("Inserted screenshot: {} ({}) [source: {}]", filename, id, source);
-
-        Ok((id, true)) // Return new ID and true (newly inserted)
+                    tracing::info!("Found existing screenshot after race: {} ({}) [source: {}]", filename, existing_id, source);
+                    Ok((existing_id, false)) // Return existing ID and false (not newly inserted)
+                } else {
+                    // Some other database error occurred
+                    Err(e).context("Failed to insert screenshot")
+                }
+            }
+        }
     }
 
     pub async fn get_screenshots(&self, limit: i64, offset: i64) -> Result<Vec<Screenshot>> {

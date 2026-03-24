@@ -136,16 +136,18 @@ async fn handle_new_screenshot(
         tracing::info!("✅ Added image to pending review with ID: {}", pending_id);
     }
 
-    // Emit event to frontend to show the modal with action buttons
+    // Emit event to main window only (not to transient windows like snipping overlay)
     // This MUST happen before the notification to ensure the modal is ready
-    if let Err(e) = app_handle.emit("screenshot-pending-review", serde_json::json!({
-        "id": pending_id,
-        "filename": filename,
-        "file_path": path_str,
-    })) {
-        tracing::warn!("Failed to emit screenshot-pending-review event: {}", e);
-    } else {
-        tracing::info!("✅ Emitted screenshot-pending-review event");
+    if let Some(main_window) = app_handle.get_webview_window("main") {
+        if let Err(e) = main_window.emit("screenshot-pending-review", serde_json::json!({
+            "id": pending_id,
+            "filename": filename,
+            "file_path": path_str,
+        })) {
+            tracing::warn!("Failed to emit screenshot-pending-review event: {}", e);
+        } else {
+            tracing::info!("✅ Emitted screenshot-pending-review event");
+        }
     }
 
     // Focus the app window

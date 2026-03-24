@@ -241,6 +241,16 @@
   }
 }
 
+@keyframes fadeOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
 @keyframes scale-in {
   from {
     opacity: 0;

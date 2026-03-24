@@ -438,7 +438,7 @@ export default function Onboarding({ onComplete, onSkip }: OnboardingProps) {
                   AI Reads Everything
                 </h3>
                 <p className="text-xs text-text-secondary mb-3">
-                  While you keep working, GPT-4 Vision processes your screenshot in 5-10 seconds.
+                  While you keep working, GPT-5.4 Nano processes your screenshot in the background.
                 </p>
                 <div className="space-y-1">
                   <div className="flex items-center gap-2 text-xs text-text-secondary">
@@ -599,7 +599,7 @@ export default function Onboarding({ onComplete, onSkip }: OnboardingProps) {
                 Setup: OpenAI API Key
               </h2>
               <p className="text-sm text-text-secondary">
-                GPT-4 Vision powers the AI. Costs $0.01-0.03 per screenshot.
+                GPT-5.4 Nano powers the default AI flow because it is the latest cost-efficient fit for screenshot analysis.
               </p>
             </div>
 
@@ -873,7 +873,7 @@ export default function Onboarding({ onComplete, onSkip }: OnboardingProps) {
                     <div className="w-4 h-4 rounded-full bg-accent/20 flex items-center justify-center flex-shrink-0">
                       <span className="text-[10px] font-bold text-accent">2</span>
                     </div>
-                    <span className="text-text-secondary">AI processes in 5-10 seconds</span>
+                    <span className="text-text-secondary">AI processes in the background within a few seconds</span>
                   </div>
                   <div className="flex items-center gap-2 text-xs">
                     <div className="w-4 h-4 rounded-full bg-accent/20 flex items-center justify-center flex-shrink-0">

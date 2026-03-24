@@ -1,6 +1,6 @@
 use crate::db::Database;
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::Mutex;
 use tokio::time::{interval, Duration};
 
@@ -49,9 +49,11 @@ impl ReminderChecker {
             // Mark reminder as sent
             db_lock.mark_reminder_sent(&task.id).await?;
 
-            // Emit event to frontend with task data for clickable notification
+            // Emit event to main window only (not to transient windows like snipping overlay)
             // Frontend handles desktop notification via Web Notification API for better click handling
-            app_handle.emit("reminder-due", &task)?;
+            if let Some(main_window) = app_handle.get_webview_window("main") {
+                let _ = main_window.emit("reminder-due", &task);
+            }
         }
 
         Ok(())

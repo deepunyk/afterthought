@@ -29,6 +29,7 @@ pub struct AppState {
     pub pending_screenshots: Arc<Mutex<HashMap<String, PendingScreenshot>>>,
     pub dismissed_screenshots: Arc<Mutex<HashSet<String>>>, // Track dismissed file paths to prevent re-showing
     pub snipping_capture: Arc<Mutex<Option<image::DynamicImage>>>, // Store full-screen capture for snipping tool
+    pub snipping_overlay_active: Arc<Mutex<bool>>, // Prevent multiple simultaneous overlay creations
 }
 
 #[tokio::main]
@@ -86,13 +87,14 @@ async fn main() {
             commands::set_onboarding_completed,
             commands::get_platform,
             snipping::capture_snip_region,
+            snipping::capture_snip_region_direct,
             snipping::show_snipping_overlay,
             snipping::register_snipping_shortcut,
             snipping::unregister_snipping_shortcut,
             snipping::update_snipping_shortcut,
             snipping::update_snipping_folder,
             snipping::clear_snipping_capture,
-            snipping::get_snipping_preview_path,
+            snipping::get_snipping_preview_data,
         ])
         .setup(move |app| {
             // Get app handle
@@ -107,6 +109,7 @@ async fn main() {
                 pending_screenshots: Arc::new(Mutex::new(HashMap::new())),
                 dismissed_screenshots: Arc::new(Mutex::new(HashSet::new())),
                 snipping_capture: Arc::new(Mutex::new(None)),
+                snipping_overlay_active: Arc::new(Mutex::new(false)),
             };
 
             // Manage the state

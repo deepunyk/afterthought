@@ -6,7 +6,7 @@ PRAGMA foreign_keys=ON;
 CREATE TABLE IF NOT EXISTS settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     openai_api_key TEXT,
-    openai_model TEXT NOT NULL DEFAULT 'gpt-5-nano',
+    openai_model TEXT NOT NULL DEFAULT 'gpt-5.4-nano',
     watched_folders TEXT NOT NULL DEFAULT '[]',
     auto_process BOOLEAN NOT NULL DEFAULT TRUE,
     batch_size INTEGER NOT NULL DEFAULT 5,

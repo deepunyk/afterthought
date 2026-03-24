@@ -3,7 +3,7 @@ use crate::db::Database;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::mpsc;
 use tokio::sync::Mutex;
 use tokio::time::sleep;
@@ -116,9 +116,11 @@ impl BackgroundProcessor {
                     tracing::info!("✅ Successfully processed screenshot: {}", job.screenshot_id);
                     request_times.push(now);
 
-                    // Emit event to frontend to refresh
-                    if let Err(e) = app_handle.emit("screenshot-processed", &job.screenshot_id) {
-                        tracing::warn!("Failed to emit screenshot-processed event: {}", e);
+                    // Emit event to main window only (not to transient windows like snipping overlay)
+                    if let Some(main_window) = app_handle.get_webview_window("main") {
+                        if let Err(e) = main_window.emit("screenshot-processed", &job.screenshot_id) {
+                            tracing::warn!("Failed to emit screenshot-processed event: {}", e);
+                        }
                     }
 
                     // Desktop notification is now handled in the frontend via Web Notification API

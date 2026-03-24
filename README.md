@@ -14,7 +14,7 @@ Afterthought watches your screenshot folder, reads them with AI, and automatical
 You take a screenshot of something important. Maybe it's a to-do list, a recipe, a calendar invite, or just something you want to remember later. Afterthought automatically:
 
 - Spots the new screenshot
-- Sends it to GPT-4 Vision to read and understand it
+- Sends it to OpenAI's latest cost-efficient multimodal model (`gpt-5.4-nano`) to read and understand it
 - Extracts any text
 - Figures out what category it belongs to (you define these)
 - Pulls out actionable tasks if there are any
@@ -71,7 +71,7 @@ Default folder: `~/Pictures/Screenshots`
 
 The app is free. You just need an OpenAI API key.
 
-Processing a screenshot with GPT-4 Vision costs roughly $0.01-0.03 per image. If you process 50 screenshots a month, expect to pay about $1-2 to OpenAI.
+Processing cost depends on screenshot size and output length, but the default model is `gpt-5.4-nano` because OpenAI describes it as its cheapest GPT-5.4-class model for simple high-volume tasks. If you want stronger reasoning for harder screenshots, you can switch to `gpt-5.4-mini` in Settings.
 
 That's way cheaper than most productivity tools. And you're not locked into a subscription.
 
@@ -83,7 +83,7 @@ Point it at your screenshot folder and forget about it. New screenshots get dete
 
 ### AI-powered categorization
 
-The app uses GPT-4 Vision to:
+The app uses `gpt-5.4-nano` to:
 - Read text from your screenshots (OCR)
 - Categorize them based on rules you define
 - Extract actionable tasks with priority levels
@@ -146,7 +146,7 @@ For anyone curious about how this works:
 **Frontend**: React + TypeScript + TailwindCSS
 **Backend**: Rust + Tauri 2.0
 **Database**: SQLite with FTS5 (full-text search)
-**AI**: OpenAI GPT-4o Vision API
+**AI**: OpenAI multimodal API with `gpt-5.4-nano` by default
 
 File watching uses Tauri's native fs-watch plugin. Processing happens in a background queue so it doesn't block the UI. The database schema is simple and stored in your app data directory.
 
@@ -218,7 +218,7 @@ Check out [CLAUDE_CONTEXT.md](./CLAUDE_CONTEXT.md) if you're using Claude or ano
 ## Known issues / limitations
 
 - **Windows only shows basic notifications** - Action buttons on notifications don't work on Windows (Tauri limitation)
-- **Processing takes 5-10 seconds** - GPT-4 Vision isn't instant
+- **Processing takes a few seconds** - Image analysis still depends on screenshot size and API latency
 - **Only supports OpenAI for now** - Planning to add support for local LLMs and other providers
 - **No mobile app** - It's a desktop-only tool
 

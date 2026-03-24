@@ -49,7 +49,7 @@ interface SettingsProps {
 export default function Settings({ onClose, onReplayOnboarding }: SettingsProps) {
   const [settings, setSettings] = useState<SettingsData | null>(null);
   const [apiKey, setApiKey] = useState("");
-  const [selectedModel, setSelectedModel] = useState("gpt-5-nano");
+  const [selectedModel, setSelectedModel] = useState("gpt-5.4-nano");
   const [showKey, setShowKey] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [validating, setValidating] = useState(false);
@@ -123,7 +123,7 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
       if (result.openai_api_key) {
         setApiKey(result.openai_api_key);
       }
-      setSelectedModel(result.openai_model || "gpt-5-nano");
+      setSelectedModel(result.openai_model || "gpt-5.4-nano");
       setSnippingShortcut(result.snipping_shortcut || "Ctrl+Alt+S");
       setSnippingFolder(result.snipping_folder || null);
       // Parse watched folders from JSON
@@ -546,14 +546,16 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
                   onChange={(e) => handleModelChange(e.target.value)}
                   className="input-select"
                 >
-                  <option value="gpt-5-nano">GPT-5 Nano (Default)</option>
+                  <option value="gpt-5.4-nano">GPT-5.4 Nano (Recommended)</option>
+                  <option value="gpt-5.4-mini">GPT-5.4 Mini</option>
                   <option value="gpt-4o-mini">GPT-4o Mini</option>
                   <option value="gpt-4.1-mini">GPT-4.1 Mini</option>
                 </select>
                 <p className="text-xs text-text-tertiary mt-2">
-                  {selectedModel === "gpt-5-nano" && "Latest model with best cost efficiency. $0.05/1M input, $0.40/1M output."}
-                  {selectedModel === "gpt-4o-mini" && "Proven reliable. Fast processing with good quality for screenshot analysis."}
-                  {selectedModel === "gpt-4.1-mini" && "Enhanced performance with 50% lower latency. 1M token context."}
+                  {selectedModel === "gpt-5.4-nano" && "Best fit for this app: OpenAI's latest cheapest GPT-5.4-class model for simple, high-volume vision tasks. $0.20/1M input, $1.25/1M output."}
+                  {selectedModel === "gpt-5.4-mini" && "Use this if your screenshots are messier or need stronger reasoning for summaries and task extraction. $0.75/1M input, $4.50/1M output."}
+                  {selectedModel === "gpt-4o-mini" && "Older low-cost fallback if you want to stay on the 4o family."}
+                  {selectedModel === "gpt-4.1-mini" && "Older mini fallback with solid multimodal performance and lower cost than GPT-5.4 Mini."}
                 </p>
               </div>
             </div>
@@ -564,9 +566,10 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
             <h4 className="text-sm font-medium text-info mb-2">How it works</h4>
             <ul className="text-sm text-text-secondary space-y-1 list-disc list-inside">
               <li>Your API key is stored securely on your device</li>
-              <li>Select the AI model that fits your needs and budget</li>
-              <li>Cost: ~$0.005-0.03 per image depending on model</li>
-              <li>Processing time: 3-10 seconds per image</li>
+              <li>`GPT-5.4 Nano` is the recommended default for screenshot OCR, categorization, and single-task extraction</li>
+              <li>Switch to `GPT-5.4 Mini` if you want stronger reasoning on harder screenshots</li>
+              <li>Cost depends on screenshot size and output length, not just model choice</li>
+              <li>Processing usually completes within a few seconds per image</li>
             </ul>
           </div>
 

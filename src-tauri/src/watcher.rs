@@ -4,7 +4,7 @@ use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watche
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::channel;
 use std::time::Duration;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use tokio::time::sleep;
 
 /// Get the default screenshot folder for the current platform
@@ -163,20 +163,10 @@ async fn handle_new_screenshot(
     }
 
     // Focus the app window
-    use tauri::Manager;
-    if let Some(window) = app_handle.get_webview_window("main") {
-        if let Err(e) = window.set_focus() {
-            tracing::warn!("Failed to focus window: {}", e);
-        } else {
-            tracing::info!("✅ Window focused");
-        }
-
-        // Also try to show and unminimize
-        let _ = window.show();
-        let _ = window.unminimize();
-        let _ = window.set_always_on_top(true);
-        // Immediately disable always on top so it doesn't stay on top
-        let _ = window.set_always_on_top(false);
+    if let Err(e) = crate::commands::focus_main_window(&app_handle) {
+        tracing::warn!("Failed to focus window: {}", e);
+    } else {
+        tracing::info!("✅ Window focused");
     }
 
     Ok(())

@@ -1,9 +1,195 @@
 use crate::ai::{AIClient, AnalysisResult};
 use crate::db::{CustomCategory, Screenshot, Settings, Task};
 use crate::AppState;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
-use tauri::{Emitter, Manager, State};
+use tauri::{Emitter, Manager, State, WebviewWindow};
+
+const DESKTOP_NOTIFICATION_CLICKED_EVENT: &str = "desktop-notification-clicked";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopNotificationPayload {
+    pub kind: String,
+    pub screenshot_id: Option<String>,
+    pub task_id: Option<String>,
+}
+
+pub(crate) fn focus_main_window(app: &tauri::AppHandle) -> Result<(), String> {
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| "Main window not found".to_string())?;
+
+    focus_window(&window)
+}
+
+fn focus_window(window: &WebviewWindow) -> Result<(), String> {
+    let _ = window.show();
+    let _ = window.unminimize();
+
+    #[cfg(target_os = "windows")]
+    {
+        focus_window_windows(window)?;
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        window
+            .set_focus()
+            .map_err(|e| format!("Failed to focus window: {}", e))?;
+        let _ = window.set_always_on_top(true);
+        let _ = window.set_always_on_top(false);
+    }
+
+    Ok(())
+}
+
+fn emit_desktop_notification_click(
+    app: &tauri::AppHandle,
+    payload: &DesktopNotificationPayload,
+) -> Result<(), String> {
+    focus_main_window(app)?;
+
+    let main_window = app
+        .get_webview_window("main")
+        .ok_or_else(|| "Main window not found".to_string())?;
+
+    main_window
+        .emit(DESKTOP_NOTIFICATION_CLICKED_EVENT, payload)
+        .map_err(|e| format!("Failed to emit desktop notification click event: {}", e))?;
+
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn get_windows_toast_app_id(app: &tauri::AppHandle) -> Result<String, String> {
+    use std::path::MAIN_SEPARATOR as SEP;
+    use tauri_winrt_notification::Toast;
+
+    let exe = tauri::utils::platform::current_exe()
+        .map_err(|e| format!("Failed to get current executable path: {}", e))?;
+    let exe_dir = exe
+        .parent()
+        .ok_or_else(|| "Failed to get current executable directory".to_string())?;
+    let current_dir = exe_dir.display().to_string();
+
+    if current_dir.ends_with(format!("{SEP}target{SEP}debug").as_str())
+        || current_dir.ends_with(format!("{SEP}target{SEP}release").as_str())
+    {
+        Ok(Toast::POWERSHELL_APP_ID.to_string())
+    } else {
+        Ok(app.config().identifier.clone())
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn send_desktop_notification_internal(
+    app: &tauri::AppHandle,
+    title: &str,
+    body: &str,
+    payload: DesktopNotificationPayload,
+) -> Result<(), String> {
+    use tauri_winrt_notification::{Duration, Sound, Toast};
+
+    let app_id = get_windows_toast_app_id(app)?;
+    let app_handle = app.clone();
+    let callback_payload = payload.clone();
+
+    Toast::new(&app_id)
+        .title(title)
+        .text1(body)
+        .sound(Some(Sound::Default))
+        .duration(Duration::Short)
+        .on_activated(move |_| {
+            if let Err(error) = emit_desktop_notification_click(&app_handle, &callback_payload) {
+                tracing::error!("Failed to handle desktop notification activation: {}", error);
+            }
+            Ok(())
+        })
+        .show()
+        .map_err(|e| format!("Failed to show desktop notification: {}", e))?;
+
+    Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+fn send_desktop_notification_internal(
+    app: &tauri::AppHandle,
+    title: &str,
+    body: &str,
+    _payload: DesktopNotificationPayload,
+) -> Result<(), String> {
+    use tauri_plugin_notification::NotificationExt;
+
+    app.notification()
+        .builder()
+        .title(title)
+        .body(body)
+        .show()
+        .map_err(|e| format!("Failed to show desktop notification: {}", e))?;
+
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn send_desktop_notification(
+    app: tauri::AppHandle,
+    title: String,
+    body: String,
+    payload: DesktopNotificationPayload,
+) -> Result<(), String> {
+    send_desktop_notification_internal(&app, &title, &body, payload)
+}
+
+#[cfg(target_os = "windows")]
+fn focus_window_windows(window: &WebviewWindow) -> Result<(), String> {
+    use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{SetActiveWindow, SetFocus};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, IsIconic,
+        SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
+    };
+
+    let hwnd = window
+        .hwnd()
+        .map_err(|e| format!("Failed to get native window handle: {}", e))?;
+
+    unsafe {
+        if IsIconic(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+        } else {
+            let _ = ShowWindow(hwnd, SW_SHOW);
+        }
+
+        let foreground_window = GetForegroundWindow();
+        let current_thread_id = GetCurrentThreadId();
+        let foreground_thread_id = if foreground_window.0.is_null() {
+            0
+        } else {
+            GetWindowThreadProcessId(foreground_window, None)
+        };
+
+        if foreground_thread_id != 0 && foreground_thread_id != current_thread_id {
+            let _ = AttachThreadInput(foreground_thread_id, current_thread_id, true);
+            let _ = SetForegroundWindow(hwnd);
+            let _ = BringWindowToTop(hwnd);
+            let _ = SetActiveWindow(hwnd);
+            let _ = SetFocus(Some(hwnd));
+            let _ = AttachThreadInput(foreground_thread_id, current_thread_id, false);
+        } else {
+            let _ = SetForegroundWindow(hwnd);
+            let _ = BringWindowToTop(hwnd);
+            let _ = SetActiveWindow(hwnd);
+            let _ = SetFocus(Some(hwnd));
+        }
+    }
+
+    window
+        .set_focus()
+        .map_err(|e| format!("Failed to focus window: {}", e))?;
+
+    Ok(())
+}
 
 #[tauri::command]
 pub async fn get_settings(state: State<'_, AppState>) -> Result<Settings, String> {
@@ -1166,19 +1352,8 @@ pub async fn minimize_window(app: tauri::AppHandle) -> Result<(), String> {
 /// Bring the main window to the front
 #[tauri::command]
 pub async fn bring_window_forward(app: tauri::AppHandle) -> Result<(), String> {
-    use tauri::Manager;
-
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.show();
-        let _ = window.unminimize();
-        window
-            .set_focus()
-            .map_err(|e| format!("Failed to focus window: {}", e))?;
-        let _ = window.set_always_on_top(true);
-        // Immediately disable always on top so it doesn't stay on top
-        let _ = window.set_always_on_top(false);
-        tracing::info!("✅ Window brought to front");
-    }
+    focus_main_window(&app)?;
+    tracing::info!("✅ Window brought to front");
 
     Ok(())
 }

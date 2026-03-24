@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import { listen, emit } from "@tauri-apps/api/event";
-import { sendNotification, onAction, registerActionTypes, isPermissionGranted, requestPermission } from "@tauri-apps/plugin-notification";
 import Settings from "./components/Settings";
 import TaskList from "./components/TaskList";
 import UnifiedDetail from "./components/UnifiedDetail";
@@ -21,6 +20,12 @@ import {
   SCREENSHOT_DETECTION_DELAY_MS,
   EVENTS,
 } from "./constants";
+
+interface DesktopNotificationPayload {
+  kind: "screenshot" | "task";
+  screenshotId?: string;
+  taskId?: string;
+}
 
 function App() {
   const [allScreenshots, setAllScreenshots] = useState<Screenshot[]>([]); // All screenshots loaded
@@ -68,126 +73,55 @@ function App() {
     setNotifications((prev) => prev.filter((n) => n.id !== id));
   };
 
-  useEffect(() => {
-    // Setup notifications
-    const setupNotifications = async () => {
-      console.log("🔧 Setting up notifications...");
+  const handleDesktopNotificationClick = async (notification: DesktopNotificationPayload) => {
+    console.log("🔔 ============ DESKTOP NOTIFICATION CLICKED ============");
+    console.log("🔔 Notification payload:", JSON.stringify(notification, null, 2));
 
-      // Check and request permissions
+    if (notification.taskId) {
+      console.log("📋 Opening task:", notification.taskId);
       try {
-        let permissionGranted = await isPermissionGranted();
-        console.log("📋 Notification permission granted:", permissionGranted);
-
-        if (!permissionGranted) {
-          console.log("🔒 Requesting notification permission...");
-          const permission = await requestPermission();
-          permissionGranted = permission === 'granted';
-          console.log("📋 Permission request result:", permission);
-        }
-
-        if (!permissionGranted) {
-          console.error("❌ Notification permission not granted");
-          return;
+        const task = await invoke<Task | null>("get_task_by_id", { taskId: notification.taskId });
+        if (task) {
+          console.log("✅ Task found, opening detail...");
+          openTaskDetail(task);
+        } else {
+          console.error("❌ Task not found:", notification.taskId);
         }
       } catch (error) {
-        console.error("Failed to check/request notification permission:", error);
+        console.error("❌ Failed to open task:", error);
       }
-
-      // Set up notification action listener FIRST
-      console.log("🎧 Setting up notification action listener...");
+    } else if (notification.screenshotId) {
+      console.log("📸 Opening screenshot:", notification.screenshotId);
       try {
-        await onAction(async (notification) => {
-          console.log("🔔 ============ NOTIFICATION ACTION RECEIVED ============");
-          console.log("🔔 Full notification object:", JSON.stringify(notification, null, 2));
-
-          // Bring window to foreground
-          try {
-            console.log("⬆️ Attempting to bring window forward...");
-            await invoke("bring_window_forward");
-            console.log("✅ Window brought forward successfully");
-          } catch (e) {
-            console.error("❌ Failed to bring window forward:", e);
-          }
-
-          // Handle different notification types based on extra data
-          if (notification.extra) {
-            console.log("📦 Notification extra data:", notification.extra);
-            if (notification.extra.screenshotId) {
-              const screenshotId = notification.extra.screenshotId as string;
-              console.log("📸 Opening screenshot:", screenshotId);
-              try {
-                const allScreenshotsData = await invoke<Screenshot[]>("get_screenshots", {
-                  limit: 10000,
-                  offset: 0,
-                });
-                const screenshot = allScreenshotsData.find((s) => s.id === screenshotId);
-                if (screenshot) {
-                  console.log("✅ Screenshot found, opening detail...");
-                  openScreenshotDetail(screenshot);
-                } else {
-                  console.error("❌ Screenshot not found:", screenshotId);
-                }
-              } catch (error) {
-                console.error("❌ Failed to open screenshot:", error);
-              }
-            } else if (notification.extra.taskId) {
-              const taskId = notification.extra.taskId as string;
-              console.log("📋 Opening task:", taskId);
-              try {
-                const task = await invoke<Task | null>("get_task_by_id", { taskId });
-                if (task) {
-                  console.log("✅ Task found, opening detail...");
-                  setSelectedTask(task);
-                } else {
-                  console.error("❌ Task not found:", taskId);
-                }
-              } catch (error) {
-                console.error("❌ Failed to open task:", error);
-              }
-            } else {
-              console.log("⚠️ No screenshotId or taskId in extra data");
-            }
-          } else {
-            console.log("⚠️ No extra data in notification");
-          }
-          console.log("🔔 ====================================================");
+        const allScreenshotsData = await invoke<Screenshot[]>("get_screenshots", {
+          limit: 10000,
+          offset: 0,
         });
-        console.log("✅ Notification action listener registered");
+        const screenshot = allScreenshotsData.find((s) => s.id === notification.screenshotId);
+        if (screenshot) {
+          console.log("✅ Screenshot found, opening detail...");
+          openScreenshotDetail(screenshot);
+        } else {
+          console.error("❌ Screenshot not found:", notification.screenshotId);
+        }
       } catch (error) {
-        console.error("❌ Failed to register action listener:", error);
+        console.error("❌ Failed to open screenshot:", error);
       }
+    } else {
+      console.log("⚠️ No screenshotId or taskId in notification payload");
+    }
 
-      // Register action types (may not work on Windows)
-      try {
-        console.log("📝 Registering notification action types...");
-        await registerActionTypes([
-          {
-            id: "screenshot-action",
-            actions: [
-              {
-                id: "open",
-                title: "Open",
-                foreground: true,
-              }
-            ]
-          },
-          {
-            id: "task-action",
-            actions: [
-              {
-                id: "open",
-                title: "Open",
-                foreground: true,
-              }
-            ]
-          }
-        ]);
-        console.log("✅ Notification action types registered");
-      } catch (error) {
-        console.error("⚠️ Failed to register action types (may not be supported on Windows):", error);
+    console.log("🔔 =====================================================");
+  };
+
+  useEffect(() => {
+    console.log("🎧 Setting up desktop notification click listener...");
+    const notificationClickUnlisten = listen<DesktopNotificationPayload>(
+      EVENTS.DESKTOP_NOTIFICATION_CLICKED,
+      async (event) => {
+        await handleDesktopNotificationClick(event.payload);
       }
-    };
-    setupNotifications();
+    );
 
     // Load initial data
     const initializeApp = async () => {
@@ -322,8 +256,11 @@ function App() {
               tasksCount: screenshotTasks.length,
             },
             onClick: () => {
-              // Open the screenshot detail modal when notification is clicked
-              openScreenshotDetail(screenshot);
+              if (screenshotTasks.length > 0) {
+                openTaskDetail(screenshotTasks[0]);
+              } else {
+                openScreenshotDetail(screenshot);
+              }
             },
           });
 
@@ -390,11 +327,13 @@ function App() {
             console.log("   Title:", notificationTitle);
             console.log("   Body:", notificationBody);
 
-            sendNotification({
+            await invoke("send_desktop_notification", {
               title: notificationTitle,
               body: notificationBody,
-              extra: {
-                screenshotId: screenshotId,
+              payload: {
+                kind: screenshotTasks.length > 0 ? "task" : "screenshot",
+                screenshotId,
+                taskId: screenshotTasks[0]?.id,
               },
             });
             console.log("✅ Screenshot notification sent successfully");
@@ -481,8 +420,7 @@ function App() {
           category: task.category || undefined,
         },
         onClick: () => {
-          // Open the task detail modal when notification is clicked
-          setSelectedTask(task);
+          openTaskDetail(task);
         },
       });
 
@@ -495,10 +433,11 @@ function App() {
           console.log("   Body:", `📋 ${task.title}`);
         }
 
-        sendNotification({
+        await invoke("send_desktop_notification", {
           title: "Task Reminder",
           body: `📋 ${task.title}`,
-          extra: {
+          payload: {
+            kind: "task",
             taskId: task.id,
           },
         });
@@ -611,6 +550,7 @@ function App() {
       bulkDeleteUnlisten.then((fn) => fn());
       categoriesUnlisten.then((fn) => fn());
       notesUnlisten.then((fn) => fn());
+      notificationClickUnlisten.then((fn) => fn());
       reminderUnlisten.then((fn) => fn());
       pendingScreenshotUnlisten.then((fn) => fn());
       taskUpdatedUnlisten.then((fn) => fn());

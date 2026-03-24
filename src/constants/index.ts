@@ -67,6 +67,7 @@ export const EVENTS = {
   DATA_CLEARED: "data-cleared",
   REMINDER_DUE: "reminder-due",
   SCREENSHOT_PENDING_REVIEW: "screenshot-pending-review",
+  DESKTOP_NOTIFICATION_CLICKED: "desktop-notification-clicked",
 } as const;
 
 // Local storage keys

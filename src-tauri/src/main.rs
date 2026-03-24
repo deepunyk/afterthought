@@ -82,6 +82,7 @@ async fn main() {
             commands::dismiss_pending_screenshot,
             commands::minimize_window,
             commands::bring_window_forward,
+            commands::send_desktop_notification,
             commands::clear_all_data,
             commands::get_watcher_diagnostics,
             commands::set_onboarding_completed,

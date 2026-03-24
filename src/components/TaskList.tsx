@@ -406,6 +406,7 @@ export default function TaskList() {
   const doneCount = allTasks.filter((t) => t.status === "done").length;
   const todayCount = allTasks.filter((t) => t.status !== "done" && isToday(t.due_date)).length;
   const overdueCount = allTasks.filter((t) => isOverdue(t)).length;
+  const remainingTaskCount = Math.max(sortedTasks.length - tasks.length, 0);
 
   return (
     <div className="card relative flex flex-col h-[calc(100vh-8rem)] overflow-hidden border-border/80 shadow-[0_24px_80px_rgba(0,0,0,0.28)]">
@@ -413,9 +414,9 @@ export default function TaskList() {
 
       {/* Header - Sticky */}
       <div className="relative flex-shrink-0 pb-4 mb-4 border-b border-border-subtle">
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-3">
           <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-            <div>
+            <div className="flex items-center gap-3">
               <div className="flex items-center gap-2">
                 <h2 className="text-xl font-semibold text-text-primary">Tasks</h2>
                 <div
@@ -443,7 +444,7 @@ export default function TaskList() {
               {bulkSelectMode && selectedTasks.size > 0 && (
                 <button
                   onClick={deleteSelectedTasks}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-error hover:bg-error/10 rounded-lg transition-all"
+                  className="flex items-center gap-1.5 rounded-lg border border-error/30 bg-error/10 px-3 py-2 text-sm text-error transition-all hover:bg-error/15"
                 >
                   <svg className="w-4 h-4" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
                     <path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
@@ -469,148 +470,155 @@ export default function TaskList() {
                 </svg>
                 New Task
               </button>
-              <button
-                onClick={() => {
-                  setBulkSelectMode(!bulkSelectMode);
-                  setSelectedTasks(new Set());
-                }}
-                className={`p-2 text-text-secondary hover:text-text-primary hover:bg-bg-tertiary rounded-lg transition-all ${bulkSelectMode ? 'bg-accent/10 text-accent' : ''}`}
-                title={bulkSelectMode ? "Cancel selection" : "Select multiple"}
-              >
-                <svg
-                  className="w-5 h-5"
-                  fill="none"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth="2"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
+              <div className="flex items-center gap-1 rounded-lg border border-border-subtle bg-bg-tertiary p-1">
+                <button
+                  onClick={() => {
+                    setBulkSelectMode(!bulkSelectMode);
+                    setSelectedTasks(new Set());
+                  }}
+                  className={`p-2 text-text-secondary hover:text-text-primary hover:bg-bg-secondary rounded-md transition-all ${bulkSelectMode ? 'bg-accent/10 text-accent' : ''}`}
+                  title={bulkSelectMode ? "Cancel selection" : "Select multiple"}
                 >
-                  <path d="M8 6h12M8 12h12M8 18h12" />
-                  <path d="M4 6h.01M4 12h.01M4 18h.01" strokeWidth="3" />
-                </svg>
-              </button>
-              <button
-                onClick={toggleViewMode}
-                className={`p-2 text-text-secondary hover:text-text-primary hover:bg-bg-tertiary rounded-lg transition-all ${viewMode === 'compact' ? 'bg-accent/10 text-accent' : ''}`}
-                title={viewMode === 'compact' ? "Switch to normal view" : "Switch to compact view"}
-              >
-                {viewMode === 'compact' ? (
-                  <svg className="w-5 h-5" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                    <path d="M4 6h16M4 12h16M4 18h16"></path>
+                  <svg
+                    className="w-5 h-5"
+                    fill="none"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth="2"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                  >
+                    <path d="M8 6h12M8 12h12M8 18h12" />
+                    <path d="M4 6h.01M4 12h.01M4 18h.01" strokeWidth="3" />
                   </svg>
-                ) : (
-                  <svg className="w-5 h-5" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                    <path d="M4 6h16M4 10h16M4 14h16M4 18h16"></path>
-                  </svg>
-                )}
-              </button>
+                </button>
+                <button
+                  onClick={toggleViewMode}
+                  className={`p-2 text-text-secondary hover:text-text-primary hover:bg-bg-secondary rounded-md transition-all ${viewMode === 'compact' ? 'bg-accent/10 text-accent' : ''}`}
+                  title={viewMode === 'compact' ? "Switch to normal view" : "Switch to compact view"}
+                >
+                  {viewMode === 'compact' ? (
+                    <svg className="w-5 h-5" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
+                      <path d="M4 6h16M4 12h16M4 18h16"></path>
+                    </svg>
+                  ) : (
+                    <svg className="w-5 h-5" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
+                      <path d="M4 6h16M4 10h16M4 14h16M4 18h16"></path>
+                    </svg>
+                  )}
+                </button>
+              </div>
             </div>
           </div>
-        </div>
 
-        {/* Filter Tabs and Sort */}
-        <div className="space-y-2 mt-4">
-          <div className="flex gap-2 p-1 bg-bg-tertiary rounded-lg flex-wrap">
-            <button
-              onClick={() => setFilter("all")}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
-                filter === "all"
-                  ? "bg-surface text-text-primary"
-                  : "text-text-tertiary hover:text-text-secondary"
-              }`}
-            >
-              All
-            </button>
-            <button
-              onClick={() => setFilter("pending")}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
-                filter === "pending"
-                  ? "bg-surface text-text-primary"
-                  : "text-text-tertiary hover:text-text-secondary"
-              }`}
-            >
-              Pending ({pendingCount})
-            </button>
-            {todayCount > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap gap-2">
               <button
-                onClick={() => setFilter("today")}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
-                  filter === "today"
+                onClick={() => setFilter("all")}
+                className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium transition-all ${
+                  filter === "all"
                     ? "bg-surface text-text-primary"
-                    : "text-info/60 hover:text-info"
+                    : "bg-bg-tertiary text-text-tertiary hover:text-text-secondary"
                 }`}
               >
-                📅 Today ({todayCount})
+                <span>All</span>
+                <span className="rounded-full bg-black/20 px-1.5 py-0.5 text-[10px] text-inherit">{allTasks.length}</span>
               </button>
-            )}
-            {overdueCount > 0 && (
               <button
-                onClick={() => setFilter("overdue")}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
-                  filter === "overdue"
+                onClick={() => setFilter("pending")}
+                className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium transition-all ${
+                  filter === "pending"
                     ? "bg-surface text-text-primary"
-                    : "text-error/60 hover:text-error"
+                    : "bg-bg-tertiary text-text-tertiary hover:text-text-secondary"
                 }`}
               >
-                ⚠️ Overdue ({overdueCount})
+                <span>Pending</span>
+                <span className="rounded-full bg-black/20 px-1.5 py-0.5 text-[10px] text-inherit">{pendingCount}</span>
               </button>
-            )}
-            <button
-              onClick={() => setFilter("done")}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
-                filter === "done"
-                  ? "bg-surface text-text-primary"
-                  : "text-text-tertiary hover:text-text-secondary"
-              }`}
-            >
-              Done ({doneCount})
-            </button>
-          </div>
+              {todayCount > 0 && (
+                <button
+                  onClick={() => setFilter("today")}
+                  className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium transition-all ${
+                    filter === "today"
+                      ? "bg-info/15 text-info"
+                      : "bg-bg-tertiary text-info/80 hover:text-info"
+                  }`}
+                >
+                  <span>Today</span>
+                  <span className="rounded-full bg-black/20 px-1.5 py-0.5 text-[10px] text-inherit">{todayCount}</span>
+                </button>
+              )}
+              {overdueCount > 0 && (
+                <button
+                  onClick={() => setFilter("overdue")}
+                  className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium transition-all ${
+                    filter === "overdue"
+                      ? "bg-error/15 text-error"
+                      : "bg-bg-tertiary text-error/80 hover:text-error"
+                  }`}
+                >
+                  <span>Overdue</span>
+                  <span className="rounded-full bg-black/20 px-1.5 py-0.5 text-[10px] text-inherit">{overdueCount}</span>
+                </button>
+              )}
+              <button
+                onClick={() => setFilter("done")}
+                className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium transition-all ${
+                  filter === "done"
+                    ? "bg-surface text-text-primary"
+                    : "bg-bg-tertiary text-text-tertiary hover:text-text-secondary"
+                }`}
+              >
+                <span>Done</span>
+                <span className="rounded-full bg-black/20 px-1.5 py-0.5 text-[10px] text-inherit">{doneCount}</span>
+              </button>
+            </div>
 
-          {/* Sort Options */}
-          <div className="flex items-center gap-2 text-xs">
-            <span className="text-text-tertiary">Sort by:</span>
-            <button
-              onClick={() => setSortBy("created")}
-              className={`px-2 py-1 rounded transition-all ${
-                sortBy === "created"
-                  ? "bg-accent/10 text-accent"
-                  : "text-text-tertiary hover:text-text-primary"
-              }`}
-            >
-              Recent
-            </button>
-            <button
-              onClick={() => setSortBy("priority")}
-              className={`px-2 py-1 rounded transition-all ${
-                sortBy === "priority"
-                  ? "bg-accent/10 text-accent"
-                  : "text-text-tertiary hover:text-text-primary"
-              }`}
-            >
-              Priority
-            </button>
-            <button
-              onClick={() => setSortBy("due_date")}
-              className={`px-2 py-1 rounded transition-all ${
-                sortBy === "due_date"
-                  ? "bg-accent/10 text-accent"
-                  : "text-text-tertiary hover:text-text-primary"
-              }`}
-            >
-              Due Date
-            </button>
-            <button
-              onClick={() => setSortBy("reminder")}
-              className={`px-2 py-1 rounded transition-all ${
-                sortBy === "reminder"
-                  ? "bg-accent/10 text-accent"
-                  : "text-text-tertiary hover:text-text-primary"
-              }`}
-            >
-              Reminder
-            </button>
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-1 rounded-lg border border-border-subtle bg-bg-tertiary p-1 text-xs">
+                <span className="px-2 text-text-tertiary">Sort</span>
+                <button
+                  onClick={() => setSortBy("created")}
+                  className={`rounded-md px-2.5 py-1.5 transition-all ${
+                    sortBy === "created"
+                      ? "bg-accent/10 text-accent"
+                      : "text-text-tertiary hover:text-text-primary"
+                  }`}
+                >
+                  Recent
+                </button>
+                <button
+                  onClick={() => setSortBy("priority")}
+                  className={`rounded-md px-2.5 py-1.5 transition-all ${
+                    sortBy === "priority"
+                      ? "bg-accent/10 text-accent"
+                      : "text-text-tertiary hover:text-text-primary"
+                  }`}
+                >
+                  Priority
+                </button>
+                <button
+                  onClick={() => setSortBy("due_date")}
+                  className={`rounded-md px-2.5 py-1.5 transition-all ${
+                    sortBy === "due_date"
+                      ? "bg-accent/10 text-accent"
+                      : "text-text-tertiary hover:text-text-primary"
+                  }`}
+                >
+                  Due
+                </button>
+                <button
+                  onClick={() => setSortBy("reminder")}
+                  className={`rounded-md px-2.5 py-1.5 transition-all ${
+                    sortBy === "reminder"
+                      ? "bg-accent/10 text-accent"
+                      : "text-text-tertiary hover:text-text-primary"
+                  }`}
+                >
+                  Reminder
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -680,7 +688,6 @@ export default function TaskList() {
             {tasks.map((task, index) => {
               const taskOverdue = isOverdue(task);
               const taskToday = isToday(task.due_date) && task.status !== "done";
-
               const isFocused = focusedTaskIndex === index;
               const isCompleting = completingTaskIds.has(task.id);
 
@@ -814,6 +821,7 @@ export default function TaskList() {
                             </svg>
                           </button>
                         )}
+
                       </div>
                     </div>
 
@@ -871,7 +879,7 @@ export default function TaskList() {
       {!loading && tasks.length > 0 && hasMoreTasks && (
         <div className="flex-shrink-0 border-t border-border-subtle pt-3 text-center">
           <span className="text-xs text-text-tertiary">
-            Scroll for more tasks
+            {remainingTaskCount} more task{remainingTaskCount === 1 ? "" : "s"} load as you scroll
           </span>
         </div>
       )}

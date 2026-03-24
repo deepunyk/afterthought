@@ -10,7 +10,7 @@ const DEFAULT_MODEL: &str = "gpt-5.4-nano";
 struct OpenAIRequest {
     model: String,
     messages: Vec<Message>,
-    max_tokens: u32,
+    max_completion_tokens: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     temperature: Option<f32>,
 }
@@ -271,7 +271,7 @@ If no reminder is justified, set "reminder_at": null."#,
                     },
                 ],
             }],
-            max_tokens: 1500,
+            max_completion_tokens: 1500,
             temperature: None,
         };
 
@@ -362,7 +362,7 @@ If no reminder is justified, set "reminder_at": null."#,
         struct TestRequest {
             model: String,
             messages: Vec<TestMessage>,
-            max_tokens: u32,
+            max_completion_tokens: u32,
         }
 
         #[derive(Serialize)]
@@ -377,7 +377,7 @@ If no reminder is justified, set "reminder_at": null."#,
                 role: "user".to_string(),
                 content: "Hi".to_string(),
             }],
-            max_tokens: 5,
+            max_completion_tokens: 5,
         };
 
         let response = client

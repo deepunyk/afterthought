@@ -1,5 +1,4 @@
 use crate::AppState;
-use base64::Engine;
 use image::DynamicImage;
 use std::path::PathBuf;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -35,7 +34,13 @@ pub async fn capture_snip_region(
     height: u32,
     notes: Option<String>,
 ) -> Result<String, String> {
-    tracing::info!("Capturing region: x={}, y={}, width={}, height={}", x, y, width, height);
+    tracing::info!(
+        "Capturing region: x={}, y={}, width={}, height={}",
+        x,
+        y,
+        width,
+        height
+    );
 
     // Get the pre-captured full-screen image from state
     let mut capture_lock = state.snipping_capture.lock().await;
@@ -51,7 +56,9 @@ pub async fn capture_snip_region(
             tracing::error!("  2. Already consumed by a previous call");
             tracing::error!("  3. Cleared when overlay was closed");
             drop(capture_lock);
-            return Err("No pre-captured screen found - please try taking the screenshot again".to_string());
+            return Err(
+                "No pre-captured screen found - please try taking the screenshot again".to_string(),
+            );
         }
     };
     drop(capture_lock);
@@ -101,10 +108,15 @@ pub async fn capture_snip_region(
             snipping_folder
         } else {
             // Parse watched folders from JSON
-            let watched_folders: Vec<String> = match serde_json::from_str(&settings.watched_folders) {
+            let watched_folders: Vec<String> = match serde_json::from_str(&settings.watched_folders)
+            {
                 Ok(folders) => folders,
                 Err(e) => {
-                    tracing::error!("CRITICAL: Failed to parse watched folders: {} (raw: {})", e, settings.watched_folders);
+                    tracing::error!(
+                        "CRITICAL: Failed to parse watched folders: {} (raw: {})",
+                        e,
+                        settings.watched_folders
+                    );
                     return;
                 }
             };
@@ -113,7 +125,9 @@ pub async fn capture_snip_region(
             match watched_folders.first() {
                 Some(folder) => folder.clone(),
                 None => {
-                    tracing::error!("CRITICAL: No watched folders configured - cannot save screenshot");
+                    tracing::error!(
+                        "CRITICAL: No watched folders configured - cannot save screenshot"
+                    );
                     return;
                 }
             }
@@ -138,7 +152,10 @@ pub async fn capture_snip_region(
         {
             let mut dismissed = state_clone.dismissed_screenshots.lock().await;
             dismissed.insert(filepath_str.clone());
-            tracing::info!("Added snip to dismissed set BEFORE saving: {}", filepath_str);
+            tracing::info!(
+                "Added snip to dismissed set BEFORE saving: {}",
+                filepath_str
+            );
         }
 
         // Now save the file - watcher will see it's in dismissed set and skip
@@ -153,9 +170,7 @@ pub async fn capture_snip_region(
         tracing::info!("Screenshot saved to: {:?}", filepath);
 
         // Get file size
-        let file_size = std::fs::metadata(&filepath)
-            .ok()
-            .map(|m| m.len() as i64);
+        let file_size = std::fs::metadata(&filepath).ok().map(|m| m.len() as i64);
 
         // Insert into database with source="manual" (snipping tool is manual user action)
         let (screenshot_id, is_new) = match db
@@ -176,12 +191,19 @@ pub async fn capture_snip_region(
             }
         };
 
-        tracing::info!("Snip inserted into database with ID: {}, is_new: {}", screenshot_id, is_new);
+        tracing::info!(
+            "Snip inserted into database with ID: {}, is_new: {}",
+            screenshot_id,
+            is_new
+        );
 
         // Update notes if provided
         if let Some(notes_text) = notes {
             if !notes_text.trim().is_empty() {
-                if let Err(e) = db.update_screenshot_notes(&screenshot_id, &notes_text).await {
+                if let Err(e) = db
+                    .update_screenshot_notes(&screenshot_id, &notes_text)
+                    .await
+                {
                     tracing::error!("Failed to update notes: {}", e);
                 } else {
                     tracing::info!("Updated notes for screenshot: {}", screenshot_id);
@@ -220,10 +242,17 @@ pub async fn capture_snip_region(
             {
                 tracing::warn!("Failed to queue screenshot for processing: {}", e);
             } else {
-                tracing::info!("Queued snip for AI processing: {} (is_new: {})", screenshot_id, is_new);
+                tracing::info!(
+                    "Queued snip for AI processing: {} (is_new: {})",
+                    screenshot_id,
+                    is_new
+                );
             }
         } else {
-            tracing::info!("Screenshot already processed or processing: {}", screenshot_id);
+            tracing::info!(
+                "Screenshot already processed or processing: {}",
+                screenshot_id
+            );
         }
 
         // Clean up the temp preview file
@@ -249,7 +278,13 @@ pub async fn capture_snip_region_direct(
     height: u32,
     notes: Option<String>,
 ) -> Result<String, String> {
-    tracing::info!("Capturing region directly: x={}, y={}, width={}, height={}", x, y, width, height);
+    tracing::info!(
+        "Capturing region directly: x={}, y={}, width={}, height={}",
+        x,
+        y,
+        width,
+        height
+    );
 
     // Get cursor position to determine which monitor to capture
     let cursor_pos = app
@@ -257,7 +292,8 @@ pub async fn capture_snip_region_direct(
         .map_err(|e| format!("Failed to get cursor position: {}", e))?;
 
     // Get scale factor first (before any async operations)
-    let scale = app.primary_monitor()
+    let scale = app
+        .primary_monitor()
         .map_err(|e| format!("Failed to get primary monitor: {}", e))?
         .ok_or("No primary monitor found")?
         .scale_factor();
@@ -268,8 +304,12 @@ pub async fn capture_snip_region_direct(
         let monitor = Monitor::from_point(cursor_pos.x as i32, cursor_pos.y as i32)
             .map_err(|e| format!("Failed to get monitor at cursor position: {}", e))?;
 
-        let _mon_x = monitor.x().map_err(|e| format!("Failed to get monitor x: {}", e))?;
-        let _mon_y = monitor.y().map_err(|e| format!("Failed to get monitor y: {}", e))?;
+        let _mon_x = monitor
+            .x()
+            .map_err(|e| format!("Failed to get monitor x: {}", e))?;
+        let _mon_y = monitor
+            .y()
+            .map_err(|e| format!("Failed to get monitor y: {}", e))?;
 
         tracing::info!("Capturing monitor at position ({}, {})", _mon_x, _mon_y);
 
@@ -291,7 +331,11 @@ pub async fn capture_snip_region_direct(
 
     tracing::info!(
         "Physical coordinates: x={}, y={}, width={}, height={} (scale={})",
-        physical_x, physical_y, physical_width, physical_height, scale
+        physical_x,
+        physical_y,
+        physical_width,
+        physical_height,
+        scale
     );
 
     // Crop the region from the captured image
@@ -344,7 +388,8 @@ pub async fn capture_snip_region_direct(
     tracing::info!("Screenshot saved to: {:?}", filepath);
 
     let filepath_str = filepath.to_string_lossy().to_string();
-    let filename = filepath.file_name()
+    let filename = filepath
+        .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("unknown.png")
         .to_string();
@@ -357,9 +402,7 @@ pub async fn capture_snip_region_direct(
     }
 
     // Get file size
-    let file_size = std::fs::metadata(&filepath)
-        .ok()
-        .map(|m| m.len() as i64);
+    let file_size = std::fs::metadata(&filepath).ok().map(|m| m.len() as i64);
 
     // Insert into database
     let (screenshot_id, is_new) = db
@@ -367,7 +410,11 @@ pub async fn capture_snip_region_direct(
         .await
         .map_err(|e| format!("Failed to insert screenshot: {}", e))?;
 
-    tracing::info!("Snip inserted into database with ID: {}, is_new: {}", screenshot_id, is_new);
+    tracing::info!(
+        "Snip inserted into database with ID: {}, is_new: {}",
+        screenshot_id,
+        is_new
+    );
 
     // Update notes if provided
     if let Some(notes_text) = notes {
@@ -414,7 +461,10 @@ pub async fn capture_snip_region_direct(
 }
 
 /// Internal helper to show the snipping overlay (called from shortcut)
-pub async fn show_snipping_overlay_internal(app: AppHandle, app_state: &AppState) -> Result<(), String> {
+pub async fn show_snipping_overlay_internal(
+    app: AppHandle,
+    app_state: &AppState,
+) -> Result<(), String> {
     use tauri::{WebviewUrl, WebviewWindowBuilder};
 
     // Check if overlay is already being created/active
@@ -456,24 +506,49 @@ pub async fn show_snipping_overlay_internal(app: AppHandle, app_state: &AppState
         let monitor = Monitor::from_point(cursor_pos.x as i32, cursor_pos.y as i32)
             .map_err(|e| format!("Failed to get monitor at cursor position: {}", e))?;
 
-        let mon_x = monitor.x().map_err(|e| format!("Failed to get monitor x: {}", e))?;
-        let mon_y = monitor.y().map_err(|e| format!("Failed to get monitor y: {}", e))?;
-        let mon_width = monitor.width().map_err(|e| format!("Failed to get monitor width: {}", e))?;
-        let mon_height = monitor.height().map_err(|e| format!("Failed to get monitor height: {}", e))?;
+        let mon_x = monitor
+            .x()
+            .map_err(|e| format!("Failed to get monitor x: {}", e))?;
+        let mon_y = monitor
+            .y()
+            .map_err(|e| format!("Failed to get monitor y: {}", e))?;
+        let mon_width = monitor
+            .width()
+            .map_err(|e| format!("Failed to get monitor width: {}", e))?;
+        let mon_height = monitor
+            .height()
+            .map_err(|e| format!("Failed to get monitor height: {}", e))?;
 
         // Get scale factor from monitor (xcap returns physical pixels)
-        let scale_factor = monitor.scale_factor().map_err(|e| format!("Failed to get scale factor: {}", e))?;
+        let scale_factor = monitor
+            .scale_factor()
+            .map_err(|e| format!("Failed to get scale factor: {}", e))?;
 
-        tracing::info!("Capturing screen: {}x{} at ({}, {}) [scale: {}]", mon_width, mon_height, mon_x, mon_y, scale_factor);
+        tracing::info!(
+            "Capturing screen: {}x{} at ({}, {}) [scale: {}]",
+            mon_width,
+            mon_height,
+            mon_x,
+            mon_y,
+            scale_factor
+        );
 
         let full_screen = monitor
             .capture_image()
             .map_err(|e| format!("Failed to capture screen: {}", e))?;
 
-        (DynamicImage::ImageRgba8(full_screen), mon_x, mon_y, mon_width, mon_height, scale_factor)
+        (
+            DynamicImage::ImageRgba8(full_screen),
+            mon_x,
+            mon_y,
+            mon_width,
+            mon_height,
+            scale_factor,
+        )
     };
 
-    let (image, monitor_x, monitor_y, monitor_width, monitor_height, scale_factor) = full_screen_dynamic;
+    let (image, monitor_x, monitor_y, monitor_width, monitor_height, scale_factor) =
+        full_screen_dynamic;
 
     // Store the capture in state
     let mut capture_lock = app_state.snipping_capture.lock().await;
@@ -483,7 +558,7 @@ pub async fn show_snipping_overlay_internal(app: AppHandle, app_state: &AppState
     // Save to temp file for preview (faster than base64 transfer)
     let temp_dir = std::env::temp_dir();
     let temp_path = temp_dir.join("afterthought_snipping_preview.jpg");
-    
+
     // Save in background to not block showing the window
     let image_for_save = image;
     tauri::async_runtime::spawn(async move {
@@ -506,7 +581,11 @@ pub async fn show_snipping_overlay_internal(app: AppHandle, app_state: &AppState
 
     tracing::info!(
         "Window dimensions: physical {}x{} -> logical {}x{} (scale: {})",
-        monitor_width, monitor_height, logical_width, logical_height, scale_factor
+        monitor_width,
+        monitor_height,
+        logical_width,
+        logical_height,
+        scale_factor
     );
 
     // NOW CREATE AND SHOW WINDOW
@@ -537,27 +616,23 @@ pub async fn show_snipping_overlay_internal(app: AppHandle, app_state: &AppState
     );
 
     // Set focus and show
-    overlay
-        .set_focus()
-        .map_err(|e| {
-            // Reset active flag on error
-            let state = app_state.clone();
-            tauri::async_runtime::spawn(async move {
-                *state.snipping_overlay_active.lock().await = false;
-            });
-            format!("Failed to set focus: {}", e)
-        })?;
+    overlay.set_focus().map_err(|e| {
+        // Reset active flag on error
+        let state = app_state.clone();
+        tauri::async_runtime::spawn(async move {
+            *state.snipping_overlay_active.lock().await = false;
+        });
+        format!("Failed to set focus: {}", e)
+    })?;
 
-    overlay
-        .show()
-        .map_err(|e| {
-            // Reset active flag on error
-            let state = app_state.clone();
-            tauri::async_runtime::spawn(async move {
-                *state.snipping_overlay_active.lock().await = false;
-            });
-            format!("Failed to show window: {}", e)
-        })?;
+    overlay.show().map_err(|e| {
+        // Reset active flag on error
+        let state = app_state.clone();
+        tauri::async_runtime::spawn(async move {
+            *state.snipping_overlay_active.lock().await = false;
+        });
+        format!("Failed to show window: {}", e)
+    })?;
 
     // Listen for window close event to reset the active flag
     let state_for_close = app_state.clone();
@@ -578,12 +653,18 @@ pub async fn show_snipping_overlay_internal(app: AppHandle, app_state: &AppState
 
 /// Tauri command to show the snipping overlay
 #[tauri::command]
-pub async fn show_snipping_overlay(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+pub async fn show_snipping_overlay(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
     show_snipping_overlay_internal(app, &state).await
 }
 
 /// Internal helper function to register snipping shortcut (called from setup)
-pub async fn register_snipping_shortcut_internal(app: AppHandle, app_state: &AppState) -> Result<(), String> {
+pub async fn register_snipping_shortcut_internal(
+    app: AppHandle,
+    app_state: &AppState,
+) -> Result<(), String> {
     use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 
     // Get shortcut from settings
@@ -622,21 +703,28 @@ pub async fn register_snipping_shortcut_internal(app: AppHandle, app_state: &App
             let state_clone_inner = state_clone.clone();
             tauri::async_runtime::spawn(async move {
                 // We can't use the State wrapper here, so we call show_snipping_overlay_internal
-                if let Err(e) = show_snipping_overlay_internal(app_clone, &state_clone_inner).await {
+                if let Err(e) = show_snipping_overlay_internal(app_clone, &state_clone_inner).await
+                {
                     tracing::error!("Failed to show snipping overlay: {}", e);
                 }
             });
         })
         .map_err(|e| format!("Failed to register shortcut: {}", e))?;
 
-    tracing::info!("Snipping shortcut registered successfully: {}", shortcut_str);
+    tracing::info!(
+        "Snipping shortcut registered successfully: {}",
+        shortcut_str
+    );
 
     Ok(())
 }
 
 /// Tauri command to register the snipping shortcut
 #[tauri::command]
-pub async fn register_snipping_shortcut(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+pub async fn register_snipping_shortcut(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
     register_snipping_shortcut_internal(app, &state).await
 }
 
@@ -646,7 +734,7 @@ pub async fn get_snipping_preview_data(_state: State<'_, AppState>) -> Result<St
     // Return the path to the temp file
     let temp_dir = std::env::temp_dir();
     let temp_path = temp_dir.join("afterthought_snipping_preview.jpg");
-    
+
     if temp_path.exists() {
         Ok(temp_path.to_string_lossy().to_string())
     } else {
@@ -679,7 +767,10 @@ pub async fn clear_snipping_capture(state: State<'_, AppState>) -> Result<(), St
 
 /// Tauri command to unregister the snipping shortcut
 #[tauri::command]
-pub async fn unregister_snipping_shortcut(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+pub async fn unregister_snipping_shortcut(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
     use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 
     // Get current shortcut from settings
@@ -747,7 +838,10 @@ pub async fn update_snipping_shortcut(
     // Register new shortcut
     register_snipping_shortcut(app, state).await?;
 
-    tracing::info!("Successfully updated snipping shortcut to: {}", new_shortcut);
+    tracing::info!(
+        "Successfully updated snipping shortcut to: {}",
+        new_shortcut
+    );
 
     Ok(())
 }

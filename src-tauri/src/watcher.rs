@@ -25,7 +25,10 @@ fn get_default_screenshot_path() -> PathBuf {
         // Fallback to Pictures/Screenshots
         if let Some(pictures) = dirs::picture_dir() {
             let screenshots = pictures.join("Screenshots");
-            tracing::info!("Default: macOS Pictures/Screenshots folder: {:?}", screenshots);
+            tracing::info!(
+                "Default: macOS Pictures/Screenshots folder: {:?}",
+                screenshots
+            );
             return screenshots;
         }
     }
@@ -40,7 +43,10 @@ fn get_default_screenshot_path() -> PathBuf {
                 .join("Screenshots");
 
             if onedrive_screenshots.exists() {
-                tracing::info!("Default: OneDrive Screenshots folder: {:?}", onedrive_screenshots);
+                tracing::info!(
+                    "Default: OneDrive Screenshots folder: {:?}",
+                    onedrive_screenshots
+                );
                 return onedrive_screenshots;
             }
         }
@@ -75,7 +81,10 @@ fn get_default_screenshot_path() -> PathBuf {
 fn is_screenshot(path: &Path) -> bool {
     if let Some(ext) = path.extension() {
         let ext_str = ext.to_string_lossy().to_lowercase();
-        matches!(ext_str.as_str(), "png" | "jpg" | "jpeg" | "bmp" | "gif" | "webp")
+        matches!(
+            ext_str.as_str(),
+            "png" | "jpg" | "jpeg" | "bmp" | "gif" | "webp"
+        )
     } else {
         false
     }
@@ -139,11 +148,14 @@ async fn handle_new_screenshot(
     // Emit event to main window only (not to transient windows like snipping overlay)
     // This MUST happen before the notification to ensure the modal is ready
     if let Some(main_window) = app_handle.get_webview_window("main") {
-        if let Err(e) = main_window.emit("screenshot-pending-review", serde_json::json!({
-            "id": pending_id,
-            "filename": filename,
-            "file_path": path_str,
-        })) {
+        if let Err(e) = main_window.emit(
+            "screenshot-pending-review",
+            serde_json::json!({
+                "id": pending_id,
+                "filename": filename,
+                "file_path": path_str,
+            }),
+        ) {
             tracing::warn!("Failed to emit screenshot-pending-review event: {}", e);
         } else {
             tracing::info!("✅ Emitted screenshot-pending-review event");
@@ -187,7 +199,8 @@ async fn scan_existing_screenshots(state: &AppState) -> Result<usize> {
 
                 if path.is_file() && is_screenshot(&path) {
                     let path_str = path.to_string_lossy().to_string();
-                    let filename = path.file_name()
+                    let filename = path
+                        .file_name()
                         .and_then(|n| n.to_str())
                         .unwrap_or("unknown")
                         .to_string();
@@ -195,7 +208,10 @@ async fn scan_existing_screenshots(state: &AppState) -> Result<usize> {
                     let file_size = fs::metadata(&path).ok().map(|m| m.len() as i64);
 
                     // Try to insert with source="initial_scan"
-                    if let Ok((_, is_new)) = db.insert_screenshot(&path_str, &filename, file_size, "initial_scan").await {
+                    if let Ok((_, is_new)) = db
+                        .insert_screenshot(&path_str, &filename, file_size, "initial_scan")
+                        .await
+                    {
                         if is_new {
                             count += 1;
                         }
@@ -232,7 +248,10 @@ pub async fn get_watched_folders(state: &AppState) -> Vec<PathBuf> {
                     }
 
                     if !invalid_paths.is_empty() {
-                        tracing::warn!("⚠️ {} configured folder(s) don't exist:", invalid_paths.len());
+                        tracing::warn!(
+                            "⚠️ {} configured folder(s) don't exist:",
+                            invalid_paths.len()
+                        );
                         for invalid in &invalid_paths {
                             tracing::warn!("  ❌ {}", invalid);
                         }
@@ -246,7 +265,9 @@ pub async fn get_watched_folders(state: &AppState) -> Vec<PathBuf> {
                         return valid_paths;
                     }
 
-                    tracing::error!("❌ None of the configured folders exist! Please update settings.");
+                    tracing::error!(
+                        "❌ None of the configured folders exist! Please update settings."
+                    );
                     return vec![];
                 }
             }
@@ -419,7 +440,9 @@ pub async fn start_watcher(app_handle: AppHandle, state: AppState) -> Result<()>
                                 }
                             });
                         } else {
-                            tracing::info!("   ✗ Not an image file (wrong extension or not a file)");
+                            tracing::info!(
+                                "   ✗ Not an image file (wrong extension or not a file)"
+                            );
                         }
                     }
                 }

@@ -10,6 +10,7 @@ interface SettingsData {
   openai_api_key: string | null;
   openai_model: string;
   watched_folders: string;
+  user_identifiers: string | null;
   auto_process: boolean;
   notifications_enabled: boolean;
   onboarding_completed: boolean;
@@ -41,6 +42,14 @@ const getRandomColor = () => {
   return COLOR_PALETTE[Math.floor(Math.random() * COLOR_PALETTE.length)];
 };
 
+const normalizeUserIdentifiers = (value: string) => {
+  return value
+    .split(/[\n,;]+/)
+    .map((identifier) => identifier.trim())
+    .filter(Boolean)
+    .join("\n");
+};
+
 interface SettingsProps {
   onClose: () => void;
   onReplayOnboarding?: () => void;
@@ -53,6 +62,9 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
   const [showKey, setShowKey] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [validating, setValidating] = useState(false);
+  const [userIdentifiers, setUserIdentifiers] = useState("");
+  const [savedUserIdentifiers, setSavedUserIdentifiers] = useState("");
+  const [savingUserIdentifiers, setSavingUserIdentifiers] = useState(false);
 
   // Custom categories state
   const [categories, setCategories] = useState<CustomCategory[]>([]);
@@ -124,6 +136,9 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
         setApiKey(result.openai_api_key);
       }
       setSelectedModel(result.openai_model || "gpt-5.4-nano");
+      const normalizedIdentifiers = normalizeUserIdentifiers(result.user_identifiers || "");
+      setUserIdentifiers(normalizedIdentifiers);
+      setSavedUserIdentifiers(normalizedIdentifiers);
       setSnippingShortcut(result.snipping_shortcut || "Ctrl+Alt+S");
       setSnippingFolder(result.snipping_folder || null);
       // Parse watched folders from JSON
@@ -348,6 +363,37 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
     }
   };
 
+  const handleSaveUserIdentifiers = async () => {
+    const normalizedIdentifiers = normalizeUserIdentifiers(userIdentifiers);
+
+    setSavingUserIdentifiers(true);
+    try {
+      await invoke("update_settings", {
+        apiKey: null,
+        openaiModel: null,
+        watchedFolders: null,
+        userIdentifiers: normalizedIdentifiers,
+      });
+
+      setUserIdentifiers(normalizedIdentifiers);
+      setSavedUserIdentifiers(normalizedIdentifiers);
+      setSettings((prev) => prev ? { ...prev, user_identifiers: normalizedIdentifiers } : prev);
+      setMessage({ type: "success", text: "Task generation context updated." });
+    } catch (error) {
+      console.error("Failed to update user identifiers:", error);
+      setMessage({ type: "error", text: `Failed to update task generation context: ${error}` });
+    } finally {
+      setSavingUserIdentifiers(false);
+    }
+  };
+
+  const handleResetUserIdentifiers = () => {
+    setUserIdentifiers(savedUserIdentifiers);
+  };
+
+  const userIdentifiersDirty = normalizeUserIdentifiers(userIdentifiers) !== savedUserIdentifiers;
+  const savedIdentifiersCount = savedUserIdentifiers ? savedUserIdentifiers.split("\n").length : 0;
+
   const handleAddCategory = async () => {
     if (!newCategoryName.trim() || !newCategoryPrompt.trim()) {
       setMessage({ type: "error", text: "Category name and prompt are required" });
@@ -571,6 +617,68 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
               <li>Cost depends on screenshot size and output length, not just model choice</li>
               <li>Processing usually completes within a few seconds per image</li>
             </ul>
+          </div>
+
+          <div className="pt-4 border-t border-border-subtle">
+            <div className="flex items-center justify-between gap-3 mb-3">
+              <div>
+                <h3 className="text-lg font-medium text-text-primary">Task Generation Context</h3>
+                <p className="text-xs text-text-tertiary mt-1">
+                  Add your names, emails, or handles so task titles mention the right counterpart.
+                </p>
+              </div>
+              {!userIdentifiersDirty && savedIdentifiersCount > 0 && (
+                <span className="text-xs text-text-secondary bg-bg-tertiary border border-border-subtle rounded-full px-2.5 py-1 whitespace-nowrap">
+                  {savedIdentifiersCount} saved
+                </span>
+              )}
+            </div>
+
+            <div className="bg-bg-tertiary border border-border-subtle rounded-lg p-4">
+              <label htmlFor="userIdentifiers" className="block text-sm font-medium text-text-secondary mb-2">
+                Your identifiers
+              </label>
+              <textarea
+                id="userIdentifiers"
+                value={userIdentifiers}
+                onChange={(e) => setUserIdentifiers(e.target.value)}
+                placeholder={"Deepak\nDeepak Nayak\ndeepak@clearfeed.ai"}
+                rows={1}
+                className="input min-h-[44px]"
+              />
+              <div className="mt-2 flex items-center justify-between gap-3">
+                <details className="text-xs text-text-tertiary">
+                  <summary className="cursor-pointer select-none hover:text-text-secondary">
+                    What should go here?
+                  </summary>
+                  <p className="mt-2 leading-relaxed">
+                    Add one identifier per line, or separate them with commas. Include display names, email addresses, Slack names, or other aliases that may refer to you in screenshots.
+                  </p>
+                </details>
+                {userIdentifiersDirty && (
+                  <div className="flex gap-2">
+                    <button
+                      onClick={handleResetUserIdentifiers}
+                      className="btn-secondary text-sm"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      onClick={handleSaveUserIdentifiers}
+                      disabled={savingUserIdentifiers}
+                      className="btn-primary text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {savingUserIdentifiers ? "Saving..." : "Save Context"}
+                    </button>
+                  </div>
+                )}
+              </div>
+              {!userIdentifiersDirty && savedIdentifiersCount === 0 && (
+                <p className="text-xs text-text-tertiary mt-2">
+                  Optional, but useful for chat screenshots and request threads.
+                </p>
+              )}
+            </div>
           </div>
 
           {/* Snipping Tool Section */}

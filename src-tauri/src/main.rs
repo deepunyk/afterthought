@@ -136,10 +136,10 @@ async fn main() {
             let snipping_handle = app_handle.clone();
             let snipping_state = app_state.clone();
             tauri::async_runtime::spawn(async move {
-                if let Err(e) = snipping::register_snipping_shortcut_internal(
-                    snipping_handle,
-                    &snipping_state
-                ).await {
+                if let Err(e) =
+                    snipping::register_snipping_shortcut_internal(snipping_handle, &snipping_state)
+                        .await
+                {
                     tracing::error!("Failed to register snipping shortcut: {}", e);
                 }
             });

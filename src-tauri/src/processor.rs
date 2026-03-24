@@ -73,7 +73,11 @@ impl BackgroundProcessor {
     ///
     /// # Returns
     /// Ok(()) if queued successfully, Err with message if channel is closed
-    pub async fn queue_screenshot(&self, screenshot_id: String, file_path: String) -> Result<(), String> {
+    pub async fn queue_screenshot(
+        &self,
+        screenshot_id: String,
+        file_path: String,
+    ) -> Result<(), String> {
         let job = ProcessingJob {
             screenshot_id,
             file_path,
@@ -86,7 +90,12 @@ impl BackgroundProcessor {
             .map_err(|e| format!("Failed to queue screenshot: {}", e))
     }
 
-    async fn worker_loop(mut rx: mpsc::Receiver<ProcessingJob>, tx: mpsc::Sender<ProcessingJob>, db: Arc<Mutex<Database>>, app_handle: AppHandle) {
+    async fn worker_loop(
+        mut rx: mpsc::Receiver<ProcessingJob>,
+        tx: mpsc::Sender<ProcessingJob>,
+        db: Arc<Mutex<Database>>,
+        app_handle: AppHandle,
+    ) {
         tracing::info!("🤖 Background processor started");
 
         let mut request_times: Vec<std::time::Instant> = Vec::new();
@@ -113,12 +122,16 @@ impl BackgroundProcessor {
             // Process the screenshot
             match Self::process_screenshot(&db, &job).await {
                 Ok(_) => {
-                    tracing::info!("✅ Successfully processed screenshot: {}", job.screenshot_id);
+                    tracing::info!(
+                        "✅ Successfully processed screenshot: {}",
+                        job.screenshot_id
+                    );
                     request_times.push(now);
 
                     // Emit event to main window only (not to transient windows like snipping overlay)
                     if let Some(main_window) = app_handle.get_webview_window("main") {
-                        if let Err(e) = main_window.emit("screenshot-processed", &job.screenshot_id) {
+                        if let Err(e) = main_window.emit("screenshot-processed", &job.screenshot_id)
+                        {
                             tracing::warn!("Failed to emit screenshot-processed event: {}", e);
                         }
                     }
@@ -127,11 +140,19 @@ impl BackgroundProcessor {
                     // This provides better click handling and window focus behavior
                 }
                 Err(e) => {
-                    tracing::error!("❌ Failed to process screenshot {}: {}", job.screenshot_id, e);
+                    tracing::error!(
+                        "❌ Failed to process screenshot {}: {}",
+                        job.screenshot_id,
+                        e
+                    );
 
                     // Retry logic (max 3 retries)
                     if job.retry_count < 3 {
-                        tracing::info!("🔄 Retrying screenshot {} (attempt {}/3)", job.screenshot_id, job.retry_count + 1);
+                        tracing::info!(
+                            "🔄 Retrying screenshot {} (attempt {}/3)",
+                            job.screenshot_id,
+                            job.retry_count + 1
+                        );
 
                         let retry_job = ProcessingJob {
                             retry_count: job.retry_count + 1,
@@ -149,7 +170,10 @@ impl BackgroundProcessor {
                             tracing::info!("✓ Successfully re-queued job for retry");
                         }
                     } else {
-                        tracing::error!("💔 Max retries exceeded for screenshot: {}", job.screenshot_id);
+                        tracing::error!(
+                            "💔 Max retries exceeded for screenshot: {}",
+                            job.screenshot_id
+                        );
                     }
                 }
             }
@@ -161,14 +185,20 @@ impl BackgroundProcessor {
         tracing::info!("🛑 Background processor stopped");
     }
 
-    async fn process_screenshot(db: &Arc<Mutex<Database>>, job: &ProcessingJob) -> Result<(), String> {
+    async fn process_screenshot(
+        db: &Arc<Mutex<Database>>,
+        job: &ProcessingJob,
+    ) -> Result<(), String> {
         let db = db.lock().await;
 
         // Check if screenshot is already processed (defense-in-depth)
         match db.get_screenshot_status(&job.screenshot_id).await {
             Ok(Some(status)) => {
                 if status == "processed" {
-                    tracing::info!("⏭️  Screenshot {} already processed, skipping", job.screenshot_id);
+                    tracing::info!(
+                        "⏭️  Screenshot {} already processed, skipping",
+                        job.screenshot_id
+                    );
                     return Ok(());
                 }
                 tracing::info!("Screenshot {} status: {}", job.screenshot_id, status);
@@ -210,12 +240,14 @@ impl BackgroundProcessor {
             .map_err(|e| format!("Failed to get task creating categories: {}", e))?;
 
         // Convert to format needed by AI client
-        let categories: Vec<(String, String, bool)> = custom_categories.iter()
+        let categories: Vec<(String, String, bool)> = custom_categories
+            .iter()
             .map(|c| (c.name.clone(), c.prompt.clone(), c.creates_tasks))
             .collect();
 
         // Get user notes for this screenshot (if any)
-        let user_notes = db.get_screenshot_notes(&job.screenshot_id)
+        let user_notes = db
+            .get_screenshot_notes(&job.screenshot_id)
             .await
             .ok()
             .flatten();
@@ -227,7 +259,12 @@ impl BackgroundProcessor {
         // Analyze screenshot with user notes
         let image_path = PathBuf::from(&job.file_path);
         let result = ai_client
-            .analyze_screenshot(&image_path, &categories, user_notes.as_deref())
+            .analyze_screenshot(
+                &image_path,
+                &categories,
+                user_notes.as_deref(),
+                settings.user_identifiers.as_deref(),
+            )
             .await
             .map_err(|e| format!("Failed to analyze screenshot: {}", e))?;
 
@@ -254,14 +291,25 @@ impl BackgroundProcessor {
 
             match ai_client.generate_embedding(&embedding_text).await {
                 Ok(embedding) => {
-                    if let Err(e) = db.store_embedding(&job.screenshot_id, &embedding, "text-embedding-3-small").await {
-                        tracing::warn!("Failed to store embedding for screenshot {}: {}", job.screenshot_id, e);
+                    if let Err(e) = db
+                        .store_embedding(&job.screenshot_id, &embedding, "text-embedding-3-small")
+                        .await
+                    {
+                        tracing::warn!(
+                            "Failed to store embedding for screenshot {}: {}",
+                            job.screenshot_id,
+                            e
+                        );
                     } else {
                         tracing::info!("✨ Stored embedding for screenshot {}", job.screenshot_id);
                     }
                 }
                 Err(e) => {
-                    tracing::warn!("Failed to generate embedding for screenshot {}: {}", job.screenshot_id, e);
+                    tracing::warn!(
+                        "Failed to generate embedding for screenshot {}: {}",
+                        job.screenshot_id,
+                        e
+                    );
                 }
             }
         }
@@ -284,7 +332,10 @@ impl BackgroundProcessor {
                 tracing::info!("No tasks extracted, creating default task for screenshot");
                 db.insert_task(
                     Some(&job.screenshot_id),
-                    &format!("Review screenshot: {}", job.screenshot_id.chars().take(8).collect::<String>()),
+                    &format!(
+                        "Review screenshot: {}",
+                        job.screenshot_id.chars().take(8).collect::<String>()
+                    ),
                     Some(&result.extracted_text),
                     Some(&result.category),
                     Some(0.5),
@@ -307,7 +358,10 @@ impl BackgroundProcessor {
                 }
             }
         } else {
-            tracing::info!("Category '{}' does not create tasks, skipping task creation", result.category);
+            tracing::info!(
+                "Category '{}' does not create tasks, skipping task creation",
+                result.category
+            );
         }
 
         Ok(())

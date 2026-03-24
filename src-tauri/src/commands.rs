@@ -19,9 +19,10 @@ pub async fn update_settings(
     api_key: Option<String>,
     openai_model: Option<String>,
     watched_folders: Option<String>,
+    user_identifiers: Option<String>,
 ) -> Result<(), String> {
     let db = state.db.lock().await;
-    db.update_settings(api_key, openai_model, watched_folders)
+    db.update_settings(api_key, openai_model, watched_folders, user_identifiers)
         .await
         .map_err(|e| format!("Failed to update settings: {}", e))
 }
@@ -89,15 +90,13 @@ pub async fn process_screenshot(
         .map_err(|e| format!("Failed to get task creating categories: {}", e))?;
 
     // Convert to format needed by AI client
-    let categories: Vec<(String, String, bool)> = custom_categories.iter()
+    let categories: Vec<(String, String, bool)> = custom_categories
+        .iter()
         .map(|c| (c.name.clone(), c.prompt.clone(), c.creates_tasks))
         .collect();
 
     // Get user notes for this screenshot (if any)
-    let user_notes = db.get_screenshot_notes(&screenshot_id)
-        .await
-        .ok()
-        .flatten();
+    let user_notes = db.get_screenshot_notes(&screenshot_id).await.ok().flatten();
 
     // Create AI client with configured model
     let ai_client = AIClient::new(api_key, Some(settings.openai_model.clone()))
@@ -106,7 +105,12 @@ pub async fn process_screenshot(
     // Analyze screenshot with user notes
     let image_path = PathBuf::from(&screenshot.file_path);
     let result = ai_client
-        .analyze_screenshot(&image_path, &categories, user_notes.as_deref())
+        .analyze_screenshot(
+            &image_path,
+            &categories,
+            user_notes.as_deref(),
+            settings.user_identifiers.as_deref(),
+        )
         .await
         .map_err(|e| format!("Failed to analyze screenshot: {}", e))?;
 
@@ -128,7 +132,10 @@ pub async fn process_screenshot(
             tracing::info!("No tasks extracted, creating default task for screenshot");
             db.insert_task(
                 Some(&screenshot_id),
-                &format!("Review screenshot: {}", screenshot_id.chars().take(8).collect::<String>()),
+                &format!(
+                    "Review screenshot: {}",
+                    screenshot_id.chars().take(8).collect::<String>()
+                ),
                 Some(&result.extracted_text),
                 Some(&result.category),
                 Some(0.5),
@@ -150,7 +157,10 @@ pub async fn process_screenshot(
             }
         }
     } else {
-        tracing::info!("Category '{}' does not create tasks, skipping task creation", result.category);
+        tracing::info!(
+            "Category '{}' does not create tasks, skipping task creation",
+            result.category
+        );
     }
 
     drop(db);
@@ -340,10 +350,14 @@ pub async fn scan_for_screenshots(state: State<'_, AppState>) -> Result<usize, S
                 if path.is_file() {
                     if let Some(ext) = path.extension() {
                         let ext_str = ext.to_string_lossy().to_lowercase();
-                        if matches!(ext_str.as_str(), "png" | "jpg" | "jpeg" | "bmp" | "gif" | "webp") {
+                        if matches!(
+                            ext_str.as_str(),
+                            "png" | "jpg" | "jpeg" | "bmp" | "gif" | "webp"
+                        ) {
                             // Check if already in database
                             let path_str = path.to_string_lossy().to_string();
-                            let filename = path.file_name()
+                            let filename = path
+                                .file_name()
                                 .and_then(|n| n.to_str())
                                 .unwrap_or("unknown")
                                 .to_string();
@@ -352,7 +366,11 @@ pub async fn scan_for_screenshots(state: State<'_, AppState>) -> Result<usize, S
                             let file_size = fs::metadata(&path).ok().map(|m| m.len() as i64);
 
                             // Try to insert with source="manual" (will fail if already exists due to UNIQUE constraint)
-                            if db.insert_screenshot(&path_str, &filename, file_size, "manual").await.is_ok() {
+                            if db
+                                .insert_screenshot(&path_str, &filename, file_size, "manual")
+                                .await
+                                .is_ok()
+                            {
                                 count += 1;
                             }
                         }
@@ -395,7 +413,8 @@ pub async fn delete_screenshots(
     screenshot_ids: Vec<String>,
 ) -> Result<usize, String> {
     let db = state.db.lock().await;
-    let count = db.delete_screenshots(&screenshot_ids)
+    let count = db
+        .delete_screenshots(&screenshot_ids)
         .await
         .map_err(|e| format!("Failed to delete screenshots: {}", e))?;
 
@@ -441,7 +460,8 @@ pub async fn delete_tasks(
     task_ids: Vec<String>,
 ) -> Result<usize, String> {
     let db = state.db.lock().await;
-    let count = db.delete_tasks(&task_ids)
+    let count = db
+        .delete_tasks(&task_ids)
         .await
         .map_err(|e| format!("Failed to delete tasks: {}", e))?;
 
@@ -459,7 +479,9 @@ pub async fn delete_tasks(
 
 // Custom Category commands
 #[tauri::command]
-pub async fn get_custom_categories(state: State<'_, AppState>) -> Result<Vec<CustomCategory>, String> {
+pub async fn get_custom_categories(
+    state: State<'_, AppState>,
+) -> Result<Vec<CustomCategory>, String> {
     let db = state.db.lock().await;
     db.get_custom_categories()
         .await
@@ -476,7 +498,8 @@ pub async fn add_custom_category(
     color: String,
 ) -> Result<i64, String> {
     let db = state.db.lock().await;
-    let id = db.add_custom_category(&name, &prompt, creates_tasks, &color)
+    let id = db
+        .add_custom_category(&name, &prompt, creates_tasks, &color)
         .await
         .map_err(|e| format!("Failed to add custom category: {}", e))?;
 
@@ -555,17 +578,18 @@ pub async fn create_task(
     reminder_at: Option<String>,
 ) -> Result<String, String> {
     let db = state.db.lock().await;
-    let task_id = db.create_task_with_reminder(
-        screenshot_id.as_deref(),
-        &title,
-        description.as_deref(),
-        category.as_deref(),
-        due_date.as_deref(),
-        priority,
-        reminder_at.as_deref(),
-    )
-    .await
-    .map_err(|e| format!("Failed to create task: {}", e))?;
+    let task_id = db
+        .create_task_with_reminder(
+            screenshot_id.as_deref(),
+            &title,
+            description.as_deref(),
+            category.as_deref(),
+            due_date.as_deref(),
+            priority,
+            reminder_at.as_deref(),
+        )
+        .await
+        .map_err(|e| format!("Failed to create task: {}", e))?;
 
     drop(db);
 
@@ -638,12 +662,14 @@ pub async fn update_screenshot_notes(
 
     // Regenerate embedding to include the new notes
     // Get all searchable text including the new notes
-    let searchable_text = db.get_screenshot_searchable_text(&screenshot_id)
+    let searchable_text = db
+        .get_screenshot_searchable_text(&screenshot_id)
         .await
         .map_err(|e| format!("Failed to get searchable text: {}", e))?;
 
     // Get API key from settings
-    let settings = db.get_settings()
+    let settings = db
+        .get_settings()
         .await
         .map_err(|e| format!("Failed to get settings: {}", e))?;
 
@@ -651,20 +677,28 @@ pub async fn update_screenshot_notes(
         if !searchable_text.is_empty() {
             // Create AI client and regenerate embedding
             match AIClient::new(api_key, Some(settings.openai_model.clone())) {
-                Ok(ai_client) => {
-                    match ai_client.generate_embedding(&searchable_text).await {
-                        Ok(embedding) => {
-                            if let Err(e) = db.store_embedding(&screenshot_id, &embedding, "text-embedding-3-small").await {
-                                tracing::warn!("Failed to update embedding for screenshot {}: {}", screenshot_id, e);
-                            } else {
-                                tracing::info!("✨ Updated embedding for screenshot {} with new notes", screenshot_id);
-                            }
-                        }
-                        Err(e) => {
-                            tracing::warn!("Failed to generate embedding for updated notes: {}", e);
+                Ok(ai_client) => match ai_client.generate_embedding(&searchable_text).await {
+                    Ok(embedding) => {
+                        if let Err(e) = db
+                            .store_embedding(&screenshot_id, &embedding, "text-embedding-3-small")
+                            .await
+                        {
+                            tracing::warn!(
+                                "Failed to update embedding for screenshot {}: {}",
+                                screenshot_id,
+                                e
+                            );
+                        } else {
+                            tracing::info!(
+                                "✨ Updated embedding for screenshot {} with new notes",
+                                screenshot_id
+                            );
                         }
                     }
-                }
+                    Err(e) => {
+                        tracing::warn!("Failed to generate embedding for updated notes: {}", e);
+                    }
+                },
                 Err(e) => {
                     tracing::warn!("Failed to create AI client: {}", e);
                 }
@@ -730,7 +764,8 @@ pub async fn update_screenshot_category(
     let db = state.db.lock().await;
 
     // Get the screenshot to check its current state
-    let screenshot = db.get_screenshot_by_id(&screenshot_id)
+    let screenshot = db
+        .get_screenshot_by_id(&screenshot_id)
         .await
         .map_err(|e| format!("Failed to get screenshot: {}", e))?
         .ok_or_else(|| "Screenshot not found".to_string())?;
@@ -750,7 +785,8 @@ pub async fn update_screenshot_category(
 
     if should_create_tasks {
         // Check if there are already tasks for this screenshot
-        let existing_tasks = db.get_tasks(None, 10000, 0)
+        let existing_tasks = db
+            .get_tasks(None, 10000, 0)
             .await
             .map_err(|e| format!("Failed to get tasks: {}", e))?;
 
@@ -760,7 +796,10 @@ pub async fn update_screenshot_category(
 
         // Only create tasks if the screenshot doesn't have any tasks yet
         if !screenshot_has_tasks {
-            tracing::info!("Re-analyzing screenshot with AI for category '{}' to create proper tasks", category);
+            tracing::info!(
+                "Re-analyzing screenshot with AI for category '{}' to create proper tasks",
+                category
+            );
 
             // Get API key from settings
             let settings = db
@@ -781,15 +820,13 @@ pub async fn update_screenshot_category(
                 .map_err(|e| format!("Failed to get custom categories: {}", e))?;
 
             // Convert to format needed by AI client
-            let categories: Vec<(String, String, bool)> = custom_categories.iter()
+            let categories: Vec<(String, String, bool)> = custom_categories
+                .iter()
                 .map(|c| (c.name.clone(), c.prompt.clone(), c.creates_tasks))
                 .collect();
 
             // Get user notes for this screenshot (if any)
-            let user_notes = db.get_screenshot_notes(&screenshot_id)
-                .await
-                .ok()
-                .flatten();
+            let user_notes = db.get_screenshot_notes(&screenshot_id).await.ok().flatten();
 
             drop(db); // Release lock before AI call
 
@@ -799,7 +836,12 @@ pub async fn update_screenshot_category(
 
             let image_path = PathBuf::from(&screenshot.file_path);
             let result = ai_client
-                .analyze_screenshot(&image_path, &categories, user_notes.as_deref())
+                .analyze_screenshot(
+                    &image_path,
+                    &categories,
+                    user_notes.as_deref(),
+                    settings.user_identifiers.as_deref(),
+                )
                 .await
                 .map_err(|e| format!("Failed to analyze screenshot: {}", e))?;
 
@@ -834,16 +876,27 @@ pub async fn update_screenshot_category(
                 }
             }
 
-            tracing::info!("✅ Created {} task(s) for screenshot {} in category {}",
-                if result.tasks.is_empty() { 1 } else { result.tasks.len() },
+            tracing::info!(
+                "✅ Created {} task(s) for screenshot {} in category {}",
+                if result.tasks.is_empty() {
+                    1
+                } else {
+                    result.tasks.len()
+                },
                 screenshot_id,
                 category
             );
         } else {
-            tracing::info!("Screenshot {} already has tasks, skipping task creation", screenshot_id);
+            tracing::info!(
+                "Screenshot {} already has tasks, skipping task creation",
+                screenshot_id
+            );
         }
     } else {
-        tracing::info!("Category '{}' does not create tasks, skipping task creation", category);
+        tracing::info!(
+            "Category '{}' does not create tasks, skipping task creation",
+            category
+        );
     }
 
     // Emit event to main window only (not to transient windows like snipping overlay)
@@ -923,27 +976,27 @@ pub async fn search_screenshots(
 
     for screenshot in screenshots {
         // Get total task count for this screenshot
-        let task_count: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM tasks WHERE screenshot_id = ?"
-        )
-        .bind(&screenshot.id)
-        .fetch_one(db.get_pool())
-        .await
-        .unwrap_or(0);
+        let task_count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM tasks WHERE screenshot_id = ?")
+                .bind(&screenshot.id)
+                .fetch_one(db.get_pool())
+                .await
+                .unwrap_or(0);
 
         // Get first task details (highest priority)
-        let task_info: Result<Option<(String, Option<String>, i64, Option<String>, String)>, _> = sqlx::query_as(
-            r#"
+        let task_info: Result<Option<(String, Option<String>, i64, Option<String>, String)>, _> =
+            sqlx::query_as(
+                r#"
             SELECT title, description, priority, due_date, status
             FROM tasks
             WHERE screenshot_id = ?
             ORDER BY priority DESC, created_at ASC
             LIMIT 1
-            "#
-        )
-        .bind(&screenshot.id)
-        .fetch_optional(db.get_pool())
-        .await;
+            "#,
+            )
+            .bind(&screenshot.id)
+            .fetch_optional(db.get_pool())
+            .await;
 
         let task = match task_info {
             Ok(Some((title, description, priority, due_date, status))) => Some(TaskPreview {
@@ -973,7 +1026,8 @@ pub async fn get_task_by_id(
     task_id: String,
 ) -> Result<Option<Task>, String> {
     let db = state.db.lock().await;
-    let tasks = db.get_tasks(None, 10000, 0)
+    let tasks = db
+        .get_tasks(None, 10000, 0)
         .await
         .map_err(|e| format!("Failed to get tasks: {}", e))?;
 
@@ -991,11 +1045,15 @@ pub async fn add_pending_screenshot_to_vault(
     // Get the pending screenshot
     let pending_screenshot = {
         let mut pending = state.pending_screenshots.lock().await;
-        pending.remove(&pending_id)
+        pending
+            .remove(&pending_id)
             .ok_or_else(|| "Pending screenshot not found".to_string())?
     };
 
-    tracing::info!("Adding pending screenshot to vault: {}", pending_screenshot.filename);
+    tracing::info!(
+        "Adding pending screenshot to vault: {}",
+        pending_screenshot.filename
+    );
 
     // Add to dismissed set to prevent re-showing on subsequent filesystem events
     {
@@ -1011,7 +1069,7 @@ pub async fn add_pending_screenshot_to_vault(
             &pending_screenshot.file_path,
             &pending_screenshot.filename,
             pending_screenshot.file_size,
-            "watcher"
+            "watcher",
         )
         .await
         .map_err(|e| format!("Failed to insert screenshot: {}", e))?;
@@ -1061,11 +1119,15 @@ pub async fn dismiss_pending_screenshot(
     // Get and remove the pending screenshot
     let pending_screenshot = {
         let mut pending = state.pending_screenshots.lock().await;
-        pending.remove(&pending_id)
+        pending
+            .remove(&pending_id)
             .ok_or_else(|| "Pending screenshot not found".to_string())?
     };
 
-    tracing::info!("Dismissing pending screenshot: {}", pending_screenshot.filename);
+    tracing::info!(
+        "Dismissing pending screenshot: {}",
+        pending_screenshot.filename
+    );
 
     // Add to dismissed set to prevent re-showing on subsequent filesystem events
     {
@@ -1092,7 +1154,8 @@ pub async fn minimize_window(app: tauri::AppHandle) -> Result<(), String> {
     use tauri::Manager;
 
     if let Some(window) = app.get_webview_window("main") {
-        window.minimize()
+        window
+            .minimize()
             .map_err(|e| format!("Failed to minimize window: {}", e))?;
         tracing::info!("✅ Window minimized");
     }
@@ -1108,7 +1171,8 @@ pub async fn bring_window_forward(app: tauri::AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
         let _ = window.unminimize();
-        window.set_focus()
+        window
+            .set_focus()
             .map_err(|e| format!("Failed to focus window: {}", e))?;
         let _ = window.set_always_on_top(true);
         // Immediately disable always on top so it doesn't stay on top
@@ -1128,14 +1192,16 @@ pub async fn clear_all_data(
     let db = state.db.lock().await;
 
     // Get all screenshot IDs before deletion
-    let screenshots = db.get_screenshots(10000, 0)
+    let screenshots = db
+        .get_screenshots(10000, 0)
         .await
         .map_err(|e| format!("Failed to get screenshots: {}", e))?;
 
     let screenshot_ids: Vec<String> = screenshots.iter().map(|s| s.id.clone()).collect();
 
     // Get all task IDs
-    let tasks = db.get_tasks(None, 10000, 0)
+    let tasks = db
+        .get_tasks(None, 10000, 0)
         .await
         .map_err(|e| format!("Failed to get tasks: {}", e))?;
 
@@ -1183,21 +1249,23 @@ pub struct WatcherDiagnostics {
 }
 
 #[tauri::command]
-pub async fn get_watcher_diagnostics(state: State<'_, AppState>) -> Result<WatcherDiagnostics, String> {
+pub async fn get_watcher_diagnostics(
+    state: State<'_, AppState>,
+) -> Result<WatcherDiagnostics, String> {
     // Get watched folders from settings
     let watched_paths = crate::watcher::get_watched_folders(&state).await;
 
-    let watched_folders: Vec<String> = watched_paths.iter()
+    let watched_folders: Vec<String> = watched_paths
+        .iter()
         .map(|p| p.to_string_lossy().to_string())
         .collect();
 
-    let folder_exists: Vec<bool> = watched_paths.iter()
-        .map(|p| p.exists())
-        .collect();
+    let folder_exists: Vec<bool> = watched_paths.iter().map(|p| p.exists()).collect();
 
     // Get default folder
     let default_path = get_default_watched_folder().await?;
-    let default_exists = default_path.as_ref()
+    let default_exists = default_path
+        .as_ref()
         .map(|p| std::path::Path::new(p).exists())
         .unwrap_or(false);
 
@@ -1209,13 +1277,20 @@ pub async fn get_watcher_diagnostics(state: State<'_, AppState>) -> Result<Watch
     if !has_valid_folders {
         if let Some(ref default) = default_path {
             if !default_exists {
-                recommendations.push(format!("Create the default Screenshots folder: {}", default));
+                recommendations.push(format!(
+                    "Create the default Screenshots folder: {}",
+                    default
+                ));
                 recommendations.push("Or configure custom folders in Settings".to_string());
             }
         } else {
             recommendations.push("Configure watched folders in Settings".to_string());
         }
-    } else if watched_folders.iter().zip(&folder_exists).any(|(_, exists)| !exists) {
+    } else if watched_folders
+        .iter()
+        .zip(&folder_exists)
+        .any(|(_, exists)| !exists)
+    {
         recommendations.push("Some configured folders don't exist - check Settings".to_string());
     }
 

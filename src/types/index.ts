@@ -79,10 +79,14 @@ export interface CustomCategory {
 export interface Settings {
   id: number;
   openai_api_key: string | null;
+  openai_model: string;
   watched_folders: string;
+  user_identifiers: string | null;
   auto_process: boolean;
   notifications_enabled: boolean;
   onboarding_completed: boolean;
+  snipping_shortcut: string;
+  snipping_folder: string | null;
   created_at: string;
   updated_at: string;
 }

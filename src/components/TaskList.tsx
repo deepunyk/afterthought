@@ -1,9 +1,8 @@
-import { useEffect, useState, useCallback, useRef } from "react";
+import { Suspense, lazy, useEffect, useState, useCallback, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import UnifiedDetail from "./UnifiedDetail";
-import TaskForm from "./TaskForm";
 import ConfirmDialog from "./ConfirmDialog";
+import ModalLoadingFallback from "./ModalLoadingFallback";
 import { linkifyText } from "../utils/linkify";
 import { formatHumanFriendlyDate, formatLocalDateTime } from "../utils/dateUtils";
 import { Task, CustomCategory, FilterType, SortType, ViewMode } from "../types";
@@ -25,6 +24,9 @@ import {
   filterTasks
 } from "../utils/taskHelpers";
 import { getCategoryByName, getCategoryStyles } from "../utils/categoryHelpers";
+
+const UnifiedDetail = lazy(() => import("./UnifiedDetail"));
+const TaskForm = lazy(() => import("./TaskForm"));
 
 export default function TaskList() {
   const [allTasks, setAllTasks] = useState<Task[]>([]); // For accurate counts
@@ -886,22 +888,26 @@ export default function TaskList() {
 
       {/* Unified Detail Modal - with inline editing */}
       {selectedTask && (
-        <UnifiedDetail
-          task={selectedTask}
-          onClose={() => setSelectedTask(null)}
-          onNext={() => navigateTask('next')}
-          onPrev={() => navigateTask('prev')}
-          hasNext={tasks.findIndex(t => t.id === selectedTask.id) < tasks.length - 1}
-          hasPrev={tasks.findIndex(t => t.id === selectedTask.id) > 0}
-        />
+        <Suspense fallback={<ModalLoadingFallback />}>
+          <UnifiedDetail
+            task={selectedTask}
+            onClose={() => setSelectedTask(null)}
+            onNext={() => navigateTask('next')}
+            onPrev={() => navigateTask('prev')}
+            hasNext={tasks.findIndex(t => t.id === selectedTask.id) < tasks.length - 1}
+            hasPrev={tasks.findIndex(t => t.id === selectedTask.id) > 0}
+          />
+        </Suspense>
       )}
 
       {/* Task Form Modal - for creating new tasks only */}
       {showTaskForm && (
-        <TaskForm
-          onClose={() => setShowTaskForm(false)}
-          onSuccess={loadTasks}
-        />
+        <Suspense fallback={<ModalLoadingFallback />}>
+          <TaskForm
+            onClose={() => setShowTaskForm(false)}
+            onSuccess={loadTasks}
+          />
+        </Suspense>
       )}
 
       {/* Confirm Dialog */}

@@ -150,7 +150,7 @@ For anyone curious about how this works:
 
 File watching uses Tauri's native fs-watch plugin. Processing happens in a background queue so it doesn't block the UI. The database schema is simple and stored in your app data directory.
 
-See [ARCHITECTURE.md](./ARCHITECTURE.md) and [TECH_STACK.md](./TECH_STACK.md) if you want more details.
+See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) and [docs/DEVELOPMENT.md](./docs/DEVELOPMENT.md) if you want the implementation details.
 
 ## Development
 
@@ -206,14 +206,15 @@ npm run tauri:build
 # - Linux: .deb and .AppImage files
 ```
 
-Check out [CLAUDE_CONTEXT.md](./CLAUDE_CONTEXT.md) if you're using Claude or another AI to help with development. It has context about the project structure and where to find things.
+If you're using an AI coding agent, start with [AGENTS.md](./AGENTS.md). Claude users should also load [CLAUDE.md](./CLAUDE.md), and Codex users can use the repo-local skill at [`./.codex/skills/afterthought-feature-builder/SKILL.md`](./.codex/skills/afterthought-feature-builder/SKILL.md).
 
 ## Documentation
 
-- [Claude Context Guide](./CLAUDE_CONTEXT.md) - For AI assistants helping with development
-- [Architecture](./ARCHITECTURE.md) - How the system works
-- [Tech Stack](./TECH_STACK.md) - Why these technologies
-- [Contributing](./CONTRIBUTING.md) - How to contribute
+- [AGENTS.md](./AGENTS.md) - Primary build guidance for AI coding agents
+- [CLAUDE.md](./CLAUDE.md) - Claude entrypoint that points at the shared agent docs
+- [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) - System structure and data flow
+- [docs/DEVELOPMENT.md](./docs/DEVELOPMENT.md) - Setup, validation, and common change recipes
+- [Repo-local Codex Skill](./.codex/skills/afterthought-feature-builder/SKILL.md) - Project-specific feature-building workflow
 
 ## Known issues / limitations
 

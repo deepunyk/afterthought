@@ -6,6 +6,7 @@ import DateTimePicker from "./DateTimePicker";
 import { EVENTS } from "../constants";
 import type { CustomCategory, Task } from "../types";
 import { parseAppDate } from "../utils/dateUtils";
+import { debugLog } from "../utils/logger";
 
 interface TaskFormProps {
   task?: Task | null; // If editing, pass the task
@@ -33,7 +34,7 @@ export default function TaskForm({ task, screenshotId, onClose, onSuccess }: Tas
 
     // Listen for category updates
     const categoryUpdateUnlisten = listen(EVENTS.CATEGORIES_UPDATED, () => {
-      console.log("TaskForm: categories-updated event received");
+      debugLog("TaskForm: categories-updated event received");
       loadCategories();
     });
 

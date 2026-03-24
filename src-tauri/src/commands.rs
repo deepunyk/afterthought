@@ -146,6 +146,7 @@ pub async fn send_desktop_notification(
 
 #[cfg(target_os = "windows")]
 fn focus_window_windows(window: &WebviewWindow) -> Result<(), String> {
+    use windows::Win32::Foundation::HWND;
     use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
     use windows::Win32::UI::Input::KeyboardAndMouse::{SetActiveWindow, SetFocus};
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -153,9 +154,10 @@ fn focus_window_windows(window: &WebviewWindow) -> Result<(), String> {
         SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
     };
 
-    let hwnd = window
+    let tauri_hwnd = window
         .hwnd()
         .map_err(|e| format!("Failed to get native window handle: {}", e))?;
+    let hwnd = HWND(tauri_hwnd.0);
 
     unsafe {
         if IsIconic(hwnd).as_bool() {

@@ -9,6 +9,7 @@ import { open } from "@tauri-apps/plugin-shell";
 import { Screenshot, Task, CustomCategory } from "../types";
 import { getPriorityBadge } from "../utils/taskHelpers";
 import { getCategoryByName } from "../utils/categoryHelpers";
+import { debugLog } from "../utils/logger";
 import {
   EVENTS,
   DEFAULT_TASK_LIMIT,
@@ -121,7 +122,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
     // Listen for category updates
     const categoryUpdateUnlisten = listen(EVENTS.CATEGORIES_UPDATED, () => {
       if (import.meta.env.DEV) {
-        console.log("UnifiedDetail: categories-updated event received");
+        debugLog("UnifiedDetail: categories-updated event received");
       }
       loadCategories();
     });
@@ -129,13 +130,13 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
     // Listen for task updates to refresh the current task if it was updated elsewhere
     const taskUpdateUnlisten = listen(EVENTS.TASK_UPDATED, async () => {
       if (import.meta.env.DEV) {
-        console.log("UnifiedDetail: task-updated event received, justSaved:", justSaved);
+        debugLog("UnifiedDetail: task-updated event received, justSaved:", justSaved);
       }
 
       // Skip refresh if we just saved (to prevent overwriting local changes)
       if (justSaved) {
         if (import.meta.env.DEV) {
-          console.log("Skipping refresh because we just saved");
+          debugLog("Skipping refresh because we just saved");
         }
         return;
       }
@@ -174,7 +175,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
     // Listen for screenshot category updates
     const screenshotCategoryUpdateUnlisten = listen(EVENTS.SCREENSHOT_CATEGORY_UPDATED, async () => {
       if (import.meta.env.DEV) {
-        console.log("UnifiedDetail: screenshot-category-updated event received");
+        debugLog("UnifiedDetail: screenshot-category-updated event received");
       }
 
       // Refresh related tasks in case a task was created
@@ -507,7 +508,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
     const handleLinkClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement;
       if (import.meta.env.DEV) {
-        console.log("Click detected on:", target.tagName, target.className);
+        debugLog("Click detected on:", target.tagName, target.className);
       }
 
       if (target.tagName === "A" && target.classList.contains("linkified-url")) {
@@ -515,14 +516,14 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
         e.stopPropagation();
         const url = target.getAttribute("data-url");
         if (import.meta.env.DEV) {
-          console.log("Opening URL:", url);
+          debugLog("Opening URL:", url);
         }
 
         if (url) {
           open(url)
             .then(() => {
               if (import.meta.env.DEV) {
-                console.log("URL opened successfully");
+                debugLog("URL opened successfully");
               }
             })
             .catch((err) => {

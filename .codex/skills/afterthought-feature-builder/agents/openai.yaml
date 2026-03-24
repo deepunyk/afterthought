@@ -1,0 +1,4 @@
+interface:
+  display_name: "Afterthought Builder"
+  short_description: "Build features in the Afterthought desktop app"
+  default_prompt: "Use $afterthought-feature-builder to implement a feature safely in the Afterthought repo."

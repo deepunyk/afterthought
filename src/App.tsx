@@ -1,18 +1,14 @@
-import { useCallback, useEffect, useEffectEvent, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useEffectEvent, useState } from "react";
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
-import Settings from "./components/Settings";
 import TaskList from "./components/TaskList";
-import UnifiedDetail from "./components/UnifiedDetail";
 import NotificationContainer from "./components/NotificationContainer";
-import Search from "./components/Search";
-import KeyboardShortcuts from "./components/KeyboardShortcuts";
-import PendingScreenshotPrompt from "./components/PendingScreenshotPrompt";
 import ConfirmDialog from "./components/ConfirmDialog";
-import Onboarding from "./components/Onboarding";
+import ModalLoadingFallback from "./components/ModalLoadingFallback";
 import { getCategoryByName, getCategoryStyles } from "./utils/categoryHelpers";
 import { formatLocalDate, formatLocalTime, parseAppDate } from "./utils/dateUtils";
 import { isTypingInInput, setupEventListeners, stopEvent } from "./utils/eventHelpers";
+import { debugLog } from "./utils/logger";
 import {
   Screenshot,
   Task,
@@ -39,6 +35,12 @@ interface DesktopNotificationPayload {
 }
 
 const CLOSE_DIALOG = () => {};
+const Settings = lazy(() => import("./components/Settings"));
+const UnifiedDetail = lazy(() => import("./components/UnifiedDetail"));
+const Search = lazy(() => import("./components/Search"));
+const KeyboardShortcuts = lazy(() => import("./components/KeyboardShortcuts"));
+const PendingScreenshotPrompt = lazy(() => import("./components/PendingScreenshotPrompt"));
+const Onboarding = lazy(() => import("./components/Onboarding"));
 
 function formatReminderLabel(reminderAt: string): string {
   const reminderDate = parseAppDate(reminderAt);
@@ -147,7 +149,7 @@ function App() {
         offset: DEFAULT_OFFSET,
       });
       setAllScreenshots(result);
-      console.log(`Loaded ${result.length} screenshots`);
+      debugLog(`Loaded ${result.length} screenshots`);
     } catch (error) {
       console.error("Failed to load screenshots:", error);
     }
@@ -214,15 +216,15 @@ function App() {
   }, []);
 
   const handleDesktopNotificationClick = useEffectEvent(async (notification: DesktopNotificationPayload) => {
-    console.log("🔔 ============ DESKTOP NOTIFICATION CLICKED ============");
-    console.log("🔔 Notification payload:", JSON.stringify(notification, null, 2));
+    debugLog("🔔 ============ DESKTOP NOTIFICATION CLICKED ============");
+    debugLog("🔔 Notification payload:", JSON.stringify(notification, null, 2));
 
     if (notification.taskId) {
-      console.log("📋 Opening task:", notification.taskId);
+      debugLog("📋 Opening task:", notification.taskId);
       try {
         const task = await invoke<Task | null>("get_task_by_id", { taskId: notification.taskId });
         if (task) {
-          console.log("✅ Task found, opening detail...");
+          debugLog("✅ Task found, opening detail...");
           openTaskDetail(task);
         } else {
           console.error("❌ Task not found:", notification.taskId);
@@ -231,11 +233,11 @@ function App() {
         console.error("❌ Failed to open task:", error);
       }
     } else if (notification.screenshotId) {
-      console.log("📸 Opening screenshot:", notification.screenshotId);
+      debugLog("📸 Opening screenshot:", notification.screenshotId);
       try {
         const screenshot = await findScreenshotById(notification.screenshotId);
         if (screenshot) {
-          console.log("✅ Screenshot found, opening detail...");
+          debugLog("✅ Screenshot found, opening detail...");
           await openScreenshotDetail(screenshot);
         } else {
           console.error("❌ Screenshot not found:", notification.screenshotId);
@@ -244,10 +246,10 @@ function App() {
         console.error("❌ Failed to open screenshot:", error);
       }
     } else {
-      console.log("⚠️ No screenshotId or taskId in notification payload");
+      debugLog("⚠️ No screenshotId or taskId in notification payload");
     }
 
-    console.log("🔔 =====================================================");
+    debugLog("🔔 =====================================================");
   });
 
   const initializeApp = useCallback(async () => {
@@ -265,7 +267,7 @@ function App() {
 
   const handleScreenshotDetected = useEffectEvent((payload: unknown) => {
     if (import.meta.env.DEV) {
-      console.log("New screenshot detected:", payload);
+      debugLog("New screenshot detected:", payload);
     }
 
     setCategoryFilter(null);
@@ -277,8 +279,8 @@ function App() {
 
   const handleScreenshotProcessed = useEffectEvent(async (screenshotId: string) => {
     if (import.meta.env.DEV) {
-      console.log("🎉 Screenshot processed event received:", screenshotId);
-      console.log("Reloading screenshots and tasks...");
+      debugLog("🎉 Screenshot processed event received:", screenshotId);
+      debugLog("Reloading screenshots and tasks...");
     }
 
     await loadScreenshots();
@@ -342,7 +344,7 @@ function App() {
 
   const handleScreenshotNotesUpdated = useEffectEvent(async (screenshotId: string) => {
     if (import.meta.env.DEV) {
-      console.log("Screenshot notes updated, refreshing data");
+      debugLog("Screenshot notes updated, refreshing data");
     }
 
     await loadScreenshots();
@@ -363,7 +365,7 @@ function App() {
 
   const handleReminderDue = useEffectEvent(async (task: Task) => {
     if (import.meta.env.DEV) {
-      console.log("Reminder due, opening task:", task);
+      debugLog("Reminder due, opening task:", task);
     }
 
     addNotification({
@@ -437,7 +439,7 @@ function App() {
 
   const handleDataCleared = useEffectEvent(() => {
     if (import.meta.env.DEV) {
-      console.log("Data cleared, refreshing everything");
+      debugLog("Data cleared, refreshing everything");
     }
 
     void loadScreenshots();
@@ -461,7 +463,7 @@ function App() {
       window.clearTimeout(focusTimeout);
       focusTimeout = window.setTimeout(() => {
         if (import.meta.env.DEV) {
-          console.log("Window focused, reloading screenshots...");
+          debugLog("Window focused, reloading screenshots...");
         }
         void loadScreenshots();
       }, FOCUS_RELOAD_DELAY_MS);
@@ -1130,37 +1132,45 @@ function App() {
 
       {/* Settings Modal */}
       {showSettings && (
-        <Settings
-          onClose={() => setShowSettings(false)}
-          onReplayOnboarding={() => setShowOnboarding(true)}
-        />
+        <Suspense fallback={<ModalLoadingFallback />}>
+          <Settings
+            onClose={() => setShowSettings(false)}
+            onReplayOnboarding={() => setShowOnboarding(true)}
+          />
+        </Suspense>
       )}
 
       {/* Keyboard Shortcuts Modal */}
       {showKeyboardShortcuts && (
-        <KeyboardShortcuts onClose={() => setShowKeyboardShortcuts(false)} />
+        <Suspense fallback={<ModalLoadingFallback />}>
+          <KeyboardShortcuts onClose={() => setShowKeyboardShortcuts(false)} />
+        </Suspense>
       )}
 
       {/* Unified Detail Modal - Screenshot */}
       {selectedScreenshot && !selectedTask && (
-        <UnifiedDetail
-          screenshot={selectedScreenshot}
-          tasks={selectedScreenshotTasks}
-          onClose={closeScreenshotDetail}
-          onNext={() => navigateScreenshot('next')}
-          onPrev={() => navigateScreenshot('prev')}
-          hasNext={filteredScreenshots.findIndex(s => s.id === selectedScreenshot.id) < filteredScreenshots.length - 1}
-          hasPrev={filteredScreenshots.findIndex(s => s.id === selectedScreenshot.id) > 0}
-          onTaskClick={openTaskDetail}
-        />
+        <Suspense fallback={<ModalLoadingFallback />}>
+          <UnifiedDetail
+            screenshot={selectedScreenshot}
+            tasks={selectedScreenshotTasks}
+            onClose={closeScreenshotDetail}
+            onNext={() => navigateScreenshot('next')}
+            onPrev={() => navigateScreenshot('prev')}
+            hasNext={filteredScreenshots.findIndex(s => s.id === selectedScreenshot.id) < filteredScreenshots.length - 1}
+            hasPrev={filteredScreenshots.findIndex(s => s.id === selectedScreenshot.id) > 0}
+            onTaskClick={openTaskDetail}
+          />
+        </Suspense>
       )}
 
       {/* Unified Detail Modal - Task */}
       {selectedTask && (
-        <UnifiedDetail
-          task={selectedTask}
-          onClose={closeTaskDetail}
-        />
+        <Suspense fallback={<ModalLoadingFallback />}>
+          <UnifiedDetail
+            task={selectedTask}
+            onClose={closeTaskDetail}
+          />
+        </Suspense>
       )}
 
       {/* Notification Container */}
@@ -1171,20 +1181,24 @@ function App() {
 
       {/* Search Modal */}
       {showSearch && (
-        <Search
-          onClose={() => setShowSearch(false)}
-          onSelectScreenshot={(screenshot) => {
-            openScreenshotDetail(screenshot);
-          }}
-        />
+        <Suspense fallback={<ModalLoadingFallback />}>
+          <Search
+            onClose={() => setShowSearch(false)}
+            onSelectScreenshot={(screenshot) => {
+              openScreenshotDetail(screenshot);
+            }}
+          />
+        </Suspense>
       )}
 
       {/* Pending Screenshot Prompt */}
       {pendingScreenshot && (
-        <PendingScreenshotPrompt
-          data={pendingScreenshot}
-          onClose={() => setPendingScreenshot(null)}
-        />
+        <Suspense fallback={<ModalLoadingFallback />}>
+          <PendingScreenshotPrompt
+            data={pendingScreenshot}
+            onClose={() => setPendingScreenshot(null)}
+          />
+        </Suspense>
       )}
 
       {/* Confirm Dialog */}
@@ -1202,10 +1216,12 @@ function App() {
 
       {/* Onboarding Flow */}
       {showOnboarding && (
-        <Onboarding
-          onComplete={handleOnboardingComplete}
-          onSkip={handleOnboardingSkip}
-        />
+        <Suspense fallback={<ModalLoadingFallback />}>
+          <Onboarding
+            onComplete={handleOnboardingComplete}
+            onSkip={handleOnboardingSkip}
+          />
+        </Suspense>
       )}
     </div>
   );

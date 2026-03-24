@@ -1,5 +1,6 @@
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import { useState, useEffect } from "react";
+import { debugLog } from "../utils/logger";
 
 interface PendingScreenshotData {
   id: string;
@@ -23,7 +24,7 @@ export default function PendingScreenshotPrompt({ data, onClose }: PendingScreen
         pendingId: data.id,
         notes: notes.trim() || null,
       });
-      console.log("Screenshot added to vault");
+      debugLog("Screenshot added to vault");
       onClose();
 
       // Minimize the window so user can get back to work
@@ -44,7 +45,7 @@ export default function PendingScreenshotPrompt({ data, onClose }: PendingScreen
         pendingId: data.id,
         deleteFile: false,
       });
-      console.log("Screenshot dismissed");
+      debugLog("Screenshot dismissed");
       onClose();
 
       // Minimize the window so user can get back to work

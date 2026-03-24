@@ -4,32 +4,8 @@ import { emit } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import ColorPicker from "./ColorPicker";
 import ConfirmDialog from "./ConfirmDialog";
+import type { CustomCategory, Settings as SettingsData } from "../types";
 import { formatLocalDateTime } from "../utils/dateUtils";
-
-interface SettingsData {
-  id: number;
-  openai_api_key: string | null;
-  openai_model: string;
-  watched_folders: string;
-  user_identifiers: string | null;
-  auto_process: boolean;
-  notifications_enabled: boolean;
-  onboarding_completed: boolean;
-  snipping_shortcut: string;
-  snipping_folder: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
-interface CustomCategory {
-  id: number;
-  name: string;
-  prompt: string;
-  creates_tasks: boolean;
-  color: string;
-  created_at: string;
-  updated_at: string;
-}
 
 interface SettingsProps {
   onClose: () => void;

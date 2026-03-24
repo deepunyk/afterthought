@@ -1,4 +1,5 @@
-import Notification, { NotificationData } from "./Notification";
+import Notification from "./Notification";
+import type { NotificationData } from "../types";
 
 interface NotificationContainerProps {
   notifications: NotificationData[];

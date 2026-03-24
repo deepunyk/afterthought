@@ -98,12 +98,15 @@ export interface NotificationData {
   id: string;
   title: string;
   message: string;
-  type: "info" | "success" | "warning" | "error";
+  type: "info" | "success" | "warning" | "error" | "processing";
   timestamp: number;
   details?: {
     category?: string;
     tasksCount?: number;
+    confidence?: number;
+    extractedText?: string;
   };
+  taskId?: string;
   onClick?: () => void;
 }
 

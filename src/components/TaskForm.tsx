@@ -3,34 +3,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import ReminderInput from "./ReminderInput";
 import DateTimePicker from "./DateTimePicker";
+import { EVENTS } from "../constants";
+import type { CustomCategory, Task } from "../types";
 import { parseAppDate } from "../utils/dateUtils";
-
-interface Task {
-  id: string;
-  screenshot_id: string | null;
-  title: string;
-  description: string | null;
-  category: string | null;
-  due_date: string | null;
-  reminder_at: string | null;
-  reminder_sent: boolean;
-  status: string;
-  completed_at: string | null;
-  priority: number;
-  ai_confidence: number | null;
-  ai_extracted: boolean;
-  created_at: string;
-}
-
-interface CustomCategory {
-  id: number;
-  name: string;
-  prompt: string;
-  creates_tasks: boolean;
-  color: string;
-  created_at: string;
-  updated_at: string;
-}
 
 interface TaskFormProps {
   task?: Task | null; // If editing, pass the task
@@ -57,7 +32,7 @@ export default function TaskForm({ task, screenshotId, onClose, onSuccess }: Tas
     loadCategories();
 
     // Listen for category updates
-    const categoryUpdateUnlisten = listen("categories-updated", () => {
+    const categoryUpdateUnlisten = listen(EVENTS.CATEGORIES_UPDATED, () => {
       console.log("TaskForm: categories-updated event received");
       loadCategories();
     });

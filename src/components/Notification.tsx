@@ -1,20 +1,5 @@
 import { useEffect } from "react";
-
-export interface NotificationData {
-  id: string;
-  title: string;
-  message: string;
-  type: "success" | "error" | "info" | "processing";
-  details?: {
-    category?: string;
-    tasksCount?: number;
-    confidence?: number;
-    extractedText?: string;
-  };
-  timestamp: number;
-  taskId?: string; // Optional task ID to open on click
-  onClick?: () => void; // Optional click handler
-}
+import type { NotificationData } from "../types";
 
 interface NotificationProps {
   notification: NotificationData;

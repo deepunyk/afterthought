@@ -1,24 +1,34 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useState } from "react";
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
-import { listen, emit } from "@tauri-apps/api/event";
+import { emit } from "@tauri-apps/api/event";
 import Settings from "./components/Settings";
 import TaskList from "./components/TaskList";
 import UnifiedDetail from "./components/UnifiedDetail";
 import NotificationContainer from "./components/NotificationContainer";
-import { NotificationData } from "./components/Notification";
 import Search from "./components/Search";
 import KeyboardShortcuts from "./components/KeyboardShortcuts";
 import PendingScreenshotPrompt from "./components/PendingScreenshotPrompt";
 import ConfirmDialog from "./components/ConfirmDialog";
 import Onboarding from "./components/Onboarding";
+import { getCategoryByName, getCategoryStyles } from "./utils/categoryHelpers";
 import { formatLocalDate, formatLocalTime, parseAppDate } from "./utils/dateUtils";
-import { Screenshot, Task, CustomCategory, AnalysisResult } from "./types";
+import { isTypingInInput, setupEventListeners, stopEvent } from "./utils/eventHelpers";
+import {
+  Screenshot,
+  Task,
+  CustomCategory,
+  AnalysisResult,
+  NotificationData,
+  PendingScreenshot,
+} from "./types";
 import {
   SCREENSHOTS_PER_PAGE,
   DEFAULT_SCREENSHOT_LIMIT,
+  DEFAULT_TASK_LIMIT,
   DEFAULT_OFFSET,
   FOCUS_RELOAD_DELAY_MS,
   SCREENSHOT_DETECTION_DELAY_MS,
+  MAX_TITLE_LENGTH,
   EVENTS,
 } from "./constants";
 
@@ -26,6 +36,61 @@ interface DesktopNotificationPayload {
   kind: "screenshot" | "task";
   screenshotId?: string;
   taskId?: string;
+}
+
+const CLOSE_DIALOG = () => {};
+
+function formatReminderLabel(reminderAt: string): string {
+  const reminderDate = parseAppDate(reminderAt);
+  const today = new Date();
+  const tomorrow = new Date(today);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+
+  if (reminderDate.toDateString() === today.toDateString()) {
+    return `Reminder: Today ${formatLocalTime(reminderAt, { hour: "numeric", minute: "2-digit" })}`;
+  }
+
+  if (reminderDate.toDateString() === tomorrow.toDateString()) {
+    return `Reminder: Tomorrow ${formatLocalTime(reminderAt, { hour: "numeric", minute: "2-digit" })}`;
+  }
+
+  return `Reminder: ${formatLocalDate(reminderAt, { month: "short", day: "numeric" })}`;
+}
+
+function buildScreenshotNotificationBody(screenshot: Screenshot, screenshotTasks: Task[]): string {
+  if (screenshotTasks.length === 1) {
+    const task = screenshotTasks[0];
+    const parts = [task.title];
+
+    if (task.reminder_at) {
+      parts.push(formatReminderLabel(task.reminder_at));
+    }
+
+    if (screenshot.category) {
+      parts.push(screenshot.category);
+    }
+
+    return parts.join(" • ");
+  }
+
+  if (screenshotTasks.length > 1) {
+    const firstTask = screenshotTasks[0];
+    const tasksWithReminders = screenshotTasks.filter((task) => task.reminder_at).length;
+    const taskTitle =
+      firstTask.title.length > MAX_TITLE_LENGTH
+        ? `${firstTask.title.substring(0, MAX_TITLE_LENGTH)}...`
+        : firstTask.title;
+
+    const parts = [`${screenshotTasks.length} tasks created`, `"${taskTitle}"`];
+
+    if (tasksWithReminders > 0) {
+      parts.push(`${tasksWithReminders} with reminder${tasksWithReminders > 1 ? "s" : ""}`);
+    }
+
+    return parts.join(" • ");
+  }
+
+  return screenshot.category ? `Categorized as ${screenshot.category}` : "Image processed";
 }
 
 function App() {
@@ -45,7 +110,7 @@ function App() {
   const [showVaultTooltip, setShowVaultTooltip] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
   const [showKeyboardShortcuts, setShowKeyboardShortcuts] = useState(false);
-  const [pendingScreenshot, setPendingScreenshot] = useState<{id: string, filename: string, file_path: string} | null>(null);
+  const [pendingScreenshot, setPendingScreenshot] = useState<PendingScreenshot | null>(null);
   const [showOnboarding, setShowOnboarding] = useState(false);
 
   // Confirm dialog state
@@ -58,7 +123,7 @@ function App() {
     isOpen: false,
     title: "",
     message: "",
-    onConfirm: () => {},
+    onConfirm: CLOSE_DIALOG,
   });
 
   const addNotification = (notification: Omit<NotificationData, "id" | "timestamp">) => {
@@ -74,7 +139,80 @@ function App() {
     setNotifications((prev) => prev.filter((n) => n.id !== id));
   };
 
-  const handleDesktopNotificationClick = async (notification: DesktopNotificationPayload) => {
+  const loadScreenshots = useCallback(async () => {
+    try {
+      const result = await invoke<Screenshot[]>("get_screenshots", {
+        limit: DEFAULT_SCREENSHOT_LIMIT,
+        offset: DEFAULT_OFFSET,
+      });
+      setAllScreenshots(result);
+      console.log(`Loaded ${result.length} screenshots`);
+    } catch (error) {
+      console.error("Failed to load screenshots:", error);
+    }
+  }, []);
+
+  const loadCategories = useCallback(async () => {
+    try {
+      const result = await invoke<CustomCategory[]>("get_custom_categories");
+      setCategories(result);
+    } catch (error) {
+      console.error("Failed to load categories:", error);
+    }
+  }, []);
+
+  const loadAllTasks = useCallback(async () => {
+    return invoke<Task[]>("get_tasks", {
+      status: null,
+      limit: DEFAULT_TASK_LIMIT,
+      offset: DEFAULT_OFFSET,
+    });
+  }, []);
+
+  const findScreenshotById = useCallback(async (screenshotId: string) => {
+    const screenshots = await invoke<Screenshot[]>("get_screenshots", {
+      limit: DEFAULT_SCREENSHOT_LIMIT,
+      offset: DEFAULT_OFFSET,
+    });
+    return screenshots.find((screenshot) => screenshot.id === screenshotId) ?? null;
+  }, []);
+
+  const loadTasksForScreenshot = useCallback(
+    async (screenshotId: string) => {
+      const allTasks = await loadAllTasks();
+      return allTasks.filter((task) => task.screenshot_id === screenshotId);
+    },
+    [loadAllTasks]
+  );
+
+  const closeConfirmDialog = useCallback(() => {
+    setConfirmDialog((prev) => ({ ...prev, isOpen: false }));
+  }, []);
+
+  const openScreenshotDetail = useCallback(
+    async (screenshot: Screenshot) => {
+      setSelectedScreenshot(screenshot);
+
+      emit(EVENTS.SCREENSHOT_DETAIL_OPENED, screenshot.id);
+
+      try {
+        const screenshotTasks = await loadTasksForScreenshot(screenshot.id);
+        setSelectedScreenshotTasks(screenshotTasks);
+      } catch (error) {
+        console.error("Failed to load tasks:", error);
+        setSelectedScreenshotTasks([]);
+      }
+    },
+    [loadTasksForScreenshot]
+  );
+
+  const openTaskDetail = useCallback((task: Task) => {
+    setSelectedTask(task);
+    setSelectedScreenshot(null);
+    setSelectedScreenshotTasks([]);
+  }, []);
+
+  const handleDesktopNotificationClick = useEffectEvent(async (notification: DesktopNotificationPayload) => {
     console.log("🔔 ============ DESKTOP NOTIFICATION CLICKED ============");
     console.log("🔔 Notification payload:", JSON.stringify(notification, null, 2));
 
@@ -94,14 +232,10 @@ function App() {
     } else if (notification.screenshotId) {
       console.log("📸 Opening screenshot:", notification.screenshotId);
       try {
-        const allScreenshotsData = await invoke<Screenshot[]>("get_screenshots", {
-          limit: 10000,
-          offset: 0,
-        });
-        const screenshot = allScreenshotsData.find((s) => s.id === notification.screenshotId);
+        const screenshot = await findScreenshotById(notification.screenshotId);
         if (screenshot) {
           console.log("✅ Screenshot found, opening detail...");
-          openScreenshotDetail(screenshot);
+          await openScreenshotDetail(screenshot);
         } else {
           console.error("❌ Screenshot not found:", notification.screenshotId);
         }
@@ -113,514 +247,344 @@ function App() {
     }
 
     console.log("🔔 =====================================================");
-  };
+  });
+
+  const initializeApp = useCallback(async () => {
+    await Promise.all([loadScreenshots(), loadCategories()]);
+
+    try {
+      const settings = await invoke<{ onboarding_completed: boolean }>("get_settings");
+      if (!settings.onboarding_completed) {
+        setShowOnboarding(true);
+      }
+    } catch (error) {
+      console.error("Failed to check onboarding status:", error);
+    }
+  }, [loadCategories, loadScreenshots]);
+
+  const handleScreenshotDetected = useEffectEvent((payload: unknown) => {
+    if (import.meta.env.DEV) {
+      console.log("New screenshot detected:", payload);
+    }
+
+    setCategoryFilter(null);
+    setScreenshotsPage(1);
+    window.setTimeout(() => {
+      void loadScreenshots();
+    }, SCREENSHOT_DETECTION_DELAY_MS);
+  });
+
+  const handleScreenshotProcessed = useEffectEvent(async (screenshotId: string) => {
+    if (import.meta.env.DEV) {
+      console.log("🎉 Screenshot processed event received:", screenshotId);
+      console.log("Reloading screenshots and tasks...");
+    }
+
+    await loadScreenshots();
+
+    try {
+      const screenshot = await findScreenshotById(screenshotId);
+
+      if (!screenshot) {
+        return;
+      }
+
+      const screenshotTasks = await loadTasksForScreenshot(screenshotId);
+      const notificationTitle =
+        screenshotTasks.length > 0
+          ? `${screenshotTasks.length} task${screenshotTasks.length === 1 ? "" : "s"} extracted`
+          : "Image processed";
+      const notificationMessage = screenshot.category ? `Category: ${screenshot.category}` : "Processing complete";
+
+      addNotification({
+        title: notificationTitle,
+        message: notificationMessage,
+        type: "info",
+        details: {
+          category: screenshot.category || undefined,
+          tasksCount: screenshotTasks.length,
+        },
+        onClick: () => {
+          if (screenshotTasks.length > 0) {
+            openTaskDetail(screenshotTasks[0]);
+            return;
+          }
+
+          void openScreenshotDetail(screenshot);
+        },
+      });
+
+      try {
+        const notificationBody = buildScreenshotNotificationBody(screenshot, screenshotTasks);
+
+        await invoke("send_desktop_notification", {
+          title: notificationTitle,
+          body: notificationBody,
+          payload: {
+            kind: screenshotTasks.length > 0 ? "task" : "screenshot",
+            screenshotId,
+            taskId: screenshotTasks[0]?.id,
+          },
+        });
+      } catch (error) {
+        console.error("❌ Failed to send screenshot notification:", error);
+      }
+
+      if (selectedScreenshot?.id === screenshotId) {
+        setSelectedScreenshot(screenshot);
+        setSelectedScreenshotTasks(screenshotTasks);
+      }
+    } catch (error) {
+      console.error("Failed to update screenshot details:", error);
+    }
+  });
+
+  const handleScreenshotNotesUpdated = useEffectEvent(async (screenshotId: string) => {
+    if (import.meta.env.DEV) {
+      console.log("Screenshot notes updated, refreshing data");
+    }
+
+    await loadScreenshots();
+
+    if (selectedScreenshot?.id !== screenshotId) {
+      return;
+    }
+
+    try {
+      const updatedScreenshot = await findScreenshotById(screenshotId);
+      if (updatedScreenshot) {
+        setSelectedScreenshot(updatedScreenshot);
+      }
+    } catch (error) {
+      console.error("Failed to refresh screenshot details:", error);
+    }
+  });
+
+  const handleReminderDue = useEffectEvent(async (task: Task) => {
+    if (import.meta.env.DEV) {
+      console.log("Reminder due, opening task:", task);
+    }
+
+    addNotification({
+      title: "Task Reminder",
+      message: task.title,
+      type: "info",
+      details: {
+        category: task.category || undefined,
+      },
+      onClick: () => {
+        openTaskDetail(task);
+      },
+    });
+
+    try {
+      await invoke("send_desktop_notification", {
+        title: "Task Reminder",
+        body: `📋 ${task.title}`,
+        payload: {
+          kind: "task",
+          taskId: task.id,
+        },
+      });
+    } catch (error) {
+      console.error("❌ Failed to send task reminder notification:", error);
+    }
+  });
+
+  const handlePendingScreenshotReview = useEffectEvent(async (payload: PendingScreenshot | string) => {
+    const data =
+      typeof payload === "string"
+        ? (() => {
+            try {
+              return JSON.parse(payload) as PendingScreenshot;
+            } catch (error) {
+              console.error("Failed to parse pending screenshot payload:", error);
+              return null;
+            }
+          })()
+        : payload;
+
+    if (!data) {
+      return;
+    }
+
+    setPendingScreenshot(data);
+
+    if (showOnboarding) {
+      try {
+        await invoke("set_onboarding_completed", { completed: true });
+      } catch (error) {
+        console.error("Failed to save onboarding status:", error);
+      }
+    }
+
+    setShowOnboarding(false);
+  });
+
+  const handleTaskUpdated = useEffectEvent(async () => {
+    if (!selectedScreenshot?.id) {
+      return;
+    }
+
+    try {
+      const screenshotTasks = await loadTasksForScreenshot(selectedScreenshot.id);
+      setSelectedScreenshotTasks(screenshotTasks);
+    } catch (error) {
+      console.error("Failed to refresh screenshot tasks:", error);
+    }
+  });
+
+  const handleDataCleared = useEffectEvent(() => {
+    if (import.meta.env.DEV) {
+      console.log("Data cleared, refreshing everything");
+    }
+
+    void loadScreenshots();
+    setSelectedScreenshot(null);
+    setSelectedTask(null);
+    setSelectedScreenshotTasks([]);
+    setSelectedScreenshots(new Set());
+    setBulkSelectMode(false);
+    setScreenshotsPage(1);
+    setCategoryFilter(null);
+  });
 
   useEffect(() => {
-    console.log("🎧 Setting up desktop notification click listener...");
-    const notificationClickUnlisten = listen<DesktopNotificationPayload>(
-      EVENTS.DESKTOP_NOTIFICATION_CLICKED,
-      async (event) => {
-        await handleDesktopNotificationClick(event.payload);
-      }
-    );
+    void initializeApp();
+  }, [initializeApp]);
 
-    // Load initial data
-    const initializeApp = async () => {
-      await Promise.all([
-        loadScreenshots(),
-        loadCategories()
-      ]);
+  useEffect(() => {
+    let focusTimeout = 0;
 
-      // Check onboarding status
-      try {
-        const settings = await invoke<{onboarding_completed: boolean}>("get_settings");
-        if (!settings.onboarding_completed) {
-          setShowOnboarding(true);
+    const handleFocus = () => {
+      window.clearTimeout(focusTimeout);
+      focusTimeout = window.setTimeout(() => {
+        if (import.meta.env.DEV) {
+          console.log("Window focused, reloading screenshots...");
         }
-      } catch (error) {
-        console.error("Failed to check onboarding status:", error);
-      }
+        void loadScreenshots();
+      }, FOCUS_RELOAD_DELAY_MS);
     };
-    initializeApp();
 
-    // Keyboard shortcuts
-    const handleKeyDown = (e: KeyboardEvent) => {
-      // Don't trigger keyboard shortcuts if confirm dialog is open - let it handle its own events
-      if (confirmDialog.isOpen) return;
+    window.addEventListener("focus", handleFocus);
+    return () => {
+      window.removeEventListener("focus", handleFocus);
+      window.clearTimeout(focusTimeout);
+    };
+  }, [loadScreenshots]);
 
-      // Don't trigger if user is typing in an input/textarea (but allow checkboxes)
-      const target = e.target as HTMLElement;
-      const isInput = target?.tagName === 'INPUT' && (target as HTMLInputElement)?.type !== 'checkbox' && (target as HTMLInputElement)?.type !== 'radio';
-      const isTyping = isInput ||
-                       target?.tagName === 'TEXTAREA' ||
-                       target?.tagName === 'SELECT';
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (confirmDialog.isOpen) {
+        return;
+      }
 
-      // ESC to exit bulk select mode (but only if no modals are open)
-      if (!isTyping && e.key === "Escape" && bulkSelectMode && !showSettings && !showSearch && !showKeyboardShortcuts && !pendingScreenshot && !selectedScreenshot && !selectedTask && !confirmDialog.isOpen) {
-        e.preventDefault();
-        e.stopPropagation();
+      const typing = isTypingInInput(event);
+
+      if (
+        !typing &&
+        event.key === "Escape" &&
+        bulkSelectMode &&
+        !showSettings &&
+        !showSearch &&
+        !showKeyboardShortcuts &&
+        !pendingScreenshot &&
+        !selectedScreenshot &&
+        !selectedTask
+      ) {
+        stopEvent(event);
         setBulkSelectMode(false);
         setSelectedScreenshots(new Set());
         return;
       }
 
-      // Ctrl+K or Cmd+K for search
-      if ((e.ctrlKey || e.metaKey) && e.key === "k") {
-        e.preventDefault();
+      if ((event.ctrlKey || event.metaKey) && event.key === "k") {
+        stopEvent(event);
         setShowSearch(true);
+        return;
       }
 
-      // ? for keyboard shortcuts help (Shift + / produces "?")
-      if (!isTyping && e.key === "?" && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        e.preventDefault();
+      if (!typing && event.key === "?" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        stopEvent(event);
         setShowKeyboardShortcuts(true);
       }
     };
+
     window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [
+    bulkSelectMode,
+    confirmDialog.isOpen,
+    pendingScreenshot,
+    selectedScreenshot,
+    selectedTask,
+    showKeyboardShortcuts,
+    showSearch,
+    showSettings,
+  ]);
 
-    // Reload screenshots when window regains focus (for background app issue)
-    // Use debouncing to avoid excessive reloads
-    let focusTimeout: number;
-    const handleFocus = () => {
-      clearTimeout(focusTimeout);
-      focusTimeout = setTimeout(() => {
-        if (import.meta.env.DEV) {
-          console.log("Window focused, reloading screenshots...");
-        }
-        loadScreenshots();
-      }, FOCUS_RELOAD_DELAY_MS);
-    };
-    window.addEventListener("focus", handleFocus);
+  useEffect(() => {
+    let disposed = false;
+    let cleanup = CLOSE_DIALOG;
 
-    // Listen for new screenshot events
-    const screenshotUnlisten = listen(EVENTS.SCREENSHOT_DETECTED, (event) => {
-      if (import.meta.env.DEV) {
-        console.log("New screenshot detected:", event.payload);
+    void setupEventListeners({
+      [EVENTS.DESKTOP_NOTIFICATION_CLICKED]: async (event) => {
+        await handleDesktopNotificationClick((event as { payload: DesktopNotificationPayload }).payload);
+      },
+      [EVENTS.SCREENSHOT_DETECTED]: (event) => {
+        handleScreenshotDetected((event as { payload: unknown }).payload);
+      },
+      [EVENTS.SCREENSHOT_PROCESSED]: async (event) => {
+        await handleScreenshotProcessed((event as { payload: string }).payload);
+      },
+      [EVENTS.SCREENSHOT_DELETED]: () => {
+        void loadScreenshots();
+      },
+      [EVENTS.SCREENSHOTS_DELETED]: () => {
+        void loadScreenshots();
+        setSelectedScreenshots(new Set());
+        setBulkSelectMode(false);
+      },
+      [EVENTS.CATEGORIES_UPDATED]: () => {
+        void loadCategories();
+        void loadScreenshots();
+      },
+      [EVENTS.SCREENSHOT_NOTES_UPDATED]: async (event) => {
+        await handleScreenshotNotesUpdated((event as { payload: string }).payload);
+      },
+      [EVENTS.REMINDER_DUE]: async (event) => {
+        await handleReminderDue((event as { payload: Task }).payload);
+      },
+      [EVENTS.SCREENSHOT_PENDING_REVIEW]: async (event) => {
+        await handlePendingScreenshotReview((event as { payload: PendingScreenshot | string }).payload);
+      },
+      [EVENTS.TASK_UPDATED]: async () => {
+        await handleTaskUpdated();
+      },
+      [EVENTS.DATA_CLEARED]: () => {
+        handleDataCleared();
+      },
+    }).then((nextCleanup) => {
+      if (disposed) {
+        nextCleanup();
+        return;
       }
 
-      // Reset to page 1 and clear filters to see the new screenshot
-      // This will trigger the useEffect to reload
-      setCategoryFilter(null);
-      setScreenshotsPage(1);
-
-      // Force immediate reload in addition to useEffect
-      setTimeout(() => loadScreenshots(), SCREENSHOT_DETECTION_DELAY_MS);
-    });
-
-    // Listen for screenshot processing completion
-    const processingUnlisten = listen(EVENTS.SCREENSHOT_PROCESSED, async (event) => {
-      if (import.meta.env.DEV) {
-        console.log("🎉 Screenshot processed event received:", event.payload);
-      }
-      const screenshotId = event.payload as string;
-
-      // Reload both screenshots and tasks
-      if (import.meta.env.DEV) {
-        console.log("Reloading screenshots and tasks...");
-      }
-      await loadScreenshots();
-      // Tasks will reload via their own event listener
-
-      // Get screenshot details for notification
-      try {
-        const allScreenshotsData = await invoke<Screenshot[]>("get_screenshots", {
-          limit: 10000,
-          offset: 0,
-        });
-        const screenshot = allScreenshotsData.find((s) => s.id === screenshotId);
-
-        if (screenshot) {
-          // Get tasks for this screenshot
-          const allTasks = await invoke<Task[]>("get_tasks", {
-            status: null,
-            limit: 100,
-            offset: 0,
-          });
-          const screenshotTasks = allTasks.filter(
-            (task) => task.screenshot_id === screenshotId
-          );
-
-          // Show a clickable in-app notification
-          const notificationTitle = screenshotTasks.length > 0
-            ? `${screenshotTasks.length} task${screenshotTasks.length === 1 ? '' : 's'} extracted`
-            : "Image processed";
-          const notificationMessage = screenshot.category
-            ? `Category: ${screenshot.category}`
-            : "Processing complete";
-
-          addNotification({
-            title: notificationTitle,
-            message: notificationMessage,
-            type: "info",
-            details: {
-              category: screenshot.category || undefined,
-              tasksCount: screenshotTasks.length,
-            },
-            onClick: () => {
-              if (screenshotTasks.length > 0) {
-                openTaskDetail(screenshotTasks[0]);
-              } else {
-                openScreenshotDetail(screenshot);
-              }
-            },
-          });
-
-          // Show a desktop notification using Tauri notification plugin
-          try {
-            // Build informative but concise notification body
-            let notificationBody = "";
-
-            if (screenshotTasks.length === 1) {
-              // Single task: Show task title and reminder if present
-              const task = screenshotTasks[0];
-              notificationBody = task.title;
-
-              // Add reminder date if present
-              if (task.reminder_at) {
-                const reminderDate = parseAppDate(task.reminder_at);
-                const today = new Date();
-                const tomorrow = new Date(today);
-                tomorrow.setDate(tomorrow.getDate() + 1);
-
-                // Format reminder date contextually
-                let reminderText = "";
-                if (reminderDate.toDateString() === today.toDateString()) {
-                  reminderText = `Reminder: Today ${formatLocalTime(task.reminder_at, { hour: 'numeric', minute: '2-digit' })}`;
-                } else if (reminderDate.toDateString() === tomorrow.toDateString()) {
-                  reminderText = `Reminder: Tomorrow ${formatLocalTime(task.reminder_at, { hour: 'numeric', minute: '2-digit' })}`;
-                } else {
-                  reminderText = `Reminder: ${formatLocalDate(task.reminder_at, { month: 'short', day: 'numeric' })}`;
-                }
-                notificationBody += ` • ${reminderText}`;
-              }
-
-              // Add category if present
-              if (screenshot.category) {
-                notificationBody += ` • ${screenshot.category}`;
-              }
-            } else if (screenshotTasks.length > 1) {
-              // Multiple tasks: Show count, first task title, and category
-              const firstTask = screenshotTasks[0];
-              const tasksWithReminders = screenshotTasks.filter(t => t.reminder_at).length;
-
-              notificationBody = `${screenshotTasks.length} tasks created`;
-
-              // Add first task title (truncated if needed)
-              const maxTitleLength = 40;
-              const taskTitle = firstTask.title.length > maxTitleLength
-                ? firstTask.title.substring(0, maxTitleLength) + "..."
-                : firstTask.title;
-              notificationBody += ` • "${taskTitle}"`;
-
-              // Mention reminders if any
-              if (tasksWithReminders > 0) {
-                notificationBody += ` • ${tasksWithReminders} with reminder${tasksWithReminders > 1 ? 's' : ''}`;
-              }
-            } else {
-              // No tasks: Show category only
-              notificationBody = screenshot.category
-                ? `Categorized as ${screenshot.category}`
-                : "Image processed";
-            }
-
-            console.log("📤 Sending screenshot notification...");
-            console.log("   Screenshot ID:", screenshotId);
-            console.log("   Title:", notificationTitle);
-            console.log("   Body:", notificationBody);
-
-            await invoke("send_desktop_notification", {
-              title: notificationTitle,
-              body: notificationBody,
-              payload: {
-                kind: screenshotTasks.length > 0 ? "task" : "screenshot",
-                screenshotId,
-                taskId: screenshotTasks[0]?.id,
-              },
-            });
-            console.log("✅ Screenshot notification sent successfully");
-          } catch (error) {
-            console.error("❌ Failed to send screenshot notification:", error);
-          }
-
-          // If this screenshot is currently open in detail view, update it
-          if (selectedScreenshot && selectedScreenshot.id === screenshotId) {
-            if (import.meta.env.DEV) {
-              console.log("Updating currently open screenshot in detail view");
-            }
-            setSelectedScreenshot(screenshot);
-            setSelectedScreenshotTasks(screenshotTasks);
-          }
-        }
-      } catch (error) {
-        if (import.meta.env.DEV) {
-          console.error("Failed to update screenshot details:", error);
-        }
-      }
-    });
-
-    // Listen for screenshot deletion
-    const deleteUnlisten = listen(EVENTS.SCREENSHOT_DELETED, () => {
-      if (import.meta.env.DEV) {
-        console.log("Screenshot deleted, refreshing data");
-      }
-      loadScreenshots();
-    });
-
-    const bulkDeleteUnlisten = listen(EVENTS.SCREENSHOTS_DELETED, () => {
-      if (import.meta.env.DEV) {
-        console.log("Screenshots deleted, refreshing data");
-      }
-      loadScreenshots();
-      setSelectedScreenshots(new Set());
-      setBulkSelectMode(false);
-    });
-
-    const categoriesUnlisten = listen(EVENTS.CATEGORIES_UPDATED, () => {
-      if (import.meta.env.DEV) {
-        console.log("Categories updated, refreshing data");
-      }
-      loadCategories();
-      loadScreenshots(); // Reload screenshots to refresh category counts
-    });
-
-    const notesUnlisten = listen(EVENTS.SCREENSHOT_NOTES_UPDATED, async (event) => {
-      if (import.meta.env.DEV) {
-        console.log("Screenshot notes updated, refreshing data");
-      }
-      const screenshotId = event.payload as string;
-
-      // Reload screenshots
-      await loadScreenshots();
-
-      // If the updated screenshot is currently open, update it
-      if (selectedScreenshot && selectedScreenshot.id === screenshotId) {
-        const allScreenshotsData = await invoke<Screenshot[]>("get_screenshots", {
-          limit: DEFAULT_SCREENSHOT_LIMIT,
-          offset: DEFAULT_OFFSET,
-        });
-        const updatedScreenshot = allScreenshotsData.find((s) => s.id === screenshotId);
-        if (updatedScreenshot) {
-          setSelectedScreenshot(updatedScreenshot);
-        }
-      }
-    });
-
-    // Listen for reminder notifications and open task detail
-    const reminderUnlisten = listen(EVENTS.REMINDER_DUE, async (event) => {
-      if (import.meta.env.DEV) {
-        console.log("Reminder due, opening task:", event.payload);
-      }
-      const task = event.payload as Task;
-
-      // Show a clickable notification in the UI
-      addNotification({
-        title: "Task Reminder",
-        message: task.title,
-        type: "info",
-        details: {
-          category: task.category || undefined,
-        },
-        onClick: () => {
-          openTaskDetail(task);
-        },
-      });
-
-      // Show a desktop notification using Tauri notification plugin
-      try {
-        if (import.meta.env.DEV) {
-          console.log("📤 Sending task reminder notification...");
-          console.log("   Task ID:", task.id);
-          console.log("   Title:", "Task Reminder");
-          console.log("   Body:", `📋 ${task.title}`);
-        }
-
-        await invoke("send_desktop_notification", {
-          title: "Task Reminder",
-          body: `📋 ${task.title}`,
-          payload: {
-            kind: "task",
-            taskId: task.id,
-          },
-        });
-        if (import.meta.env.DEV) {
-          console.log("✅ Task reminder notification sent successfully");
-        }
-      } catch (error) {
-        if (import.meta.env.DEV) {
-          console.error("❌ Failed to send task reminder notification:", error);
-        }
-      }
-    });
-
-    // Listen for pending screenshot review prompts
-    const pendingScreenshotUnlisten = listen(EVENTS.SCREENSHOT_PENDING_REVIEW, async (event) => {
-      if (import.meta.env.DEV) {
-        console.log("📸 Pending screenshot review event received:", event);
-        console.log("📸 Event payload:", event.payload);
-        console.log("📸 Payload type:", typeof event.payload);
-      }
-
-      // Handle both string and object payloads
-      let data;
-      if (typeof event.payload === 'string') {
-        try {
-          data = JSON.parse(event.payload);
-        } catch (e) {
-          if (import.meta.env.DEV) {
-            console.error("Failed to parse payload:", e);
-          }
-          return;
-        }
-      } else {
-        data = event.payload;
-      }
-
-      if (import.meta.env.DEV) {
-        console.log("📸 Parsed data:", data);
-        console.log("📸 Setting pending screenshot state...");
-      }
-      setPendingScreenshot(data as {id: string, filename: string, file_path: string});
-
-      // Close onboarding if it's open so user can see the pending screenshot prompt
-      // Also mark onboarding as completed so it doesn't reopen
-      if (showOnboarding) {
-        try {
-          await invoke("set_onboarding_completed", { completed: true });
-        } catch (error) {
-          if (import.meta.env.DEV) {
-            console.error("Failed to save onboarding status:", error);
-          }
-        }
-      }
-      setShowOnboarding(false);
-    });
-
-    // Listen for task updates to refresh selectedScreenshotTasks if needed
-    const taskUpdatedUnlisten = listen(EVENTS.TASK_UPDATED, async () => {
-      if (import.meta.env.DEV) {
-        console.log("Task updated, refreshing screenshot tasks if needed");
-      }
-
-      // Use functional update to avoid stale closure issues
-      setSelectedScreenshotTasks((currentTasks) => {
-        // If we have tasks displayed, refresh them
-        if (currentTasks.length > 0 && currentTasks[0].screenshot_id) {
-          const screenshotId = currentTasks[0].screenshot_id;
-          invoke<Task[]>("get_tasks", {
-            status: null,
-            limit: 100,
-            offset: 0,
-          }).then((allTasks) => {
-            const screenshotTasks = allTasks.filter(
-              (task) => task.screenshot_id === screenshotId
-            );
-            setSelectedScreenshotTasks(screenshotTasks);
-          }).catch((error) => {
-            if (import.meta.env.DEV) {
-              console.error("Failed to refresh screenshot tasks:", error);
-            }
-          });
-        }
-        return currentTasks; // Return unchanged while async fetch completes
-      });
-    });
-
-    // Listen for data clearing
-    const dataClearedUnlisten = listen(EVENTS.DATA_CLEARED, () => {
-      if (import.meta.env.DEV) {
-        console.log("Data cleared, refreshing everything");
-      }
-      loadScreenshots();
-      // Close any open details
-      setSelectedScreenshot(null);
-      setSelectedTask(null);
-      setSelectedScreenshotTasks([]);
-      setSelectedScreenshots(new Set());
-      setBulkSelectMode(false);
-      setScreenshotsPage(1);
-      setCategoryFilter(null);
+      cleanup = nextCleanup;
     });
 
     return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-      window.removeEventListener("focus", handleFocus);
-      if (focusTimeout) clearTimeout(focusTimeout);
-      screenshotUnlisten.then((fn) => fn());
-      processingUnlisten.then((fn) => fn());
-      deleteUnlisten.then((fn) => fn());
-      bulkDeleteUnlisten.then((fn) => fn());
-      categoriesUnlisten.then((fn) => fn());
-      notesUnlisten.then((fn) => fn());
-      notificationClickUnlisten.then((fn) => fn());
-      reminderUnlisten.then((fn) => fn());
-      pendingScreenshotUnlisten.then((fn) => fn());
-      taskUpdatedUnlisten.then((fn) => fn());
-      dataClearedUnlisten.then((fn) => fn());
+      disposed = true;
+      cleanup();
     };
-  }, [bulkSelectMode, showSettings, showSearch, showKeyboardShortcuts, pendingScreenshot, selectedScreenshot, selectedTask, confirmDialog.isOpen]);
+  }, [loadCategories, loadScreenshots]);
 
   useEffect(() => {
     // Reset to page 1 when category filter changes
     setScreenshotsPage(1);
   }, [categoryFilter]);
 
-  const loadScreenshots = async () => {
-    try {
-      // Load ALL screenshots at once for client-side filtering/pagination
-      const result = await invoke<Screenshot[]>("get_screenshots", {
-        limit: 10000,
-        offset: 0,
-      });
-      setAllScreenshots(result);
-      console.log(`Loaded ${result.length} screenshots`);
-    } catch (error) {
-      console.error("Failed to load screenshots:", error);
-    }
-  };
-
-  const loadCategories = async () => {
-    try {
-      const result = await invoke<CustomCategory[]>("get_custom_categories");
-      setCategories(result);
-    } catch (error) {
-      console.error("Failed to load categories:", error);
-    }
-  };
-
-
-  const openScreenshotDetail = async (screenshot: Screenshot) => {
-    setSelectedScreenshot(screenshot);
-
-    // Emit event to notify TaskList to refresh
-    emit(EVENTS.SCREENSHOT_DETAIL_OPENED, screenshot.id);
-
-    // Load tasks for this screenshot
-    try {
-      const allTasks = await invoke<Task[]>("get_tasks", {
-        status: null,
-        limit: 100,
-        offset: 0,
-      });
-
-      // Filter tasks for this screenshot
-      const screenshotTasks = allTasks.filter(
-        (task) => task.screenshot_id === screenshot.id
-      );
-      setSelectedScreenshotTasks(screenshotTasks);
-    } catch (error) {
-      console.error("Failed to load tasks:", error);
-      setSelectedScreenshotTasks([]);
-    }
-  };
-
   const closeScreenshotDetail = () => {
-    setSelectedScreenshot(null);
-    setSelectedScreenshotTasks([]);
-  };
-
-  const openTaskDetail = (task: Task) => {
-    // Set task first, then clear screenshot to avoid empty state flash
-    setSelectedTask(task);
     setSelectedScreenshot(null);
     setSelectedScreenshotTasks([]);
   };
@@ -677,7 +641,7 @@ function App() {
         isOpen: true,
         title: "Error",
         message: `Failed to process screenshot: ${error}`,
-        onConfirm: () => setConfirmDialog(prev => ({ ...prev, isOpen: false })),
+        onConfirm: closeConfirmDialog,
       });
     } finally {
       setProcessing(null);
@@ -696,16 +660,16 @@ function App() {
           const screenshotIds = Array.from(selectedScreenshots);
           await invoke("delete_screenshots", { screenshotIds });
           await loadScreenshots(); // Refresh list
-          setConfirmDialog(prev => ({ ...prev, isOpen: false }));
+          closeConfirmDialog();
         } catch (error) {
           console.error("Failed to delete screenshots:", error);
-          setConfirmDialog(prev => ({ ...prev, isOpen: false }));
+          closeConfirmDialog();
           // Show error in a new dialog
           setConfirmDialog({
             isOpen: true,
             title: "Error",
             message: `Failed to delete screenshots: ${error}`,
-            onConfirm: () => setConfirmDialog(prev => ({ ...prev, isOpen: false })),
+            onConfirm: closeConfirmDialog,
           });
         }
       },
@@ -722,23 +686,6 @@ function App() {
       }
       return newSet;
     });
-  };
-
-  const getCategoryBadgeColor = (category: string | null) => {
-    const colors: Record<string, string> = {
-      bug: "badge-bug",
-      feature: "badge-feature",
-      support: "badge-support",
-      docs: "badge-docs",
-      other: "badge-other",
-    };
-    return colors[category || "other"] || colors.other;
-  };
-
-  // Get category object by name to access its color
-  const getCategoryByName = (categoryName: string | null): CustomCategory | undefined => {
-    if (!categoryName) return undefined;
-    return categories.find(cat => cat.name === categoryName);
   };
 
   // Filter screenshots by category
@@ -759,9 +706,16 @@ function App() {
     all: allScreenshots.length,
   };
 
-  // Add counts for each loaded category
-  categories.forEach((cat) => {
-    categoryCounts[cat.name] = allScreenshots.filter((s) => s.category === cat.name).length;
+  allScreenshots.forEach((screenshot) => {
+    if (!screenshot.category) {
+      return;
+    }
+
+    categoryCounts[screenshot.category] = (categoryCounts[screenshot.category] || 0) + 1;
+  });
+
+  categories.forEach((category) => {
+    categoryCounts[category.name] = categoryCounts[category.name] || 0;
   });
 
   return (
@@ -847,9 +801,8 @@ function App() {
                 <div>
                   <span className="text-sm font-medium text-text-secondary">Category: </span>
                   <span
-                    className={getCategoryBadgeColor(
-                      processingResult.category
-                    )}
+                    className="text-xs px-2 py-0.5 rounded capitalize font-medium inline-flex"
+                    style={getCategoryStyles(getCategoryByName(categories, processingResult.category))}
                   >
                     {processingResult.category}
                   </span>
@@ -1054,17 +1007,10 @@ function App() {
                                 {formatLocalDate(screenshot.taken_at)}
                               </span>
                               {screenshot.category && (() => {
-                                const categoryObj = getCategoryByName(screenshot.category);
-                                const bgColor = categoryObj?.color || "#6b7280";
-                                // Calculate a lighter background with opacity
                                 return (
                                   <span
                                     className="text-xs px-2 py-0.5 rounded capitalize font-medium flex-shrink-0 truncate max-w-[100px]"
-                                    style={{
-                                      backgroundColor: `${bgColor}20`,
-                                      color: bgColor,
-                                      border: `1px solid ${bgColor}40`
-                                    }}
+                                    style={getCategoryStyles(getCategoryByName(categories, screenshot.category))}
                                     title={screenshot.category}
                                   >
                                     {screenshot.category}
@@ -1176,7 +1122,7 @@ function App() {
         confirmText={confirmDialog.title === "Error" ? "OK" : "Delete"}
         cancelText="Cancel"
         onConfirm={confirmDialog.onConfirm}
-        onCancel={() => setConfirmDialog(prev => ({ ...prev, isOpen: false }))}
+        onCancel={closeConfirmDialog}
         variant={confirmDialog.title === "Error" ? "warning" : "danger"}
         type={confirmDialog.title === "Error" ? "alert" : "confirm"}
       />

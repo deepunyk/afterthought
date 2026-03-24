@@ -1,25 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
+import type { CustomCategory, Screenshot } from "../types";
 import { formatLocalDate, formatLocalTime, parseAppDate } from "../utils/dateUtils";
-
-interface Screenshot {
-  id: string;
-  filename: string;
-  file_path: string;
-  taken_at: string;
-  status: string;
-  extracted_text: string | null;
-  category: string | null;
-  user_notes?: string | null;
-}
-
-interface CustomCategory {
-  id: number;
-  name: string;
-  prompt: string;
-  creates_tasks: boolean;
-  color: string;
-}
 
 interface TaskPreview {
   title: string;

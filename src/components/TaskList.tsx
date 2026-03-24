@@ -410,15 +410,15 @@ export default function TaskList() {
 
   return (
     <div className="card relative flex flex-col h-[calc(100vh-8rem)] overflow-hidden border-border/80 shadow-[0_24px_80px_rgba(0,0,0,0.28)]">
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-40 bg-[radial-gradient(circle_at_top_left,rgba(99,102,241,0.16),transparent_58%)]" />
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-[6.5rem] bg-[radial-gradient(circle_at_top_left,rgba(99,102,241,0.12),transparent_73%)]" />
 
       {/* Header - Sticky */}
-      <div className="relative flex-shrink-0 pb-4 mb-4 border-b border-border-subtle">
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-            <div className="flex items-center gap-3">
+      <div className="relative flex-shrink-0 pb-2">
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
               <div className="flex items-center gap-2">
-                <h2 className="text-xl font-semibold text-text-primary">Tasks</h2>
+                <h2 className="text-lg font-semibold text-text-primary">Tasks</h2>
                 <div
                   className="relative"
                   onMouseEnter={() => setShowTasksTooltip(true)}
@@ -444,7 +444,7 @@ export default function TaskList() {
               {bulkSelectMode && selectedTasks.size > 0 && (
                 <button
                   onClick={deleteSelectedTasks}
-                  className="flex items-center gap-1.5 rounded-lg border border-error/30 bg-error/10 px-3 py-2 text-sm text-error transition-all hover:bg-error/15"
+                  className="flex items-center gap-1.5 rounded-lg border border-error/30 bg-error/10 px-2.5 py-1.5 text-sm text-error transition-all hover:bg-error/15"
                 >
                   <svg className="w-4 h-4" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
                     <path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
@@ -454,7 +454,7 @@ export default function TaskList() {
               )}
               <button
                 onClick={() => setShowTaskForm(true)}
-                className="btn-primary flex items-center gap-2 px-4 py-2 text-sm"
+                className="btn-primary flex items-center gap-2 px-3 py-1.5 text-sm"
                 title="Create new task (press 'n')"
               >
                 <svg
@@ -470,17 +470,17 @@ export default function TaskList() {
                 </svg>
                 New Task
               </button>
-              <div className="flex items-center gap-1 rounded-lg border border-border-subtle bg-bg-tertiary p-1">
+              <div className="flex items-center gap-0.5 rounded-lg border border-border-subtle bg-bg-tertiary p-0.5">
                 <button
                   onClick={() => {
                     setBulkSelectMode(!bulkSelectMode);
                     setSelectedTasks(new Set());
                   }}
-                  className={`p-2 text-text-secondary hover:text-text-primary hover:bg-bg-secondary rounded-md transition-all ${bulkSelectMode ? 'bg-accent/10 text-accent' : ''}`}
+                  className={`p-1.5 text-text-secondary hover:text-text-primary hover:bg-bg-secondary rounded-md transition-all ${bulkSelectMode ? 'bg-accent/10 text-accent' : ''}`}
                   title={bulkSelectMode ? "Cancel selection" : "Select multiple"}
                 >
                   <svg
-                    className="w-5 h-5"
+                    className="w-4 h-4"
                     fill="none"
                     strokeLinecap="round"
                     strokeLinejoin="round"
@@ -494,15 +494,15 @@ export default function TaskList() {
                 </button>
                 <button
                   onClick={toggleViewMode}
-                  className={`p-2 text-text-secondary hover:text-text-primary hover:bg-bg-secondary rounded-md transition-all ${viewMode === 'compact' ? 'bg-accent/10 text-accent' : ''}`}
+                  className={`p-1.5 text-text-secondary hover:text-text-primary hover:bg-bg-secondary rounded-md transition-all ${viewMode === 'compact' ? 'bg-accent/10 text-accent' : ''}`}
                   title={viewMode === 'compact' ? "Switch to normal view" : "Switch to compact view"}
                 >
                   {viewMode === 'compact' ? (
-                    <svg className="w-5 h-5" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
+                    <svg className="w-4 h-4" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
                       <path d="M4 6h16M4 12h16M4 18h16"></path>
                     </svg>
                   ) : (
-                    <svg className="w-5 h-5" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
+                    <svg className="w-4 h-4" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
                       <path d="M4 6h16M4 10h16M4 14h16M4 18h16"></path>
                     </svg>
                   )}
@@ -511,11 +511,11 @@ export default function TaskList() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap gap-1.5">
               <button
                 onClick={() => setFilter("all")}
-                className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium transition-all ${
+                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-all ${
                   filter === "all"
                     ? "bg-surface text-text-primary"
                     : "bg-bg-tertiary text-text-tertiary hover:text-text-secondary"
@@ -526,7 +526,7 @@ export default function TaskList() {
               </button>
               <button
                 onClick={() => setFilter("pending")}
-                className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium transition-all ${
+                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-all ${
                   filter === "pending"
                     ? "bg-surface text-text-primary"
                     : "bg-bg-tertiary text-text-tertiary hover:text-text-secondary"
@@ -538,7 +538,7 @@ export default function TaskList() {
               {todayCount > 0 && (
                 <button
                   onClick={() => setFilter("today")}
-                  className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium transition-all ${
+                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-all ${
                     filter === "today"
                       ? "bg-info/15 text-info"
                       : "bg-bg-tertiary text-info/80 hover:text-info"
@@ -551,7 +551,7 @@ export default function TaskList() {
               {overdueCount > 0 && (
                 <button
                   onClick={() => setFilter("overdue")}
-                  className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium transition-all ${
+                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-all ${
                     filter === "overdue"
                       ? "bg-error/15 text-error"
                       : "bg-bg-tertiary text-error/80 hover:text-error"
@@ -563,7 +563,7 @@ export default function TaskList() {
               )}
               <button
                 onClick={() => setFilter("done")}
-                className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium transition-all ${
+                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-all ${
                   filter === "done"
                     ? "bg-surface text-text-primary"
                     : "bg-bg-tertiary text-text-tertiary hover:text-text-secondary"
@@ -574,12 +574,12 @@ export default function TaskList() {
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="flex items-center gap-1 rounded-lg border border-border-subtle bg-bg-tertiary p-1 text-xs">
-                <span className="px-2 text-text-tertiary">Sort</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-0.5 rounded-lg border border-border-subtle bg-bg-tertiary p-0.5 text-xs">
+                <span className="px-1.5 text-text-tertiary">Sort</span>
                 <button
                   onClick={() => setSortBy("created")}
-                  className={`rounded-md px-2.5 py-1.5 transition-all ${
+                  className={`rounded-md px-2 py-1 transition-all ${
                     sortBy === "created"
                       ? "bg-accent/10 text-accent"
                       : "text-text-tertiary hover:text-text-primary"
@@ -589,7 +589,7 @@ export default function TaskList() {
                 </button>
                 <button
                   onClick={() => setSortBy("priority")}
-                  className={`rounded-md px-2.5 py-1.5 transition-all ${
+                  className={`rounded-md px-2 py-1 transition-all ${
                     sortBy === "priority"
                       ? "bg-accent/10 text-accent"
                       : "text-text-tertiary hover:text-text-primary"
@@ -599,7 +599,7 @@ export default function TaskList() {
                 </button>
                 <button
                   onClick={() => setSortBy("due_date")}
-                  className={`rounded-md px-2.5 py-1.5 transition-all ${
+                  className={`rounded-md px-2 py-1 transition-all ${
                     sortBy === "due_date"
                       ? "bg-accent/10 text-accent"
                       : "text-text-tertiary hover:text-text-primary"
@@ -609,7 +609,7 @@ export default function TaskList() {
                 </button>
                 <button
                   onClick={() => setSortBy("reminder")}
-                  className={`rounded-md px-2.5 py-1.5 transition-all ${
+                  className={`rounded-md px-2 py-1 transition-all ${
                     sortBy === "reminder"
                       ? "bg-accent/10 text-accent"
                       : "text-text-tertiary hover:text-text-primary"

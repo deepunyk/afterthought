@@ -282,6 +282,8 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
   const [shortcutError, setShortcutError] = useState<string | null>(null);
   const [snippingFolder, setSnippingFolder] = useState<string | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
+  const savedApiKey = settings?.openai_api_key || "";
+  const hasApiKeyChanges = apiKey !== savedApiKey;
 
   const [confirmDialog, setConfirmDialog] = useState<{
     isOpen: boolean;
@@ -386,7 +388,7 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
     }
   };
 
-  const testApiKey = async () => {
+  const saveApiKey = async () => {
     if (!apiKey.trim()) {
       setMessage({ type: "error", text: "Enter an API key first." });
       return;
@@ -411,7 +413,7 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
           watchedFolders: null,
         });
         await loadSettings();
-        setMessage({ type: "success", text: "OpenAI connection verified and API key saved." });
+        setMessage({ type: "success", text: "API key saved." });
       } else {
         setMessage({ type: "error", text: "OpenAI rejected that API key. Double-check it and try again." });
       }
@@ -756,7 +758,10 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
                 type={showKey ? "text" : "password"}
                 id="apiKey"
                 value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
+                onChange={(e) => {
+                  setApiKey(e.target.value);
+                  setMessage(null);
+                }}
                 placeholder="sk-..."
                 className="input flex-1"
               />
@@ -769,20 +774,19 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
                 {showKey ? "Hide" : "Show"}
               </button>
             </div>
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-              <button
-                type="button"
-                onClick={testApiKey}
-                disabled={validating || !apiKey.trim()}
-                className="btn-primary disabled:cursor-not-allowed disabled:opacity-50"
-                title="Validate your API key with OpenAI and save it if it works"
-              >
-                {validating ? "Testing connection..." : "Test and save key"}
-              </button>
-              <p className="text-xs leading-5 text-text-tertiary">
-                A successful test also saves the key.
-              </p>
-            </div>
+            {hasApiKeyChanges && (
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <button
+                  type="button"
+                  onClick={saveApiKey}
+                  disabled={validating || !apiKey.trim()}
+                  className="btn-primary disabled:cursor-not-allowed disabled:opacity-50"
+                  title="Save your API key"
+                >
+                  {validating ? "Saving..." : "Save"}
+                </button>
+              </div>
+            )}
           </div>
         </SettingsRow>
       </SettingsCard>

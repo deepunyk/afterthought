@@ -27,7 +27,6 @@ import {
 import { getCategoryByName, getCategoryStyles } from "../utils/categoryHelpers";
 
 export default function TaskList() {
-  const [tasks, setTasks] = useState<Task[]>([]);
   const [allTasks, setAllTasks] = useState<Task[]>([]); // For accurate counts
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<FilterType>("pending");
@@ -35,13 +34,17 @@ export default function TaskList() {
   const [selectedTasks, setSelectedTasks] = useState<Set<string>>(new Set());
   const [bulkSelectMode, setBulkSelectMode] = useState(false);
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
-  const [currentPage, setCurrentPage] = useState(1);
-  const [totalTasks, setTotalTasks] = useState(0);
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
     const saved = localStorage.getItem(STORAGE_KEYS.TASK_VIEW_MODE);
     return (saved === 'compact' || saved === 'normal') ? saved as ViewMode : 'normal';
   });
-  const tasksPerPage = viewMode === 'compact' ? TASKS_PER_PAGE_COMPACT : TASKS_PER_PAGE_NORMAL;
+  const taskBatchSize = viewMode === 'compact' ? TASKS_PER_PAGE_COMPACT : TASKS_PER_PAGE_NORMAL;
+  const [visibleTaskCount, setVisibleTaskCount] = useState(() => {
+    const initialMode = localStorage.getItem(STORAGE_KEYS.TASK_VIEW_MODE);
+    const initialBatchSize =
+      initialMode === "compact" ? TASKS_PER_PAGE_COMPACT : TASKS_PER_PAGE_NORMAL;
+    return initialBatchSize * 2;
+  });
   const [showTasksTooltip, setShowTasksTooltip] = useState(false);
   const [showTaskForm, setShowTaskForm] = useState(false);
   const [categories, setCategories] = useState<CustomCategory[]>([]);
@@ -67,31 +70,18 @@ export default function TaskList() {
   const loadTasks = useCallback(async () => {
     setLoading(true);
     try {
-      // Load all tasks
       const allResult = await invoke<Task[]>("get_tasks", {
         status: null,
         limit: DEFAULT_TASK_LIMIT,
         offset: DEFAULT_OFFSET,
       });
       setAllTasks(allResult);
-
-      // Filter and sort tasks
-      let filtered = filterTasks(allResult, filter);
-      let sorted = sortTasks(filtered, sortBy);
-
-      setTotalTasks(sorted.length);
-
-      // Paginate
-      const offset = (currentPage - 1) * tasksPerPage;
-      const paginated = sorted.slice(offset, offset + tasksPerPage);
-      setTasks(paginated);
     } catch (error) {
-      // Error loading tasks (production error handling could go here)
       console.error("Failed to load tasks:", error);
     } finally {
       setLoading(false);
     }
-  }, [filter, sortBy, currentPage, tasksPerPage]);
+  }, []);
 
   const loadCategories = async () => {
     try {
@@ -111,10 +101,19 @@ export default function TaskList() {
     loadCategories();
   }, []);
 
+  const filteredTasks = filterTasks(allTasks, filter);
+  const sortedTasks = sortTasks(filteredTasks, sortBy);
+  const tasks = sortedTasks.slice(0, visibleTaskCount);
+  const hasMoreTasks = tasks.length < sortedTasks.length;
+
   useEffect(() => {
-    // Reset to page 1 when filter changes
-    setCurrentPage(1);
-  }, [filter]);
+    setVisibleTaskCount(taskBatchSize * 2);
+    setFocusedTaskIndex(-1);
+  }, [filter, sortBy, taskBatchSize]);
+
+  useEffect(() => {
+    setVisibleTaskCount((prev) => Math.min(Math.max(prev, taskBatchSize * 2), Math.max(sortedTasks.length, taskBatchSize * 2)));
+  }, [sortedTasks.length, taskBatchSize]);
 
   // Scroll focused task into view when navigating with arrow keys
   useEffect(() => {
@@ -242,8 +241,7 @@ export default function TaskList() {
   useEffect(() => {
     // Listen for task/screenshot updates
     const processUnlisten = listen(EVENTS.SCREENSHOT_PROCESSED, () => {
-      // Reset to page 1 and show pending tasks when new tasks are created
-      setCurrentPage(1);
+      setVisibleTaskCount(taskBatchSize * 2);
       if (filter !== "pending") {
         setFilter("pending");
       } else {
@@ -266,8 +264,7 @@ export default function TaskList() {
     });
 
     const createUnlisten = listen(EVENTS.TASK_CREATED, () => {
-      // Reset to page 1 and show pending tasks when new tasks are created
-      setCurrentPage(1);
+      setVisibleTaskCount(taskBatchSize * 2);
       if (filter !== "pending") {
         setFilter("pending");
       } else {
@@ -284,8 +281,7 @@ export default function TaskList() {
     });
 
     const dataClearedUnlisten = listen(EVENTS.DATA_CLEARED, () => {
-      // Reset to page 1 and reload tasks
-      setCurrentPage(1);
+      setVisibleTaskCount(taskBatchSize * 2);
       loadTasks();
       setSelectedTasks(new Set());
       setBulkSelectMode(false);
@@ -301,7 +297,7 @@ export default function TaskList() {
       categoriesUnlisten.then((fn) => fn());
       dataClearedUnlisten.then((fn) => fn());
     };
-  }, [loadTasks, filter]);
+  }, [loadTasks, filter, taskBatchSize]);
 
   const toggleTask = async (taskId: string, currentStatus: string) => {
     const newStatus = currentStatus === "done" ? "pending" : "done";
@@ -403,130 +399,113 @@ export default function TaskList() {
     const newMode: ViewMode = viewMode === 'normal' ? 'compact' : 'normal';
     setViewMode(newMode);
     localStorage.setItem(STORAGE_KEYS.TASK_VIEW_MODE, newMode);
-    // Reset to page 1 when switching view modes
-    setCurrentPage(1);
+    setVisibleTaskCount((newMode === "compact" ? TASKS_PER_PAGE_COMPACT : TASKS_PER_PAGE_NORMAL) * 2);
   };
 
   const pendingCount = allTasks.filter((t) => t.status === "pending").length;
   const doneCount = allTasks.filter((t) => t.status === "done").length;
   const todayCount = allTasks.filter((t) => t.status !== "done" && isToday(t.due_date)).length;
   const overdueCount = allTasks.filter((t) => isOverdue(t)).length;
-  const totalPages = Math.ceil(totalTasks / tasksPerPage);
 
   return (
-    <div className="card flex flex-col h-[calc(100vh-8rem)] overflow-hidden">
+    <div className="card relative flex flex-col h-[calc(100vh-8rem)] overflow-hidden border-border/80 shadow-[0_24px_80px_rgba(0,0,0,0.28)]">
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-40 bg-[radial-gradient(circle_at_top_left,rgba(99,102,241,0.16),transparent_58%)]" />
+
       {/* Header - Sticky */}
-      <div className="flex-shrink-0 pb-4 mb-4 border-b border-border-subtle">
-        <div className="flex items-center justify-between">
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-lg font-semibold text-text-primary">Tasks</h2>
-              <div
-                className="relative"
-                onMouseEnter={() => setShowTasksTooltip(true)}
-                onMouseLeave={() => setShowTasksTooltip(false)}
-              >
-                <svg
-                  className="w-4 h-4 text-text-tertiary cursor-help hover:text-text-secondary transition-colors"
-                  fill="currentColor"
-                  viewBox="0 0 20 20"
+      <div className="relative flex-shrink-0 pb-4 mb-4 border-b border-border-subtle">
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="text-xl font-semibold text-text-primary">Tasks</h2>
+                <div
+                  className="relative"
+                  onMouseEnter={() => setShowTasksTooltip(true)}
+                  onMouseLeave={() => setShowTasksTooltip(false)}
                 >
-                  <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clipRule="evenodd" />
-                </svg>
-                {showTasksTooltip && (
-                  <div className="absolute left-0 top-6 z-50 w-64 p-3 bg-bg-elevated border border-border-subtle rounded-lg shadow-lg text-xs text-text-secondary leading-relaxed">
-                    Action items automatically extracted from your images, or create your own manually. Set priorities, due dates, and reminders. Click any task to edit or view the original image.
-                  </div>
-                )}
+                  <svg
+                    className="w-4 h-4 text-text-tertiary cursor-help hover:text-text-secondary transition-colors"
+                    fill="currentColor"
+                    viewBox="0 0 20 20"
+                  >
+                    <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clipRule="evenodd" />
+                  </svg>
+                  {showTasksTooltip && (
+                    <div className="absolute left-0 top-6 z-50 w-64 p-3 bg-bg-elevated border border-border-subtle rounded-lg shadow-lg text-xs text-text-secondary leading-relaxed">
+                      Action items automatically extracted from your images, or create your own manually. Set priorities, due dates, and reminders. Click any task to edit or view the original image.
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
-            <div className="flex items-center gap-3 text-sm text-text-tertiary mt-1">
-              <span>{pendingCount} pending</span>
-              {todayCount > 0 && (
-                <>
-                  <span>•</span>
-                  <span className="text-info">{todayCount} today</span>
-                </>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {bulkSelectMode && selectedTasks.size > 0 && (
+                <button
+                  onClick={deleteSelectedTasks}
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-error hover:bg-error/10 rounded-lg transition-all"
+                >
+                  <svg className="w-4 h-4" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
+                    <path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                  </svg>
+                  Delete ({selectedTasks.size})
+                </button>
               )}
-              {overdueCount > 0 && (
-                <>
-                  <span>•</span>
-                  <span className="text-error">{overdueCount} overdue</span>
-                </>
-              )}
-              {doneCount > 0 && (
-                <>
-                  <span>•</span>
-                  <span className="text-success">{doneCount} completed</span>
-                </>
-              )}
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            {bulkSelectMode && selectedTasks.size > 0 && (
               <button
-                onClick={deleteSelectedTasks}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-error hover:bg-error/10 rounded-lg transition-all"
+                onClick={() => setShowTaskForm(true)}
+                className="btn-primary flex items-center gap-2 px-4 py-2 text-sm"
+                title="Create new task (press 'n')"
               >
-                <svg className="w-4 h-4" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                  <path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                <svg
+                  className="w-4 h-4"
+                  fill="none"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth="2"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                >
+                  <path d="M12 4v16m8-8H4"></path>
                 </svg>
-                Delete ({selectedTasks.size})
+                New Task
               </button>
-            )}
-            <button
-              onClick={() => setShowTaskForm(true)}
-              className="p-2 text-accent hover:text-accent-hover hover:bg-accent/10 rounded-lg transition-all"
-              title="Create new task (press 'n')"
-            >
-              <svg
-                className="w-5 h-5"
-                fill="none"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
+              <button
+                onClick={() => {
+                  setBulkSelectMode(!bulkSelectMode);
+                  setSelectedTasks(new Set());
+                }}
+                className={`p-2 text-text-secondary hover:text-text-primary hover:bg-bg-tertiary rounded-lg transition-all ${bulkSelectMode ? 'bg-accent/10 text-accent' : ''}`}
+                title={bulkSelectMode ? "Cancel selection" : "Select multiple"}
               >
-                <path d="M12 4v16m8-8H4"></path>
-              </svg>
-            </button>
-            <button
-              onClick={() => {
-                setBulkSelectMode(!bulkSelectMode);
-                setSelectedTasks(new Set());
-              }}
-              className={`p-2 text-text-secondary hover:text-text-primary hover:bg-bg-tertiary rounded-lg transition-all ${bulkSelectMode ? 'bg-accent/10 text-accent' : ''}`}
-              title={bulkSelectMode ? "Cancel selection" : "Select multiple"}
-            >
-              <svg
-                className="w-5 h-5"
-                fill="none"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
+                <svg
+                  className="w-5 h-5"
+                  fill="none"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth="2"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                >
+                  <path d="M8 6h12M8 12h12M8 18h12" />
+                  <path d="M4 6h.01M4 12h.01M4 18h.01" strokeWidth="3" />
+                </svg>
+              </button>
+              <button
+                onClick={toggleViewMode}
+                className={`p-2 text-text-secondary hover:text-text-primary hover:bg-bg-tertiary rounded-lg transition-all ${viewMode === 'compact' ? 'bg-accent/10 text-accent' : ''}`}
+                title={viewMode === 'compact' ? "Switch to normal view" : "Switch to compact view"}
               >
-                <path d="M8 6h12M8 12h12M8 18h12" />
-                <path d="M4 6h.01M4 12h.01M4 18h.01" strokeWidth="3" />
-              </svg>
-            </button>
-            <button
-              onClick={toggleViewMode}
-              className={`p-2 text-text-secondary hover:text-text-primary hover:bg-bg-tertiary rounded-lg transition-all ${viewMode === 'compact' ? 'bg-accent/10 text-accent' : ''}`}
-              title={viewMode === 'compact' ? "Switch to normal view" : "Switch to compact view"}
-            >
-              {viewMode === 'compact' ? (
-                <svg className="w-5 h-5" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                  <path d="M4 6h16M4 12h16M4 18h16"></path>
-                </svg>
-              ) : (
-                <svg className="w-5 h-5" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                  <path d="M4 6h16M4 10h16M4 14h16M4 18h16"></path>
-                </svg>
-              )}
-            </button>
+                {viewMode === 'compact' ? (
+                  <svg className="w-5 h-5" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
+                    <path d="M4 6h16M4 12h16M4 18h16"></path>
+                  </svg>
+                ) : (
+                  <svg className="w-5 h-5" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
+                    <path d="M4 6h16M4 10h16M4 14h16M4 18h16"></path>
+                  </svg>
+                )}
+              </button>
+            </div>
           </div>
         </div>
 
@@ -637,7 +616,21 @@ export default function TaskList() {
       </div>
 
       {/* Task List - Scrollable */}
-      <div className="flex-1 overflow-y-auto px-0.5 py-2">
+      <div
+        className="flex-1 overflow-y-auto px-0.5 py-2"
+        onScroll={(event) => {
+          if (!hasMoreTasks) {
+            return;
+          }
+
+          const target = event.currentTarget;
+          const remainingScroll = target.scrollHeight - target.scrollTop - target.clientHeight;
+
+          if (remainingScroll < 160) {
+            setVisibleTaskCount((prev) => Math.min(prev + taskBatchSize, sortedTasks.length));
+          }
+        }}
+      >
         {loading ? (
           <div className="empty-state">
             <div className="animate-pulse">Loading tasks...</div>
@@ -875,26 +868,11 @@ export default function TaskList() {
         )}
       </div>
 
-      {/* Pagination Controls - Sticky */}
-      {!loading && tasks.length > 0 && totalPages > 1 && (
-        <div className="flex-shrink-0 flex items-center justify-between mt-4 pt-4 border-t border-border-subtle">
-            <button
-              onClick={() => setCurrentPage(Math.max(1, currentPage - 1))}
-              disabled={currentPage === 1}
-              className="btn-secondary text-sm disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              ← Previous
-            </button>
-            <span className="text-sm text-text-tertiary">
-              Page {currentPage} of {totalPages}
-            </span>
-            <button
-              onClick={() => setCurrentPage(Math.min(totalPages, currentPage + 1))}
-              disabled={currentPage === totalPages}
-              className="btn-secondary text-sm disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              Next →
-            </button>
+      {!loading && tasks.length > 0 && hasMoreTasks && (
+        <div className="flex-shrink-0 border-t border-border-subtle pt-3 text-center">
+          <span className="text-xs text-text-tertiary">
+            Scroll for more tasks
+          </span>
         </div>
       )}
 

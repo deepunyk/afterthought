@@ -108,6 +108,7 @@ function App() {
   const [categories, setCategories] = useState<CustomCategory[]>([]);
   const [notifications, setNotifications] = useState<NotificationData[]>([]);
   const [showVaultTooltip, setShowVaultTooltip] = useState(false);
+  const [showVaultWorkspace, setShowVaultWorkspace] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
   const [showKeyboardShortcuts, setShowKeyboardShortcuts] = useState(false);
   const [pendingScreenshot, setPendingScreenshot] = useState<PendingScreenshot | null>(null);
@@ -484,7 +485,29 @@ function App() {
       if (
         !typing &&
         event.key === "Escape" &&
+        showVaultWorkspace &&
+        !showSettings &&
+        !showSearch &&
+        !showKeyboardShortcuts &&
+        !pendingScreenshot &&
+        !selectedScreenshot &&
+        !selectedTask
+      ) {
+        stopEvent(event);
+        if (bulkSelectMode) {
+          setBulkSelectMode(false);
+          setSelectedScreenshots(new Set());
+        } else {
+          setShowVaultWorkspace(false);
+        }
+        return;
+      }
+
+      if (
+        !typing &&
+        event.key === "Escape" &&
         bulkSelectMode &&
+        !showVaultWorkspace &&
         !showSettings &&
         !showSearch &&
         !showKeyboardShortcuts &&
@@ -521,6 +544,7 @@ function App() {
     showKeyboardShortcuts,
     showSearch,
     showSettings,
+    showVaultWorkspace,
   ]);
 
   useEffect(() => {
@@ -718,6 +742,229 @@ function App() {
     categoryCounts[category.name] = categoryCounts[category.name] || 0;
   });
 
+  const openVaultWorkspace = (nextFilter: string | null = categoryFilter) => {
+    setCategoryFilter(nextFilter);
+    setScreenshotsPage(1);
+    setShowVaultWorkspace(true);
+  };
+
+  const closeVaultWorkspace = () => {
+    setShowVaultWorkspace(false);
+    setShowVaultTooltip(false);
+    setBulkSelectMode(false);
+    setSelectedScreenshots(new Set());
+  };
+
+  const renderVaultWorkspace = (containerClassName: string, showHeader = true) => (
+    <div className={containerClassName}>
+      {showHeader && (
+        <div className="flex-shrink-0 pb-4 mb-4 border-b border-border-subtle">
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center gap-2">
+              <h2 className="text-lg font-semibold text-text-primary">Vault</h2>
+              <div
+                className="relative"
+                onMouseEnter={() => setShowVaultTooltip(true)}
+                onMouseLeave={() => setShowVaultTooltip(false)}
+              >
+                <svg
+                  className="w-4 h-4 text-text-tertiary cursor-help hover:text-text-secondary transition-colors"
+                  fill="currentColor"
+                  viewBox="0 0 20 20"
+                >
+                  <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clipRule="evenodd" />
+                </svg>
+                {showVaultTooltip && (
+                  <div className="absolute left-0 top-6 z-50 w-64 p-3 bg-bg-elevated border border-border-subtle rounded-lg shadow-lg text-xs text-text-secondary leading-relaxed">
+                    All your captured images, automatically organized and read by AI. Click any image to view extracted text, add notes, or filter by category. Everything stays on your device.
+                  </div>
+                )}
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              {bulkSelectMode && selectedScreenshots.size > 0 && (
+                <button
+                  onClick={deleteSelectedScreenshots}
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-error hover:bg-error/10 rounded-lg transition-all"
+                >
+                  <svg className="w-4 h-4" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
+                    <path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                  </svg>
+                  Delete ({selectedScreenshots.size})
+                </button>
+              )}
+              <button
+                onClick={() => {
+                  setBulkSelectMode(!bulkSelectMode);
+                  setSelectedScreenshots(new Set());
+                }}
+                className={`p-2 text-text-secondary hover:text-text-primary hover:bg-bg-tertiary rounded-lg transition-all ${bulkSelectMode ? "bg-accent/10 text-accent" : ""}`}
+                title={bulkSelectMode ? "Cancel selection" : "Select multiple"}
+              >
+                <svg
+                  className="w-5 h-5"
+                  fill="none"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth="2"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                >
+                  <path d="M8 6h12M8 12h12M8 18h12" />
+                  <path d="M4 6h.01M4 12h.01M4 18h.01" strokeWidth="3" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="flex gap-2 mt-4 p-1 bg-bg-tertiary rounded-lg flex-wrap">
+          <button
+            onClick={() => {
+              setCategoryFilter(null);
+              setScreenshotsPage(1);
+            }}
+            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
+              categoryFilter === null ? "bg-surface text-text-primary" : "text-text-tertiary hover:text-text-secondary"
+            }`}
+          >
+            All ({categoryCounts.all})
+          </button>
+          {categories.map((category) => (
+            <button
+              key={category.id}
+              onClick={() => {
+                setCategoryFilter(category.name);
+                setScreenshotsPage(1);
+              }}
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all capitalize ${
+                categoryFilter === category.name
+                  ? "bg-surface text-text-primary"
+                  : "text-text-tertiary hover:text-text-secondary"
+              }`}
+            >
+              {category.name} ({categoryCounts[category.name] || 0})
+            </button>
+          ))}
+        </div>
+
+      <div className="flex-1 overflow-y-auto min-h-0">
+        {filteredScreenshots.length === 0 ? (
+          <div className="empty-state">
+            <p className="empty-state-title">
+              {categoryFilter ? `No ${categoryFilter} images` : "No images yet"}
+            </p>
+            <p className="empty-state-description">
+              {categoryFilter ? "Try a different category filter" : "Capture an image to get started!"}
+            </p>
+            {!categoryFilter && (
+              <div className="mt-4 text-xs text-text-tertiary">
+                <p>Press Win + PrtScn and save to:</p>
+                <code className="bg-bg-tertiary px-2 py-1 rounded mt-1 inline-block">
+                  Pictures\Screenshots
+                </code>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4 p-1">
+            {paginatedScreenshots.map((screenshot) => (
+              <div
+                key={screenshot.id}
+                className={`group relative rounded-lg cursor-pointer transition-all hover:ring-2 hover:ring-accent/50 ${
+                  selectedScreenshots.has(screenshot.id) ? "ring-2 ring-accent/50" : ""
+                }`}
+                onClick={() => !bulkSelectMode && openScreenshotDetail(screenshot)}
+              >
+                {bulkSelectMode && (
+                  <div className="absolute top-2 left-2 z-10">
+                    <input
+                      type="checkbox"
+                      checked={selectedScreenshots.has(screenshot.id)}
+                      onChange={() => toggleScreenshotSelection(screenshot.id)}
+                      onClick={(e) => e.stopPropagation()}
+                      className="w-5 h-5 rounded border-2 border-white shadow-lg cursor-pointer"
+                    />
+                  </div>
+                )}
+
+                <div className="aspect-[4/3] bg-bg-tertiary relative overflow-hidden rounded-t-lg">
+                  <img
+                    src={convertFileSrc(screenshot.file_path)}
+                    alt="Captured image"
+                    className="w-full h-full object-cover object-left-top"
+                    onError={(e) => {
+                      e.currentTarget.style.display = "none";
+                      const fallback = document.createElement("div");
+                      fallback.className = "w-full h-full flex items-center justify-center bg-bg-tertiary";
+                      fallback.innerHTML = `<svg class="w-12 h-12 text-text-tertiary" viewBox="0 0 24 24" fill="none"><rect x="4" y="3" width="16" height="16" rx="2" stroke="currentColor" stroke-width="2.2" opacity="0.35"/><rect x="3" y="6" width="16" height="16" rx="2" stroke="currentColor" stroke-width="2.2" opacity="0.65"/><rect x="5" y="9" width="16" height="16" rx="2" stroke="currentColor" stroke-width="2.4" opacity="1"/></svg>`;
+                      e.currentTarget.parentElement?.appendChild(fallback);
+                    }}
+                  />
+
+                  {screenshot.status === "pending_ai" && (
+                    <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          processScreenshot(screenshot.id);
+                        }}
+                        disabled={processing === screenshot.id}
+                        className="btn-primary text-sm disabled:opacity-50"
+                      >
+                        {processing === screenshot.id ? "Processing..." : "Process"}
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="bg-bg-elevated p-2 border-t border-border-subtle rounded-b-lg overflow-hidden">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs text-text-tertiary truncate">
+                      {formatLocalDate(screenshot.taken_at)}
+                    </span>
+                    {screenshot.category && (
+                      <span
+                        className="text-xs px-2 py-0.5 rounded capitalize font-medium flex-shrink-0 truncate max-w-[100px]"
+                        style={getCategoryStyles(getCategoryByName(categories, screenshot.category))}
+                        title={screenshot.category}
+                      >
+                        {screenshot.category}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {filteredScreenshots.length > 0 && totalPages > 1 && (
+        <div className="flex-shrink-0 flex items-center justify-between pt-4 border-t border-border-subtle">
+          <button
+            onClick={() => setScreenshotsPage(Math.max(1, screenshotsPage - 1))}
+            disabled={screenshotsPage === 1}
+            className="btn-secondary text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            ← Previous
+          </button>
+          <span className="text-sm text-text-tertiary">
+            Page {screenshotsPage} of {totalPages}
+          </span>
+          <button
+            onClick={() => setScreenshotsPage(Math.min(totalPages, screenshotsPage + 1))}
+            disabled={screenshotsPage === totalPages}
+            className="btn-secondary text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            Next →
+          </button>
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <div className="flex flex-col h-screen bg-bg-primary">
       {/* Header */}
@@ -739,6 +986,18 @@ function App() {
 
           {/* Right - Actions */}
           <div className="flex items-center gap-2">
+            <button
+              onClick={() => openVaultWorkspace()}
+              className="flex items-center gap-2 px-3 py-1.5 text-sm text-text-secondary hover:text-text-primary bg-bg-tertiary/50 hover:bg-bg-tertiary rounded-lg transition-all border border-border-subtle"
+              title="Open Vault"
+            >
+              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" stroke="currentColor">
+                <path d="M4 7.5A2.5 2.5 0 0 1 6.5 5h3.879a2.5 2.5 0 0 1 1.768.732l.621.621A2.5 2.5 0 0 0 14.536 7H17.5A2.5 2.5 0 0 1 20 9.5v7A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5v-9Z" />
+                <path d="M4 10h16" />
+              </svg>
+              <span className="text-xs">Vault</span>
+            </button>
+
             {/* Search Button */}
             <button
               onClick={() => setShowSearch(true)}
@@ -782,11 +1041,11 @@ function App() {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 overflow-auto p-6">
-        <div className="max-w-7xl mx-auto space-y-6">
+      <main className="flex-1 overflow-hidden p-6">
+        <div className="max-w-7xl mx-auto flex h-full min-h-0 flex-col gap-6">
           {/* Processing Result */}
           {processingResult && (
-            <div className="card">
+            <div className="card flex-shrink-0">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-lg font-semibold text-text-primary">Processing Result</h2>
                 <button
@@ -833,227 +1092,41 @@ function App() {
             </div>
           )}
 
-          {/* Two Column Layout */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {/* Screenshots List */}
-            <div className="card flex flex-col h-[calc(100vh-8rem)] overflow-hidden">
-              <div className="flex-shrink-0 pb-4 mb-4 border-b border-border-subtle">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <h2 className="text-lg font-semibold text-text-primary">Vault</h2>
-                    <div
-                      className="relative"
-                      onMouseEnter={() => setShowVaultTooltip(true)}
-                      onMouseLeave={() => setShowVaultTooltip(false)}
-                    >
-                      <svg
-                        className="w-4 h-4 text-text-tertiary cursor-help hover:text-text-secondary transition-colors"
-                        fill="currentColor"
-                        viewBox="0 0 20 20"
-                      >
-                        <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clipRule="evenodd" />
-                      </svg>
-                      {showVaultTooltip && (
-                        <div className="absolute left-0 top-6 z-50 w-64 p-3 bg-bg-elevated border border-border-subtle rounded-lg shadow-lg text-xs text-text-secondary leading-relaxed">
-                          All your captured images, automatically organized and read by AI. Click any image to view extracted text, add notes, or filter by category. Everything stays on your device.
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {bulkSelectMode && selectedScreenshots.size > 0 && (
-                      <button
-                        onClick={deleteSelectedScreenshots}
-                        className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-error hover:bg-error/10 rounded-lg transition-all"
-                      >
-                        <svg className="w-4 h-4" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                          <path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                        </svg>
-                        Delete ({selectedScreenshots.size})
-                      </button>
-                    )}
-                    <button
-                      onClick={() => {
-                        setBulkSelectMode(!bulkSelectMode);
-                        setSelectedScreenshots(new Set());
-                      }}
-                      className={`p-2 text-text-secondary hover:text-text-primary hover:bg-bg-tertiary rounded-lg transition-all ${bulkSelectMode ? 'bg-accent/10 text-accent' : ''}`}
-                      title={bulkSelectMode ? "Cancel selection" : "Select multiple"}
-                    >
-                      <svg
-                        className="w-5 h-5"
-                        fill="none"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth="2"
-                        viewBox="0 0 24 24"
-                        stroke="currentColor"
-                      >
-                        <path d="M8 6h12M8 12h12M8 18h12" />
-                        <path d="M4 6h.01M4 12h.01M4 18h.01" strokeWidth="3" />
-                      </svg>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Category Filter Tabs - Dynamic */}
-                <div className="flex gap-2 mt-4 p-1 bg-bg-tertiary rounded-lg flex-wrap">
-                  <button
-                    onClick={() => setCategoryFilter(null)}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
-                      categoryFilter === null
-                        ? "bg-surface text-text-primary"
-                        : "text-text-tertiary hover:text-text-secondary"
-                    }`}
-                  >
-                    All ({categoryCounts.all})
-                  </button>
-                  {categories.map((category) => (
-                    <button
-                      key={category.id}
-                      onClick={() => setCategoryFilter(category.name)}
-                      className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all capitalize ${
-                        categoryFilter === category.name
-                          ? "bg-surface text-text-primary"
-                          : "text-text-tertiary hover:text-text-secondary"
-                      }`}
-                    >
-                      {category.name} ({categoryCounts[category.name] || 0})
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex-1 overflow-y-auto min-h-0">
-                {filteredScreenshots.length === 0 ? (
-                  <div className="empty-state">
-                    <p className="empty-state-title">
-                      {categoryFilter ? `No ${categoryFilter} images` : "No images yet"}
-                    </p>
-                    <p className="empty-state-description">
-                      {categoryFilter
-                        ? "Try a different category filter"
-                        : "Capture an image to get started!"}
-                    </p>
-                    {!categoryFilter && (
-                      <div className="mt-4 text-xs text-text-tertiary">
-                        <p>Press Win + PrtScn and save to:</p>
-                        <code className="bg-bg-tertiary px-2 py-1 rounded mt-1 inline-block">
-                          Pictures\Screenshots
-                        </code>
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  /* Grid View */
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4 p-1">
-                    {paginatedScreenshots.map((screenshot) => (
-                        <div
-                          key={screenshot.id}
-                          className={`group relative rounded-lg cursor-pointer transition-all hover:ring-2 hover:ring-accent/50 ${
-                            selectedScreenshots.has(screenshot.id) ? 'ring-2 ring-accent/50' : ''
-                          }`}
-                          onClick={() => !bulkSelectMode && openScreenshotDetail(screenshot)}
-                        >
-                          {/* Checkbox (in bulk select mode) - Top Left */}
-                          {bulkSelectMode && (
-                            <div className="absolute top-2 left-2 z-10">
-                              <input
-                                type="checkbox"
-                                checked={selectedScreenshots.has(screenshot.id)}
-                                onChange={() => toggleScreenshotSelection(screenshot.id)}
-                                onClick={(e) => e.stopPropagation()}
-                                className="w-5 h-5 rounded border-2 border-white shadow-lg cursor-pointer"
-                              />
-                            </div>
-                          )}
-
-                          {/* Screenshot Image */}
-                          <div className="aspect-[4/3] bg-bg-tertiary relative overflow-hidden rounded-t-lg">
-                            <img
-                              src={convertFileSrc(screenshot.file_path)}
-                              alt="Captured image"
-                              className="w-full h-full object-cover object-left-top"
-                              onError={(e) => {
-                                e.currentTarget.style.display = 'none';
-                                const fallback = document.createElement('div');
-                                fallback.className = 'w-full h-full flex items-center justify-center bg-bg-tertiary';
-                                fallback.innerHTML = `<svg class="w-12 h-12 text-text-tertiary" viewBox="0 0 24 24" fill="none"><rect x="4" y="3" width="16" height="16" rx="2" stroke="currentColor" stroke-width="2.2" opacity="0.35"/><rect x="3" y="6" width="16" height="16" rx="2" stroke="currentColor" stroke-width="2.2" opacity="0.65"/><rect x="5" y="9" width="16" height="16" rx="2" stroke="currentColor" stroke-width="2.4" opacity="1"/></svg>`;
-                                e.currentTarget.parentElement?.appendChild(fallback);
-                              }}
-                            />
-
-                            {/* Process Button (for pending) - Center on hover */}
-                            {screenshot.status === "pending_ai" && (
-                              <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                                <button
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    processScreenshot(screenshot.id);
-                                  }}
-                                  disabled={processing === screenshot.id}
-                                  className="btn-primary text-sm disabled:opacity-50"
-                                >
-                                  {processing === screenshot.id ? "Processing..." : "Process"}
-                                </button>
-                              </div>
-                            )}
-                          </div>
-
-                          {/* Info Bar - Bottom */}
-                          <div className="bg-bg-elevated p-2 border-t border-border-subtle rounded-b-lg overflow-hidden">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs text-text-tertiary truncate">
-                                {formatLocalDate(screenshot.taken_at)}
-                              </span>
-                              {screenshot.category && (() => {
-                                return (
-                                  <span
-                                    className="text-xs px-2 py-0.5 rounded capitalize font-medium flex-shrink-0 truncate max-w-[100px]"
-                                    style={getCategoryStyles(getCategoryByName(categories, screenshot.category))}
-                                    title={screenshot.category}
-                                  >
-                                    {screenshot.category}
-                                  </span>
-                                );
-                              })()}
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Pagination Controls - Sticky at bottom */}
-              {filteredScreenshots.length > 0 && totalPages > 1 && (
-                <div className="flex-shrink-0 flex items-center justify-between pt-4 border-t border-border-subtle">
-                  <button
-                    onClick={() => setScreenshotsPage(Math.max(1, screenshotsPage - 1))}
-                    disabled={screenshotsPage === 1}
-                    className="btn-secondary text-sm disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    ← Previous
-                  </button>
-                  <span className="text-sm text-text-tertiary">
-                    Page {screenshotsPage} of {totalPages}
-                  </span>
-                  <button
-                    onClick={() => setScreenshotsPage(Math.min(totalPages, screenshotsPage + 1))}
-                    disabled={screenshotsPage === totalPages}
-                    className="btn-secondary text-sm disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    Next →
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Tasks List */}
+          <div className="min-h-0 flex-1">
             <TaskList />
           </div>
         </div>
       </main>
+
+      {showVaultWorkspace && (
+        <div
+          className="fixed inset-0 z-30 bg-black/70 backdrop-blur-sm p-4 sm:p-6"
+          onClick={closeVaultWorkspace}
+        >
+          <div
+            className="mx-auto flex h-full max-w-7xl flex-col"
+            onClick={(event) => {
+              event.stopPropagation();
+            }}
+          >
+            <div className="mb-3 flex items-center justify-between px-1">
+              <div>
+                <h2 className="text-lg font-semibold text-text-primary">Vault</h2>
+                <p className="mt-1 max-w-2xl text-sm text-text-secondary">
+                  Vault keeps every capture in one place, so you can quickly find past screenshots, review extracted text, and reopen the context behind any task.
+                </p>
+              </div>
+              <button
+                onClick={closeVaultWorkspace}
+                className="btn-secondary text-sm"
+              >
+                Close
+              </button>
+            </div>
+            {renderVaultWorkspace("card flex flex-col h-full overflow-hidden animate-scale-in", false)}
+          </div>
+        </div>
+      )}
 
       {/* Settings Modal */}
       {showSettings && (

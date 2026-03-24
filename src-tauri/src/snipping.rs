@@ -1,5 +1,7 @@
 use crate::AppState;
-use image::DynamicImage;
+use base64::Engine;
+use image::{codecs::jpeg::JpegEncoder, DynamicImage};
+use std::io::Cursor;
 use std::path::PathBuf;
 use tauri::{AppHandle, Emitter, Manager, State};
 use xcap::Monitor;
@@ -42,49 +44,48 @@ pub async fn capture_snip_region(
         height
     );
 
-    // Get the pre-captured full-screen image from state
-    let mut capture_lock = state.snipping_capture.lock().await;
-    let full_screen = match capture_lock.take() {
-        Some(img) => {
-            tracing::info!("Successfully retrieved pre-captured full screen image");
-            img
-        }
-        None => {
-            tracing::error!("CRITICAL: No pre-captured screen found in state!");
-            tracing::error!("  This means the capture was either:");
-            tracing::error!("  1. Never stored when overlay was shown");
-            tracing::error!("  2. Already consumed by a previous call");
-            tracing::error!("  3. Cleared when overlay was closed");
-            drop(capture_lock);
-            return Err(
-                "No pre-captured screen found - please try taking the screenshot again".to_string(),
-            );
-        }
-    };
-    drop(capture_lock);
-
-    tracing::info!("Using pre-captured full screen image");
-
     // Clone everything we need for the background task before spawning
     let app_clone = app.clone();
     let state_clone = state.inner().clone();
     let notes_clone = notes.clone();
+    let x_clone = x;
+    let y_clone = y;
+    let width_clone = width;
+    let height_clone = height;
 
     // Spawn background task to do all the heavy work (file I/O, database, AI processing)
-    // This allows the UI to close immediately - NO BLOCKING OPERATIONS before this
+    // This allows the UI to close immediately - NO HEAVY OPERATIONS before this
     tauri::async_runtime::spawn(async move {
         tracing::info!("Background task started for capture processing");
         let notes = notes_clone;
+
+        let full_screen = {
+            let capture_lock = state_clone.snipping_capture.lock().await;
+            match capture_lock.as_ref() {
+                Some(img) => {
+                    tracing::info!("Successfully retrieved pre-captured full screen image");
+                    img.clone()
+                }
+                None => {
+                    tracing::error!("CRITICAL: No pre-captured screen found in state!");
+                    tracing::error!("  This means the capture was either:");
+                    tracing::error!("  1. Never stored when overlay was shown");
+                    tracing::error!("  2. Cleared before the background save started");
+                    tracing::error!("  3. Overwritten by a later overlay session");
+                    return;
+                }
+            }
+        };
 
         // Crop the region from the pre-captured image (moved into background task)
         let img_width = full_screen.width();
         let img_height = full_screen.height();
 
         // Ensure coordinates are within bounds
-        let x_bounded = x.max(0) as u32;
-        let y_bounded = y.max(0) as u32;
-        let width_bounded = width.min(img_width.saturating_sub(x_bounded));
-        let height_bounded = height.min(img_height.saturating_sub(y_bounded));
+        let x_bounded = x_clone.max(0) as u32;
+        let y_bounded = y_clone.max(0) as u32;
+        let width_bounded = width_clone.min(img_width.saturating_sub(x_bounded));
+        let height_bounded = height_clone.min(img_height.saturating_sub(y_bounded));
 
         let image = full_screen.crop_imm(x_bounded, y_bounded, width_bounded, height_bounded);
 
@@ -224,13 +225,10 @@ pub async fn capture_snip_region(
 
         drop(db);
 
-        // Emit event to main window only (not the snipping overlay which is already closed)
-        if let Some(main_window) = app_clone.get_webview_window("main") {
-            if let Err(e) = main_window.emit("screenshot-detected", screenshot_id.clone()) {
-                tracing::warn!("Failed to emit screenshot-detected event: {}", e);
-            }
-        } else {
-            tracing::debug!("Main window not found, skipping screenshot-detected event");
+        // Emit app-wide so the main UI can refresh even if focus changed while
+        // the snipping overlay was open.
+        if let Err(e) = app_clone.emit("screenshot-detected", screenshot_id.clone()) {
+            tracing::warn!("Failed to emit screenshot-detected event: {}", e);
         }
 
         // Queue for processing (always queue, even if not new, to ensure snips are processed)
@@ -253,13 +251,6 @@ pub async fn capture_snip_region(
                 "Screenshot already processed or processing: {}",
                 screenshot_id
             );
-        }
-
-        // Clean up the temp preview file
-        let temp_dir = std::env::temp_dir();
-        let temp_path = temp_dir.join("afterthought_snipping_preview.jpg");
-        if temp_path.exists() {
-            let _ = std::fs::remove_file(&temp_path);
         }
     });
 
@@ -428,13 +419,10 @@ pub async fn capture_snip_region_direct(
 
     drop(db);
 
-    // Emit event to main window only (not the snipping overlay which is already closed)
-    if let Some(main_window) = app.get_webview_window("main") {
-        if let Err(e) = main_window.emit("screenshot-detected", screenshot_id.clone()) {
-            tracing::warn!("Failed to emit screenshot-detected event: {}", e);
-        }
-    } else {
-        tracing::debug!("Main window not found, skipping screenshot-detected event");
+    // Emit app-wide so the main UI can refresh even if focus changed while
+    // the snipping overlay was open.
+    if let Err(e) = app.emit("screenshot-detected", screenshot_id.clone()) {
+        tracing::warn!("Failed to emit screenshot-detected event: {}", e);
     }
 
     // Queue for processing if new
@@ -448,13 +436,6 @@ pub async fn capture_snip_region_direct(
         } else {
             tracing::info!("Queued snip for AI processing: {}", screenshot_id);
         }
-    }
-
-    // Clean up the temp preview file
-    let temp_dir = std::env::temp_dir();
-    let temp_path = temp_dir.join("afterthought_snipping_preview.jpg");
-    if temp_path.exists() {
-        let _ = std::fs::remove_file(&temp_path);
     }
 
     Ok(filepath_str)
@@ -554,20 +535,6 @@ pub async fn show_snipping_overlay_internal(
     let mut capture_lock = app_state.snipping_capture.lock().await;
     *capture_lock = Some(image.clone()); // Clone for state, original used for saving
     drop(capture_lock);
-
-    // Save to temp file for preview (faster than base64 transfer)
-    let temp_dir = std::env::temp_dir();
-    let temp_path = temp_dir.join("afterthought_snipping_preview.jpg");
-
-    // Save in background to not block showing the window
-    let image_for_save = image;
-    tauri::async_runtime::spawn(async move {
-        if let Err(e) = image_for_save.save(&temp_path) {
-            tracing::error!("Failed to save preview image: {}", e);
-        } else {
-            tracing::info!("Saved preview image to: {:?}", temp_path);
-        }
-    });
 
     tracing::info!("Screen captured - showing overlay");
 
@@ -730,22 +697,20 @@ pub async fn register_snipping_shortcut(
 
 /// Tauri command to get the preview file path (fast - file based)
 #[tauri::command]
-pub async fn get_snipping_preview_data(_state: State<'_, AppState>) -> Result<String, String> {
-    // Return the path to the temp file
-    let temp_dir = std::env::temp_dir();
-    let temp_path = temp_dir.join("afterthought_snipping_preview.jpg");
+pub async fn get_snipping_preview_data(state: State<'_, AppState>) -> Result<String, String> {
+    let capture_lock = state.snipping_capture.lock().await;
+    let image = capture_lock
+        .as_ref()
+        .ok_or_else(|| "No snipping preview available".to_string())?;
 
-    if temp_path.exists() {
-        Ok(temp_path.to_string_lossy().to_string())
-    } else {
-        // If file doesn't exist yet (race condition), wait a bit
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        if temp_path.exists() {
-            Ok(temp_path.to_string_lossy().to_string())
-        } else {
-            Err("Preview file not ready".to_string())
-        }
-    }
+    let mut bytes = Cursor::new(Vec::new());
+    let mut encoder = JpegEncoder::new_with_quality(&mut bytes, 85);
+    encoder
+        .encode_image(image)
+        .map_err(|e| format!("Failed to encode preview image: {}", e))?;
+
+    let encoded = base64::engine::general_purpose::STANDARD.encode(bytes.into_inner());
+    Ok(format!("data:image/jpeg;base64,{}", encoded))
 }
 
 /// Tauri command to clear the snipping capture (when user cancels)
@@ -753,13 +718,6 @@ pub async fn get_snipping_preview_data(_state: State<'_, AppState>) -> Result<St
 pub async fn clear_snipping_capture(state: State<'_, AppState>) -> Result<(), String> {
     let mut capture_lock = state.snipping_capture.lock().await;
     *capture_lock = None;
-
-    // Also clean up the temp preview file
-    let temp_dir = std::env::temp_dir();
-    let temp_path = temp_dir.join("afterthought_snipping_preview.jpg");
-    if temp_path.exists() {
-        let _ = std::fs::remove_file(&temp_path);
-    }
 
     tracing::info!("Cleared snipping capture");
     Ok(())

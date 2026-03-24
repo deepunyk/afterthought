@@ -884,7 +884,7 @@ impl Database {
             SELECT id, file_path, filename, file_size_bytes, taken_at, status,
                    extracted_text, category, source, user_notes, title, created_at
             FROM screenshots
-            WHERE NOT is_archived AND source = 'watcher'
+            WHERE NOT is_archived
             ORDER BY taken_at DESC
             LIMIT ? OFFSET ?
             "#,

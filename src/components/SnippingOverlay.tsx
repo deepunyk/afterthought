@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from "react";
-import { invoke, convertFileSrc } from "@tauri-apps/api/core";
+import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 
 interface Selection {
@@ -14,6 +14,7 @@ export default function SnippingOverlay() {
   const [isDrawing, setIsDrawing] = useState(false);
   const [backgroundImage, setBackgroundImage] = useState<string | null>(null);
   const [isLoadingBackground, setIsLoadingBackground] = useState(true);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [notes, setNotes] = useState("");
   const [showNotes, setShowNotes] = useState(false);
   const currentWindow = getCurrentWebviewWindow();
@@ -65,7 +66,9 @@ export default function SnippingOverlay() {
   };
 
   const handleCapture = useCallback(async () => {
-    if (!selection) return;
+    if (!selection || isSubmitting) return;
+
+    setIsSubmitting(true);
 
     // Calculate normalized coordinates (in CSS pixels)
     const x = Math.min(selection.startX, selection.currentX);
@@ -80,62 +83,58 @@ export default function SnippingOverlay() {
     const physicalWidth = Math.round(width * scale);
     const physicalHeight = Math.round(height * scale);
 
-    // Wait for the backend to acknowledge the capture before closing window
-    // This prevents "Invalid window handle" errors on Windows
     try {
-      await invoke("capture_snip_region", {
+      const capturePromise = invoke("capture_snip_region", {
         x: physicalX,
         y: physicalY,
         width: physicalWidth,
         height: physicalHeight,
         notes: notes.trim() || null
       });
+      void currentWindow.close();
+      await capturePromise;
     } catch (error) {
       console.error("Capture failed:", error);
+      setIsSubmitting(false);
     }
-
-    // Close window after backend has acknowledged (this is fast - just IPC overhead)
-    currentWindow.close();
-  }, [selection, notes, currentWindow]);
+  }, [selection, notes, currentWindow, isSubmitting]);
 
   const handleCancel = useCallback(async () => {
-    // Clean up capture and wait for confirmation before closing
-    // This prevents "Invalid window handle" errors on Windows
+    if (isSubmitting) return;
+
+    setIsSubmitting(true);
+
     try {
-      await invoke("clear_snipping_capture");
+      void invoke("clear_snipping_capture");
+      void currentWindow.close();
     } catch (error) {
       console.error("Failed to clear capture:", error);
+      setIsSubmitting(false);
     }
-
-    // Close window after backend has acknowledged
-    currentWindow.close();
-  }, [currentWindow]);
+  }, [currentWindow, isSubmitting]);
 
   const handleReset = useCallback(() => {
+    if (isSubmitting) return;
     setSelection(null);
     setIsDrawing(false);
     setNotes("");
     setShowNotes(false);
-  }, []);
+  }, [isSubmitting]);
 
   useEffect(() => {
-    // Load background image from file (faster than base64)
+    // Load the captured screen directly from backend state.
     const loadBackground = async () => {
       try {
-        // Get the file path from backend
-        const filePath = await invoke<string>("get_snipping_preview_data");
-        // Convert to asset URL
-        const assetUrl = convertFileSrc(filePath);
-        setBackgroundImage(assetUrl);
+        const previewDataUrl = await invoke<string>("get_snipping_preview_data");
+        setBackgroundImage(previewDataUrl);
         setIsLoadingBackground(false);
       } catch (error) {
         console.error("Failed to load background:", error);
-        // Retry once after a short delay if failed (race condition)
+        // Retry once in case the overlay mounted before the state read completed.
         setTimeout(async () => {
           try {
-            const filePath = await invoke<string>("get_snipping_preview_data");
-            const assetUrl = convertFileSrc(filePath);
-            setBackgroundImage(assetUrl);
+            const previewDataUrl = await invoke<string>("get_snipping_preview_data");
+            setBackgroundImage(previewDataUrl);
             setIsLoadingBackground(false);
           } catch (retryError) {
             console.error("Retry failed:", retryError);
@@ -284,15 +283,22 @@ export default function SnippingOverlay() {
                 : {}),
               zIndex: 50,
             }}
+            onMouseDown={(e) => e.stopPropagation()}
+            onMouseUp={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
           >
             {/* Main toolbar row */}
             <div className="flex items-center gap-2 px-3 py-2.5">
               {/* Reset button */}
               <button
                 type="button"
-                onClick={handleReset}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleReset();
+                }}
                 className="btn-secondary text-sm"
                 title="Reset selection"
+                disabled={isSubmitting}
               >
                 Reset
               </button>
@@ -300,9 +306,15 @@ export default function SnippingOverlay() {
               {/* Notes button */}
               <button
                 type="button"
-                onClick={() => setShowNotes(!showNotes)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (!isSubmitting) {
+                    setShowNotes(!showNotes);
+                  }
+                }}
                 className={`btn-secondary text-sm ${showNotes ? 'bg-bg-elevated border-accent' : ''
                   }`}
+                disabled={isSubmitting}
               >
                 Notes
               </button>
@@ -310,18 +322,26 @@ export default function SnippingOverlay() {
               {/* Save button */}
               <button
                 type="button"
-                onClick={handleCapture}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void handleCapture();
+                }}
                 className="btn-primary text-sm flex items-center gap-2"
+                disabled={isSubmitting}
               >
-                <span>Save</span>
+                <span>{isSubmitting ? "Saving..." : "Save"}</span>
                 <kbd className="px-1.5 py-0.5 text-xs bg-white/20 border border-white/30 rounded">Enter</kbd>
               </button>
 
               {/* Cancel button */}
               <button
                 type="button"
-                onClick={handleCancel}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void handleCancel();
+                }}
                 className="btn-secondary text-sm flex items-center gap-2"
+                disabled={isSubmitting}
               >
                 <span>Cancel</span>
                 <kbd className="px-1.5 py-0.5 text-xs bg-bg-tertiary border border-border-subtle rounded">Esc</kbd>
@@ -338,6 +358,7 @@ export default function SnippingOverlay() {
                   className="w-full px-3 py-2 bg-bg-primary border border-border rounded-lg text-sm text-text-primary placeholder:text-text-placeholder focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent/20 transition-all resize-none"
                   rows={2}
                   autoFocus
+                  disabled={isSubmitting}
                 />
                 <div className="mt-2 p-2 bg-bg-primary border border-border-subtle rounded text-xs text-text-tertiary">
                   <span className="font-medium">Tip:</span> Add priority (<code className="px-1 rounded bg-bg-tertiary text-accent">urgent</code>), deadlines (<code className="px-1 rounded bg-bg-tertiary text-accent">due Friday</code>), reminders (<code className="px-1 rounded bg-bg-tertiary text-accent">remind me in 2 hours</code>), or context to help organize.

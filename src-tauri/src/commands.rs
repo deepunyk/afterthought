@@ -102,7 +102,10 @@ fn send_desktop_notification_internal(
         .duration(Duration::Short)
         .on_activated(move |_| {
             if let Err(error) = emit_desktop_notification_click(&app_handle, &callback_payload) {
-                tracing::error!("Failed to handle desktop notification activation: {}", error);
+                tracing::error!(
+                    "Failed to handle desktop notification activation: {}",
+                    error
+                );
             }
             Ok(())
         })
@@ -1274,11 +1277,9 @@ pub async fn add_pending_screenshot_to_vault(
 
     tracing::info!("✅ Screenshot added to vault with ID: {}", screenshot_id);
 
-    // Emit event to main window only (not to transient windows like snipping overlay)
-    if let Some(main_window) = app.get_webview_window("main") {
-        if let Err(e) = main_window.emit("screenshot-detected", screenshot_id.clone()) {
-            tracing::warn!("Failed to emit screenshot-detected event: {}", e);
-        }
+    // Emit app-wide so the UI can refresh even if the main window focus changed.
+    if let Err(e) = app.emit("screenshot-detected", screenshot_id.clone()) {
+        tracing::warn!("Failed to emit screenshot-detected event: {}", e);
     }
 
     // Queue for processing

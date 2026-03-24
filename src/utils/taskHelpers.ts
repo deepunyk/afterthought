@@ -5,6 +5,7 @@
 
 import { Task, PriorityBadge } from '../types';
 import { PRIORITY_LABELS, PRIORITY_CLASSES } from '../constants';
+import { parseAppDate } from './dateUtils';
 
 /**
  * Get priority badge configuration for a given priority level
@@ -37,7 +38,7 @@ export function getPriorityBadge(priority: number): PriorityBadge {
  */
 export function isToday(dateString: string | null): boolean {
   if (!dateString) return false;
-  const date = new Date(dateString);
+  const date = parseAppDate(dateString);
   const today = new Date();
   return date.toDateString() === today.toDateString();
 }
@@ -54,7 +55,7 @@ export function isToday(dateString: string | null): boolean {
  */
 export function isOverdue(task: Task): boolean {
   if (!task.due_date || task.status === "done") return false;
-  const dueDate = new Date(task.due_date);
+  const dueDate = parseAppDate(task.due_date);
   const now = new Date();
   return dueDate < now;
 }
@@ -73,7 +74,7 @@ export function isOverdue(task: Task): boolean {
  * // If current time is 14:00 the day before: Returns "Tomorrow"
  */
 export function formatReminderDisplay(isoString: string): string {
-  const date = new Date(isoString);
+  const date = parseAppDate(isoString);
   const now = new Date();
   const diffMs = date.getTime() - now.getTime();
   const diffHours = Math.round(diffMs / (1000 * 60 * 60));
@@ -128,19 +129,19 @@ export function sortTasks(tasks: Task[], sortType: string): Task[] {
       sorted.sort((a, b) => {
         if (!a.due_date) return 1;
         if (!b.due_date) return -1;
-        return new Date(a.due_date).getTime() - new Date(b.due_date).getTime();
+        return parseAppDate(a.due_date).getTime() - parseAppDate(b.due_date).getTime();
       });
       break;
     case "reminder":
       sorted.sort((a, b) => {
         if (!a.reminder_at) return 1;
         if (!b.reminder_at) return -1;
-        return new Date(a.reminder_at).getTime() - new Date(b.reminder_at).getTime();
+        return parseAppDate(a.reminder_at).getTime() - parseAppDate(b.reminder_at).getTime();
       });
       break;
     case "created":
     default:
-      sorted.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+      sorted.sort((a, b) => parseAppDate(b.created_at).getTime() - parseAppDate(a.created_at).getTime());
       break;
   }
   return sorted;

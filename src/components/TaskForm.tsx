@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import ReminderInput from "./ReminderInput";
 import DateTimePicker from "./DateTimePicker";
+import { parseAppDate } from "../utils/dateUtils";
 
 interface Task {
   id: string;
@@ -294,7 +295,7 @@ export default function TaskForm({ task, screenshotId, onClose, onSuccess }: Tas
                   Due Date
                 </label>
                 <DateTimePicker
-                  selected={dueDate ? new Date(dueDate) : null}
+                  selected={dueDate ? parseAppDate(dueDate) : null}
                   onChange={(date) => setDueDate(date ? date.toISOString() : "")}
                   placeholderText="Select date & time"
                 />

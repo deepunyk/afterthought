@@ -11,6 +11,7 @@ import KeyboardShortcuts from "./components/KeyboardShortcuts";
 import PendingScreenshotPrompt from "./components/PendingScreenshotPrompt";
 import ConfirmDialog from "./components/ConfirmDialog";
 import Onboarding from "./components/Onboarding";
+import { formatLocalDate, formatLocalTime, parseAppDate } from "./utils/dateUtils";
 import { Screenshot, Task, CustomCategory, AnalysisResult } from "./types";
 import {
   SCREENSHOTS_PER_PAGE,
@@ -276,7 +277,7 @@ function App() {
 
               // Add reminder date if present
               if (task.reminder_at) {
-                const reminderDate = new Date(task.reminder_at);
+                const reminderDate = parseAppDate(task.reminder_at);
                 const today = new Date();
                 const tomorrow = new Date(today);
                 tomorrow.setDate(tomorrow.getDate() + 1);
@@ -284,11 +285,11 @@ function App() {
                 // Format reminder date contextually
                 let reminderText = "";
                 if (reminderDate.toDateString() === today.toDateString()) {
-                  reminderText = `Reminder: Today ${reminderDate.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
+                  reminderText = `Reminder: Today ${formatLocalTime(task.reminder_at, { hour: 'numeric', minute: '2-digit' })}`;
                 } else if (reminderDate.toDateString() === tomorrow.toDateString()) {
-                  reminderText = `Reminder: Tomorrow ${reminderDate.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
+                  reminderText = `Reminder: Tomorrow ${formatLocalTime(task.reminder_at, { hour: 'numeric', minute: '2-digit' })}`;
                 } else {
-                  reminderText = `Reminder: ${reminderDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
+                  reminderText = `Reminder: ${formatLocalDate(task.reminder_at, { month: 'short', day: 'numeric' })}`;
                 }
                 notificationBody += ` • ${reminderText}`;
               }
@@ -1050,7 +1051,7 @@ function App() {
                           <div className="bg-bg-elevated p-2 border-t border-border-subtle rounded-b-lg overflow-hidden">
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-xs text-text-tertiary truncate">
-                                {new Date(screenshot.taken_at).toLocaleDateString()}
+                                {formatLocalDate(screenshot.taken_at)}
                               </span>
                               {screenshot.category && (() => {
                                 const categoryObj = getCategoryByName(screenshot.category);

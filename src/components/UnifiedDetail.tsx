@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import DateTimePicker from "./DateTimePicker";
 import ConfirmDialog from "./ConfirmDialog";
 import { renderMarkdownWithLinks, linkifyText } from "../utils/linkify";
-import { formatHumanFriendlyDate, formatHumanFriendlyDateTime } from "../utils/dateUtils";
+import { formatHumanFriendlyDate, formatHumanFriendlyDateTime, parseAppDate } from "../utils/dateUtils";
 import { open } from "@tauri-apps/plugin-shell";
 import { Screenshot, Task, CustomCategory } from "../types";
 import { getPriorityBadge } from "../utils/taskHelpers";
@@ -1212,7 +1212,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                         </span>
                         {isEditingDueDate ? (
                           <DateTimePicker
-                            selected={editedDueDate ? new Date(editedDueDate) : null}
+                            selected={editedDueDate ? parseAppDate(editedDueDate) : null}
                             onChange={(date) => {
                               // Just update the state, don't save yet
                               const newDueDate = date ? date.toISOString() : null;
@@ -1287,7 +1287,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                         </span>
                         {isEditingReminder ? (
                           <DateTimePicker
-                            selected={editedReminderAt ? new Date(editedReminderAt) : null}
+                            selected={editedReminderAt ? parseAppDate(editedReminderAt) : null}
                             onChange={(date) => {
                               // Just update the state, don't save yet
                               const newReminder = date ? date.toISOString() : null;

@@ -1,9 +1,49 @@
 /**
+ * Parse app timestamps consistently.
+ * SQLite CURRENT_TIMESTAMP values are UTC but come back without a timezone suffix,
+ * so normalize those before constructing a Date.
+ */
+export function parseAppDate(value: string): Date {
+  const trimmed = value.trim();
+
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return new Date(trimmed);
+  }
+
+  if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(\.\d+)?$/.test(trimmed)) {
+    return new Date(trimmed.replace(" ", "T") + "Z");
+  }
+
+  return new Date(trimmed);
+}
+
+export function formatLocalDate(
+  value: string,
+  options?: Intl.DateTimeFormatOptions,
+): string {
+  return parseAppDate(value).toLocaleDateString("en-US", options);
+}
+
+export function formatLocalTime(
+  value: string,
+  options?: Intl.DateTimeFormatOptions,
+): string {
+  return parseAppDate(value).toLocaleTimeString("en-US", options);
+}
+
+export function formatLocalDateTime(
+  value: string,
+  options?: Intl.DateTimeFormatOptions,
+): string {
+  return parseAppDate(value).toLocaleString("en-US", options);
+}
+
+/**
  * Format a date string in a human-friendly way
  * Shows relative time for recent dates and formatted dates for older ones
  */
 export function formatHumanFriendlyDate(isoString: string): string {
-  const date = new Date(isoString);
+  const date = parseAppDate(isoString);
   const now = new Date();
   const diffMs = now.getTime() - date.getTime();
   const diffMinutes = Math.floor(diffMs / (1000 * 60));
@@ -56,7 +96,7 @@ export function formatHumanFriendlyDate(isoString: string): string {
  * Used for due dates and reminders where time is important
  */
 export function formatHumanFriendlyDateTime(isoString: string): string {
-  const date = new Date(isoString);
+  const date = parseAppDate(isoString);
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const dateOnly = new Date(date.getFullYear(), date.getMonth(), date.getDate());

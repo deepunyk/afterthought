@@ -1,9 +1,10 @@
-import { useState, useEffect } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import ColorPicker from "./ColorPicker";
 import ConfirmDialog from "./ConfirmDialog";
+import { formatLocalDateTime } from "../utils/dateUtils";
 
 interface SettingsData {
   id: number;
@@ -30,14 +31,66 @@ interface CustomCategory {
   updated_at: string;
 }
 
-// Predefined color palette for random selection
+interface SettingsProps {
+  onClose: () => void;
+  onReplayOnboarding?: () => void;
+}
+
+type SettingsMessage = {
+  type: "success" | "error";
+  text: string;
+};
+
+type SettingsSectionId = "ai" | "capture" | "categories" | "support" | "advanced";
+
+type SectionMeta = {
+  id: SettingsSectionId;
+  title: string;
+  description: string;
+  badge?: string;
+};
+
 const COLOR_PALETTE = [
   "#6b7280", "#ef4444", "#f97316", "#f59e0b", "#eab308", "#84cc16",
   "#10b981", "#059669", "#14b8a6", "#06b6d4", "#0ea5e9", "#3b82f6",
-  "#6366f1", "#8b5cf6", "#a855f7", "#d946ef", "#ec4899", "#f43f5e"
+  "#6366f1", "#8b5cf6", "#a855f7", "#d946ef", "#ec4899", "#f43f5e",
 ];
 
-// Function to get a random color from the palette
+const MODEL_OPTIONS = [
+  {
+    value: "gpt-5.4-nano",
+    label: "GPT-5.4 Nano",
+    helper: "Best default for fast, high-volume screenshot processing.",
+    badge: "Recommended",
+  },
+  {
+    value: "gpt-5.4-mini",
+    label: "GPT-5.4 Mini",
+    helper: "Better when screenshots are noisy or need stronger reasoning.",
+  },
+  {
+    value: "gpt-4o-mini",
+    label: "GPT-4o Mini",
+    helper: "Low-cost fallback if you prefer to stay on the 4o family.",
+  },
+  {
+    value: "gpt-4.1-mini",
+    label: "GPT-4.1 Mini",
+    helper: "Older mini option with solid multimodal performance.",
+  },
+];
+
+const MODEL_DESCRIPTIONS: Record<string, string> = {
+  "gpt-5.4-nano":
+    "Best for most screenshots. About $1 covers roughly 1,000 to 2,000 typical screenshots.",
+  "gpt-5.4-mini":
+    "Use this when screenshots are denser or need stronger reasoning. About $1 covers roughly 250 to 500 typical screenshots.",
+  "gpt-4o-mini":
+    "Older low-cost fallback on the 4o family. About $1 covers roughly 1,000 to 2,500 typical screenshots.",
+  "gpt-4.1-mini":
+    "Older mini fallback with solid multimodal performance. About $1 covers roughly 500 to 1,000 typical screenshots.",
+};
+
 const getRandomColor = () => {
   return COLOR_PALETTE[Math.floor(Math.random() * COLOR_PALETTE.length)];
 };
@@ -50,23 +103,193 @@ const normalizeUserIdentifiers = (value: string) => {
     .join("\n");
 };
 
-interface SettingsProps {
-  onClose: () => void;
-  onReplayOnboarding?: () => void;
+function cn(...classes: Array<string | false | null | undefined>) {
+  return classes.filter(Boolean).join(" ");
+}
+
+function SettingsCard({
+  title,
+  description,
+  action,
+  children,
+  tone = "default",
+}: {
+  title: string;
+  description?: string;
+  action?: ReactNode;
+  children: ReactNode;
+  tone?: "default" | "danger";
+}) {
+  return (
+    <section
+      className={cn(
+        "rounded-2xl border p-5 lg:p-6",
+        tone === "danger"
+          ? "border-error/30 bg-error-bg/10"
+          : "border-border-subtle bg-bg-secondary/80",
+      )}
+    >
+      <div className="flex flex-col gap-4 border-b border-border-subtle/80 pb-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="space-y-1">
+          <h3 className={cn("text-base font-semibold", tone === "danger" ? "text-error" : "text-text-primary")}>
+            {title}
+          </h3>
+          {description && (
+            <p className="max-w-2xl text-sm leading-6 text-text-secondary">
+              {description}
+            </p>
+          )}
+        </div>
+        {action && <div className="flex-shrink-0">{action}</div>}
+      </div>
+      <div className="pt-4">{children}</div>
+    </section>
+  );
+}
+
+function SettingsRow({
+  title,
+  description,
+  children,
+  noBorder = false,
+}: {
+  title: string;
+  description: string;
+  children: ReactNode;
+  noBorder?: boolean;
+}) {
+  return (
+    <div className={cn("py-4 first:pt-0 last:pb-0", !noBorder && "border-t border-border-subtle/80")}>
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <div className="max-w-xl space-y-1">
+          <h4 className="text-sm font-medium text-text-primary">{title}</h4>
+          <p className="text-sm leading-6 text-text-secondary">{description}</p>
+        </div>
+        <div className="w-full lg:max-w-xl">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+function SectionHeader({
+  eyebrow,
+  title,
+  description,
+}: {
+  eyebrow: string;
+  title: string;
+  description: string;
+}) {
+  return (
+    <div className="space-y-2">
+      <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-text-tertiary">
+        {eyebrow}
+      </p>
+      <div className="space-y-1">
+        <h2 className="text-2xl font-semibold tracking-tight text-text-primary">{title}</h2>
+        <p className="max-w-3xl text-sm leading-6 text-text-secondary">{description}</p>
+      </div>
+    </div>
+  );
+}
+
+function Pill({
+  children,
+  tone = "default",
+}: {
+  children: ReactNode;
+  tone?: "default" | "success" | "warning" | "danger";
+}) {
+  const toneClasses =
+    tone === "success"
+      ? "border-success/20 bg-success-bg text-success"
+      : tone === "warning"
+        ? "border-warning/20 bg-warning-bg text-warning"
+        : tone === "danger"
+          ? "border-error/20 bg-error-bg text-error"
+          : "border-border-subtle bg-bg-tertiary text-text-secondary";
+
+  return (
+    <span className={cn("inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium", toneClasses)}>
+      {children}
+    </span>
+  );
+}
+
+function ShortcutPreview({ shortcut }: { shortcut: string }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {shortcut.split("+").map((key, index) => (
+        <span key={`${shortcut}-${key}-${index}`} className="flex items-center gap-2">
+          {index > 0 && <span className="text-xs text-text-tertiary">+</span>}
+          <kbd className="rounded-md border border-border-subtle bg-bg-primary px-2 py-1 text-xs font-semibold text-text-primary">
+            {key.trim()}
+          </kbd>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function NavIcon({ id }: { id: SettingsSectionId }) {
+  switch (id) {
+    case "ai":
+      return (
+        <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24">
+          <path d="M9.75 3.5h4.5" />
+          <path d="M10.5 2v3" />
+          <path d="M13.5 2v3" />
+          <path d="M8 8a4 4 0 0 1 8 0v1.5h1A2.5 2.5 0 0 1 19.5 12v3A2.5 2.5 0 0 1 17 17.5h-1.5V20a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-2.5H7A2.5 2.5 0 0 1 4.5 15v-3A2.5 2.5 0 0 1 7 9.5h1V8Z" />
+          <circle cx="9.5" cy="13.5" r=".75" fill="currentColor" stroke="none" />
+          <circle cx="14.5" cy="13.5" r=".75" fill="currentColor" stroke="none" />
+        </svg>
+      );
+    case "capture":
+      return (
+        <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24">
+          <rect x="3" y="4" width="18" height="16" rx="2" />
+          <path d="M8 2v4M16 2v4M3 9h18" />
+        </svg>
+      );
+    case "categories":
+      return (
+        <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24">
+          <path d="m7 7 4-4 6 6-4 4-6-6Z" />
+          <path d="m13 13 4 4" />
+          <path d="M5 14.5A2.5 2.5 0 1 0 5 19a2.5 2.5 0 0 0 0-5Z" />
+        </svg>
+      );
+    case "support":
+      return (
+        <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24">
+          <path d="M12 6.25v13" />
+          <path d="M12 6.25C10.83 5.48 9.25 5 7.5 5 5.75 5 4.17 5.48 3 6.25v13C4.17 18.48 5.75 18 7.5 18c1.75 0 3.33.48 4.5 1.25" />
+          <path d="M12 6.25C13.17 5.48 14.75 5 16.5 5c1.75 0 3.33.48 4.5 1.25v13C19.83 18.48 18.25 18 16.5 18c-1.75 0-3.33.48-4.5 1.25" />
+        </svg>
+      );
+    case "advanced":
+      return (
+        <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24">
+          <path d="M12 9v3" />
+          <path d="M12 16h.01" />
+          <path d="M10.3 3.86 1.82 18a2 2 0 0 0 1.72 3h16.92a2 2 0 0 0 1.72-3L13.7 3.86a2 2 0 0 0-3.4 0Z" />
+        </svg>
+      );
+  }
 }
 
 export default function Settings({ onClose, onReplayOnboarding }: SettingsProps) {
   const [settings, setSettings] = useState<SettingsData | null>(null);
+  const [activeSection, setActiveSection] = useState<SettingsSectionId>("ai");
   const [apiKey, setApiKey] = useState("");
   const [selectedModel, setSelectedModel] = useState("gpt-5.4-nano");
   const [showKey, setShowKey] = useState(false);
-  const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const [message, setMessage] = useState<SettingsMessage | null>(null);
   const [validating, setValidating] = useState(false);
   const [userIdentifiers, setUserIdentifiers] = useState("");
   const [savedUserIdentifiers, setSavedUserIdentifiers] = useState("");
   const [savingUserIdentifiers, setSavingUserIdentifiers] = useState(false);
 
-  // Custom categories state
   const [categories, setCategories] = useState<CustomCategory[]>([]);
   const [editingCategory, setEditingCategory] = useState<CustomCategory | null>(null);
   const [newCategoryName, setNewCategoryName] = useState("");
@@ -75,22 +298,15 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
   const [newCategoryColor, setNewCategoryColor] = useState(getRandomColor());
   const [showAddCategory, setShowAddCategory] = useState(false);
 
-  // Clear data state
   const [clearingData, setClearingData] = useState(false);
-
-  // Watched folders state
   const [watchedFolders, setWatchedFolders] = useState<string[]>([]);
-
-  // Snipping shortcut state
   const [snippingShortcut, setSnippingShortcut] = useState("Ctrl+Alt+S");
   const [editingShortcut, setEditingShortcut] = useState(false);
   const [newShortcut, setNewShortcut] = useState("");
   const [shortcutError, setShortcutError] = useState<string | null>(null);
-
-  // Snipping folder state
   const [snippingFolder, setSnippingFolder] = useState<string | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
 
-  // Confirm dialog state
   const [confirmDialog, setConfirmDialog] = useState<{
     isOpen: boolean;
     title: string;
@@ -110,47 +326,47 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
     loadCategories();
   }, []);
 
-  // Handle ESC key press
+  useEffect(() => {
+    contentRef.current?.scrollTo({ top: 0 });
+  }, [activeSection]);
+
   useEffect(() => {
     const handleEscape = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        // Don't close Settings if a confirm dialog is open
         if (confirmDialog.isOpen) {
           return;
         }
         e.preventDefault();
-        e.stopPropagation(); // Prevent ESC from propagating to parent components
+        e.stopPropagation();
         onClose();
       }
     };
 
     window.addEventListener("keydown", handleEscape);
     return () => window.removeEventListener("keydown", handleEscape);
-  }, [onClose, confirmDialog.isOpen]);
+  }, [confirmDialog.isOpen, onClose]);
 
   const loadSettings = async () => {
     try {
       const result = await invoke<SettingsData>("get_settings");
       setSettings(result);
-      if (result.openai_api_key) {
-        setApiKey(result.openai_api_key);
-      }
+      setApiKey(result.openai_api_key || "");
       setSelectedModel(result.openai_model || "gpt-5.4-nano");
+
       const normalizedIdentifiers = normalizeUserIdentifiers(result.user_identifiers || "");
       setUserIdentifiers(normalizedIdentifiers);
       setSavedUserIdentifiers(normalizedIdentifiers);
+
       setSnippingShortcut(result.snipping_shortcut || "Ctrl+Alt+S");
       setSnippingFolder(result.snipping_folder || null);
-      // Parse watched folders from JSON
+
       try {
         let folders = JSON.parse(result.watched_folders || "[]");
 
-        // If no folders configured, add the default folder
         if (folders.length === 0) {
           const defaultFolder = await invoke<string | null>("get_default_watched_folder");
           if (defaultFolder) {
             folders = [defaultFolder];
-            // Save to database
             await invoke("update_settings", {
               apiKey: null,
               watchedFolders: JSON.stringify(folders),
@@ -159,13 +375,23 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
         }
 
         setWatchedFolders(folders);
-      } catch (e) {
-        console.error("Failed to parse watched folders:", e);
+      } catch (error) {
+        console.error("Failed to parse watched folders:", error);
         setWatchedFolders([]);
       }
     } catch (error) {
       console.error("Failed to load settings:", error);
-      setMessage({ type: "error", text: "Failed to load settings" });
+      setMessage({ type: "error", text: "Failed to load settings." });
+    }
+  };
+
+  const loadCategories = async () => {
+    try {
+      const result = await invoke<CustomCategory[]>("get_custom_categories");
+      setCategories(result);
+    } catch (error) {
+      console.error("Failed to load categories:", error);
+      setMessage({ type: "error", text: "Failed to load categories." });
     }
   };
 
@@ -177,7 +403,7 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
         openaiModel: model,
         watchedFolders: null,
       });
-      setMessage({ type: "success", text: `Model changed to ${model}` });
+      setMessage({ type: "success", text: `Model updated to ${model}.` });
     } catch (error) {
       console.error("Failed to update model:", error);
       setMessage({ type: "error", text: `Failed to update model: ${error}` });
@@ -186,7 +412,7 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
 
   const testApiKey = async () => {
     if (!apiKey.trim()) {
-      setMessage({ type: "error", text: "Enter an API key first" });
+      setMessage({ type: "error", text: "Enter an API key first." });
       return;
     }
 
@@ -194,42 +420,29 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
     setMessage(null);
 
     try {
-      // Validate API key format first
       const isValidFormat = await invoke<boolean>("validate_api_key", { apiKey });
       if (!isValidFormat) {
-        setMessage({ type: "error", text: "Invalid API key format (should start with 'sk-')" });
+        setMessage({ type: "error", text: "Invalid API key format. Keys should start with 'sk-'." });
         setValidating(false);
         return;
       }
 
-      // Make an actual API call to OpenAI to test the key
       const isValid = await invoke<boolean>("test_api_key", { apiKey });
       if (isValid) {
-        // Auto-save if valid
         await invoke("update_settings", {
           apiKey,
           openaiModel: null,
           watchedFolders: null,
         });
         await loadSettings();
-        setMessage({ type: "success", text: "✅ API key is valid and saved! Successfully connected to OpenAI." });
+        setMessage({ type: "success", text: "OpenAI connection verified and API key saved." });
       } else {
-        setMessage({ type: "error", text: "❌ Invalid API key. Please check your key and try again." });
+        setMessage({ type: "error", text: "OpenAI rejected that API key. Double-check it and try again." });
       }
     } catch (error) {
-      setMessage({ type: "error", text: `❌ Validation failed: ${error}` });
+      setMessage({ type: "error", text: `Validation failed: ${error}` });
     } finally {
       setValidating(false);
-    }
-  };
-
-  const loadCategories = async () => {
-    try {
-      const result = await invoke<CustomCategory[]>("get_custom_categories");
-      setCategories(result);
-    } catch (error) {
-      console.error("Failed to load categories:", error);
-      setMessage({ type: "error", text: "Failed to load categories" });
     }
   };
 
@@ -242,25 +455,21 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
       });
 
       if (selected && typeof selected === "string") {
-        // Check if folder is already in the list
         if (watchedFolders.includes(selected)) {
-          setMessage({ type: "error", text: "This folder is already being watched" });
+          setMessage({ type: "error", text: "That folder is already being watched." });
           return;
         }
 
         const newFolders = [...watchedFolders, selected];
         setWatchedFolders(newFolders);
 
-        // Save to database
         await invoke("update_settings", {
           apiKey: null,
           openaiModel: null,
           watchedFolders: JSON.stringify(newFolders),
         });
 
-        setMessage({ type: "success", text: "Folder added successfully!" });
-
-        // Emit event to notify watcher to restart
+        setMessage({ type: "success", text: "Folder added." });
         await emit("watched-folders-updated");
       }
     } catch (error) {
@@ -270,26 +479,22 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
   };
 
   const handleRemoveFolder = async (folderPath: string) => {
-    // Prevent removing the last folder
     if (watchedFolders.length <= 1) {
-      setMessage({ type: "error", text: "At least one folder needs to be watched." });
+      setMessage({ type: "error", text: "At least one folder needs to stay watched." });
       return;
     }
 
     try {
-      const newFolders = watchedFolders.filter((f) => f !== folderPath);
+      const newFolders = watchedFolders.filter((folder) => folder !== folderPath);
       setWatchedFolders(newFolders);
 
-      // Save to database
       await invoke("update_settings", {
         apiKey: null,
         openaiModel: null,
         watchedFolders: JSON.stringify(newFolders),
       });
 
-      setMessage({ type: "success", text: "Folder removed successfully!" });
-
-      // Emit event to notify watcher to restart
+      setMessage({ type: "success", text: "Folder removed." });
       await emit("watched-folders-updated");
     } catch (error) {
       console.error("Failed to remove folder:", error);
@@ -297,9 +502,15 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
     }
   };
 
+  const startShortcutEdit = () => {
+    setEditingShortcut(true);
+    setNewShortcut(snippingShortcut);
+    setShortcutError(null);
+  };
+
   const handleUpdateShortcut = async () => {
     if (!newShortcut.trim()) {
-      setShortcutError("Shortcut cannot be empty");
+      setShortcutError("Shortcut cannot be empty.");
       return;
     }
 
@@ -311,7 +522,7 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
       setSnippingShortcut(newShortcut.trim());
       setEditingShortcut(false);
       setShortcutError(null);
-      setMessage({ type: "success", text: "Snipping shortcut updated successfully!" });
+      setMessage({ type: "success", text: "Snipping shortcut updated." });
     } catch (error) {
       console.error("Failed to update shortcut:", error);
       setShortcutError(String(error));
@@ -335,13 +546,12 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
       if (selected) {
         const folderPath = Array.isArray(selected) ? selected[0] : selected;
 
-        // Update in database
         await invoke("update_snipping_folder", {
           newFolder: folderPath,
         });
 
         setSnippingFolder(folderPath);
-        setMessage({ type: "success", text: "Snipping folder updated successfully!" });
+        setMessage({ type: "success", text: "Snipping save location updated." });
       }
     } catch (error) {
       console.error("Failed to select snipping folder:", error);
@@ -356,7 +566,7 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
       });
 
       setSnippingFolder(null);
-      setMessage({ type: "success", text: "Snipping folder cleared. Will use first watched folder." });
+      setMessage({ type: "success", text: "Custom snipping folder cleared. Captures will use the first watched folder." });
     } catch (error) {
       console.error("Failed to clear snipping folder:", error);
       setMessage({ type: "error", text: `Failed to clear snipping folder: ${error}` });
@@ -377,7 +587,7 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
 
       setUserIdentifiers(normalizedIdentifiers);
       setSavedUserIdentifiers(normalizedIdentifiers);
-      setSettings((prev) => prev ? { ...prev, user_identifiers: normalizedIdentifiers } : prev);
+      setSettings((previous) => (previous ? { ...previous, user_identifiers: normalizedIdentifiers } : previous));
       setMessage({ type: "success", text: "Task generation context updated." });
     } catch (error) {
       console.error("Failed to update user identifiers:", error);
@@ -391,12 +601,26 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
     setUserIdentifiers(savedUserIdentifiers);
   };
 
-  const userIdentifiersDirty = normalizeUserIdentifiers(userIdentifiers) !== savedUserIdentifiers;
-  const savedIdentifiersCount = savedUserIdentifiers ? savedUserIdentifiers.split("\n").length : 0;
+  const resetNewCategoryDraft = () => {
+    setNewCategoryName("");
+    setNewCategoryPrompt("");
+    setNewCategoryCreatesTasks(false);
+    setNewCategoryColor(getRandomColor());
+    setShowAddCategory(false);
+  };
+
+  const beginAddCategory = () => {
+    setEditingCategory(null);
+    setNewCategoryName("");
+    setNewCategoryPrompt("");
+    setNewCategoryCreatesTasks(false);
+    setNewCategoryColor(getRandomColor());
+    setShowAddCategory(true);
+  };
 
   const handleAddCategory = async () => {
     if (!newCategoryName.trim() || !newCategoryPrompt.trim()) {
-      setMessage({ type: "error", text: "Category name and prompt are required" });
+      setMessage({ type: "error", text: "Category name and prompt are required." });
       return;
     }
 
@@ -407,14 +631,10 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
         createsTasks: newCategoryCreatesTasks,
         color: newCategoryColor,
       });
-      setMessage({ type: "success", text: "Category added successfully!" });
-      setNewCategoryName("");
-      setNewCategoryPrompt("");
-      setNewCategoryCreatesTasks(false);
-      setNewCategoryColor(getRandomColor()); // Get a new random color for next category
-      setShowAddCategory(false);
+
+      setMessage({ type: "success", text: "Category added." });
+      resetNewCategoryDraft();
       await loadCategories();
-      // Emit event to notify other components
       await emit("categories-updated");
     } catch (error) {
       console.error("Failed to add category:", error);
@@ -423,7 +643,9 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
   };
 
   const handleUpdateCategory = async () => {
-    if (!editingCategory) return;
+    if (!editingCategory) {
+      return;
+    }
 
     try {
       await invoke("update_custom_category", {
@@ -433,10 +655,10 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
         createsTasks: editingCategory.creates_tasks,
         color: editingCategory.color,
       });
-      setMessage({ type: "success", text: "Category updated successfully!" });
+
+      setMessage({ type: "success", text: "Category updated." });
       setEditingCategory(null);
       await loadCategories();
-      // Emit event to notify other components
       await emit("categories-updated");
     } catch (error) {
       console.error("Failed to update category:", error);
@@ -453,15 +675,14 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
       onConfirm: async () => {
         try {
           await invoke("delete_custom_category", { id });
-          setMessage({ type: "success", text: "Category deleted successfully!" });
+          setMessage({ type: "success", text: "Category deleted." });
           await loadCategories();
-          // Emit event to notify other components
           await emit("categories-updated");
-          setConfirmDialog(prev => ({ ...prev, isOpen: false }));
+          setConfirmDialog((previous) => ({ ...previous, isOpen: false }));
         } catch (error) {
           console.error("Failed to delete category:", error);
           setMessage({ type: "error", text: `Failed to delete category: ${error}` });
-          setConfirmDialog(prev => ({ ...prev, isOpen: false }));
+          setConfirmDialog((previous) => ({ ...previous, isOpen: false }));
         }
       },
     });
@@ -471,25 +692,22 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
     setConfirmDialog({
       isOpen: true,
       title: "Clear All Data",
-      message: "WARNING: This will permanently delete ALL images and tasks from your database.\nThis action CANNOT be undone!\n\nAre you sure you want to continue?",
+      message: "This permanently deletes all images and tasks from your database.\nThis cannot be undone.\n\nDo you want to continue?",
       variant: "danger",
       onConfirm: () => {
-        // Show second confirmation
         setConfirmDialog({
           isOpen: true,
           title: "Final Warning",
-          message: "This is your final warning. All data will be permanently deleted.\n\nClick Delete to proceed with deletion.",
+          message: "This is your final warning. All stored images and tasks in the database will be removed.\n\nClick Delete to continue.",
           variant: "danger",
           onConfirm: async () => {
             setClearingData(true);
             setMessage(null);
-            setConfirmDialog(prev => ({ ...prev, isOpen: false }));
+            setConfirmDialog((previous) => ({ ...previous, isOpen: false }));
 
             try {
               await invoke("clear_all_data");
-              setMessage({ type: "success", text: "✅ All data has been cleared successfully!" });
-
-              // Emit event to refresh UI
+              setMessage({ type: "success", text: "All data has been cleared." });
               await emit("data-cleared");
             } catch (error) {
               console.error("Failed to clear data:", error);
@@ -503,618 +721,745 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
     });
   };
 
+  const userIdentifiersDirty = normalizeUserIdentifiers(userIdentifiers) !== savedUserIdentifiers;
+  const savedIdentifiersCount = savedUserIdentifiers ? savedUserIdentifiers.split("\n").length : 0;
+  const apiConfigured = Boolean(settings?.openai_api_key);
+  const activeModel = MODEL_OPTIONS.find((option) => option.value === selectedModel) || MODEL_OPTIONS[0];
+
+  // Keep section metadata centralized so new settings areas can be added without reshaping the shell.
+  const sections: SectionMeta[] = [
+    {
+      id: "ai",
+      title: "AI & Analysis",
+      description: "Model, API key, and task generation context.",
+    },
+    {
+      id: "capture",
+      title: "Capture & Storage",
+      description: "Watched folders, shortcut, and save location.",
+    },
+    {
+      id: "categories",
+      title: "Categories",
+      description: "Prompt-driven workflow categories and routing.",
+      badge: `${categories.length}`,
+    },
+    {
+      id: "support",
+      title: "Help",
+      description: "Onboarding and operational guidance.",
+    },
+    {
+      id: "advanced",
+      title: "Advanced",
+      description: "Dangerous operations and reset actions.",
+    },
+  ];
+
+  const renderAiSection = () => (
+    <div className="space-y-6">
+      <SectionHeader
+        eyebrow="Core setup"
+        title="AI & analysis"
+        description="Manage the model, API key, and the personal context used when Afterthought turns screenshots into tasks."
+      />
+
+      <SettingsCard
+        title="OpenAI connection"
+        description="Connect your OpenAI account to enable screenshot analysis."
+        action={<Pill tone={apiConfigured ? "success" : "warning"}>{apiConfigured ? "Connected" : "Not connected"}</Pill>}
+      >
+        <SettingsRow
+          title="API key"
+          description="Afterthought stores your key locally and only calls OpenAI when it processes screenshots."
+          noBorder
+        >
+          <div className="space-y-3">
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <input
+                type={showKey ? "text" : "password"}
+                id="apiKey"
+                value={apiKey}
+                onChange={(e) => setApiKey(e.target.value)}
+                placeholder="sk-..."
+                className="input flex-1"
+              />
+              <button
+                type="button"
+                onClick={() => setShowKey((previous) => !previous)}
+                className="btn-secondary whitespace-nowrap"
+                aria-label={showKey ? "Hide API key" : "Show API key"}
+              >
+                {showKey ? "Hide" : "Show"}
+              </button>
+            </div>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <button
+                type="button"
+                onClick={testApiKey}
+                disabled={validating || !apiKey.trim()}
+                className="btn-primary disabled:cursor-not-allowed disabled:opacity-50"
+                title="Validate your API key with OpenAI and save it if it works"
+              >
+                {validating ? "Testing connection..." : "Test and save key"}
+              </button>
+              <p className="text-xs leading-5 text-text-tertiary">
+                A successful test also saves the key.
+              </p>
+            </div>
+          </div>
+        </SettingsRow>
+      </SettingsCard>
+
+      <SettingsCard
+        title="Model selection"
+        description="Choose the default model used for OCR, categorization, summaries, and task extraction."
+      >
+        <SettingsRow
+          title="Default model"
+          description="Choose the model Afterthought uses for OCR, categorization, summaries, and task extraction."
+          noBorder
+        >
+          <div className="space-y-3">
+            <select
+              id="model"
+              value={selectedModel}
+              onChange={(e) => handleModelChange(e.target.value)}
+              className="input-select"
+            >
+              {MODEL_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}{option.badge ? ` (${option.badge})` : ""}
+                </option>
+              ))}
+            </select>
+
+            <div className="rounded-xl border border-border-subtle bg-bg-primary/70 p-4">
+              <p className="text-sm font-medium text-text-primary">{activeModel.label}</p>
+              <p className="mt-2 text-sm leading-6 text-text-secondary">
+                {MODEL_DESCRIPTIONS[selectedModel]}
+              </p>
+              <p className="mt-2 text-xs leading-5 text-text-tertiary">
+                Estimates vary with screenshot size, extracted text volume, and output length.
+              </p>
+            </div>
+          </div>
+        </SettingsRow>
+      </SettingsCard>
+
+      <SettingsCard
+        title="Task generation context"
+        description="Help Afterthought recognize references to you in screenshots."
+        action={
+          !userIdentifiersDirty && savedIdentifiersCount > 0 ? (
+            <Pill>{savedIdentifiersCount} saved</Pill>
+          ) : undefined
+        }
+      >
+        <SettingsRow
+          title="Your identifiers"
+          description="Add your names, emails, handles, or aliases so tasks produced from screenshots point at the right counterpart."
+          noBorder
+        >
+          <div className="space-y-3">
+            <textarea
+              id="userIdentifiers"
+              value={userIdentifiers}
+              onChange={(e) => setUserIdentifiers(e.target.value)}
+              placeholder={"Deepak\nDeepak Nayak\ndeepak@clearfeed.ai"}
+              rows={5}
+              className="input min-h-[132px] resize-y"
+            />
+
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="space-y-1 text-xs leading-5 text-text-tertiary">
+                <p>Add one identifier per line, or separate them with commas.</p>
+                <p>Optional, but useful for chat screenshots and request threads.</p>
+              </div>
+
+              {userIdentifiersDirty ? (
+                <div className="flex gap-2">
+                  <button type="button" onClick={handleResetUserIdentifiers} className="btn-secondary text-sm">
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSaveUserIdentifiers}
+                    disabled={savingUserIdentifiers}
+                    className="btn-primary text-sm disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {savingUserIdentifiers ? "Saving..." : "Save context"}
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          </div>
+        </SettingsRow>
+      </SettingsCard>
+    </div>
+  );
+
+  const renderCaptureSection = () => (
+    <div className="space-y-6">
+      <SectionHeader
+        eyebrow="Capture pipeline"
+        title="Capture & storage"
+        description="Manage where screenshots come from and where captures are saved."
+      />
+
+      <SettingsCard
+        title="Watched folders"
+        description="Choose the folders Afterthought monitors for new images."
+        action={
+          <button type="button" onClick={handleAddFolder} className="btn-secondary text-sm">
+            Add folder
+          </button>
+        }
+      >
+        <SettingsRow
+          title="Active sources"
+          description="Afterthought watches these locations for PNG, JPG, JPEG, BMP, GIF, and WebP files."
+          noBorder
+        >
+          <div className="space-y-3">
+            {watchedFolders.length > 0 ? (
+              watchedFolders.map((folder) => (
+                <div
+                  key={folder}
+                  className="flex flex-col gap-3 rounded-xl border border-border-subtle bg-bg-primary/70 p-4 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-text-primary">Watched folder</p>
+                    <p className="mt-1 truncate font-mono text-xs text-text-secondary" title={folder}>
+                      {folder}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveFolder(folder)}
+                    disabled={watchedFolders.length <= 1}
+                    className="btn-secondary text-sm text-error disabled:cursor-not-allowed disabled:opacity-40"
+                    title={watchedFolders.length <= 1 ? "At least one folder needs to stay watched" : "Remove folder"}
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))
+            ) : (
+              <div className="rounded-xl border border-dashed border-border bg-bg-primary/70 p-5 text-sm text-text-secondary">
+                No folders configured. Add a folder to start processing new images.
+              </div>
+            )}
+          </div>
+        </SettingsRow>
+      </SettingsCard>
+
+      <SettingsCard
+        title="Snipping tool"
+        description="Configure the built-in capture shortcut and its save location."
+      >
+        <SettingsRow
+          title="Keyboard shortcut"
+          description="Use a shortcut that is easy to remember and does not conflict with other desktop actions."
+          noBorder
+        >
+          {!editingShortcut ? (
+            <div className="space-y-3 rounded-xl border border-border-subtle bg-bg-primary/70 p-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <ShortcutPreview shortcut={snippingShortcut} />
+                <button type="button" onClick={startShortcutEdit} className="btn-secondary text-sm">
+                  Change
+                </button>
+              </div>
+              <p className="text-xs leading-5 text-text-tertiary">
+                Opens the snipping overlay. Drag to select a region, then release to capture. Press Esc to cancel.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3 rounded-xl border border-accent/30 bg-accent/5 p-4">
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <input
+                  type="text"
+                  value={newShortcut}
+                  onChange={(e) => setNewShortcut(e.target.value)}
+                  placeholder="e.g. Ctrl+Alt+S"
+                  className="input flex-1"
+                />
+                <button type="button" onClick={handleUpdateShortcut} className="btn-primary">
+                  Save
+                </button>
+                <button type="button" onClick={handleCancelShortcutEdit} className="btn-secondary">
+                  Cancel
+                </button>
+              </div>
+              {shortcutError && <p className="text-xs text-error">{shortcutError}</p>}
+              <p className="text-xs leading-5 text-text-tertiary">
+                Examples: Ctrl+Alt+S, Ctrl+Shift+X, Win+Shift+A.
+              </p>
+            </div>
+          )}
+        </SettingsRow>
+
+        <SettingsRow
+          title="Save location"
+          description="You can save snipping captures into a custom folder or route them through the first watched folder."
+        >
+          <div className="space-y-3 rounded-xl border border-border-subtle bg-bg-primary/70 p-4">
+            <div className="space-y-1">
+              <p className="text-sm font-medium text-text-primary">
+                {snippingFolder || "Using first watched folder"}
+              </p>
+              <p className="text-xs leading-5 text-text-tertiary">
+                {snippingFolder
+                  ? "Custom save location"
+                  : watchedFolders.length > 0
+                    ? `Fallback folder: ${watchedFolders[0]}`
+                    : "No watched folders configured yet."}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={handleSelectSnippingFolder} className="btn-secondary text-sm">
+                {snippingFolder ? "Change folder" : "Set custom folder"}
+              </button>
+              {snippingFolder && (
+                <button
+                  type="button"
+                  onClick={handleClearSnippingFolder}
+                  className="btn-secondary text-sm"
+                  title="Use the first watched folder instead"
+                >
+                  Use watched folder
+                </button>
+              )}
+            </div>
+          </div>
+        </SettingsRow>
+
+        <SettingsRow
+          title="Processing behavior"
+          description="Snipping captures follow the same AI pipeline as files detected in watched folders."
+        >
+          <div className="rounded-xl border border-info/20 bg-info-bg p-4 text-sm leading-6 text-text-secondary">
+            Snipping captures are automatically saved, picked up, and processed by AI after capture.
+          </div>
+        </SettingsRow>
+      </SettingsCard>
+    </div>
+  );
+
+  const renderCategoryForm = (mode: "new" | "edit") => {
+    if (mode === "new") {
+      return (
+        <div className="space-y-3 rounded-xl border border-accent/30 bg-accent/5 p-4">
+          <input
+            type="text"
+            value={newCategoryName}
+            onChange={(e) => setNewCategoryName(e.target.value)}
+            className="input text-sm"
+            placeholder="Category name, for example meetings"
+          />
+          <textarea
+            value={newCategoryPrompt}
+            onChange={(e) => setNewCategoryPrompt(e.target.value)}
+            className="input min-h-[108px] text-sm"
+            placeholder="Describe what this category includes and how the AI should treat it."
+          />
+          <ColorPicker label="Category color" value={newCategoryColor} onChange={setNewCategoryColor} />
+          <label className="flex items-center gap-2 text-sm text-text-secondary">
+            <input
+              type="checkbox"
+              checked={newCategoryCreatesTasks}
+              onChange={(e) => setNewCategoryCreatesTasks(e.target.checked)}
+              className="h-4 w-4"
+            />
+            Create tasks for this category
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={handleAddCategory} className="btn-primary text-sm">
+              Add category
+            </button>
+            <button type="button" onClick={resetNewCategoryDraft} className="btn-secondary text-sm">
+              Cancel
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    if (!editingCategory) {
+      return null;
+    }
+
+    return (
+      <div className="space-y-3 rounded-xl border border-accent/30 bg-accent/5 p-4">
+        <input
+          type="text"
+          value={editingCategory.name}
+          onChange={(e) => setEditingCategory({ ...editingCategory, name: e.target.value })}
+          className="input text-sm"
+          placeholder="Category name"
+          autoFocus
+        />
+        <textarea
+          value={editingCategory.prompt}
+          onChange={(e) => setEditingCategory({ ...editingCategory, prompt: e.target.value })}
+          className="input min-h-[108px] text-sm"
+          placeholder="Describe what this category includes..."
+        />
+        <ColorPicker
+          label="Category color"
+          value={editingCategory.color}
+          onChange={(color) => setEditingCategory({ ...editingCategory, color })}
+        />
+        <label className="flex items-center gap-2 text-sm text-text-secondary">
+          <input
+            type="checkbox"
+            checked={editingCategory.creates_tasks}
+            onChange={(e) => setEditingCategory({ ...editingCategory, creates_tasks: e.target.checked })}
+            className="h-4 w-4"
+          />
+          Create tasks for this category
+        </label>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={handleUpdateCategory} className="btn-primary text-sm">
+            Save changes
+          </button>
+          <button type="button" onClick={() => setEditingCategory(null)} className="btn-secondary text-sm">
+            Cancel
+          </button>
+        </div>
+      </div>
+    );
+  };
+
+  const renderCategoriesSection = () => (
+    <div className="space-y-6">
+      <SectionHeader
+        eyebrow="Workflow design"
+        title="Categories"
+        description="Create categories that help Afterthought organize screenshots and optionally create follow-up tasks."
+      />
+
+      <SettingsCard
+        title="Workflow categories"
+        description="Each category includes a name, a prompt, a color, and an optional task-creation rule."
+        action={
+          showAddCategory ? (
+            <button type="button" onClick={resetNewCategoryDraft} className="btn-secondary text-sm">
+              Close draft
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={beginAddCategory}
+              className="btn-secondary text-sm"
+            >
+              Add category
+            </button>
+          )
+        }
+      >
+        {showAddCategory && renderCategoryForm("new")}
+
+        <div className={cn("space-y-3", showAddCategory && "mt-4")}>
+          {categories.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-border bg-bg-primary/70 p-5 text-sm leading-6 text-text-secondary">
+              No custom categories yet. Add categories to organize screenshots around your workflow and optionally create follow-up tasks automatically.
+            </div>
+          ) : (
+            categories.map((category) => {
+              const isEditing = editingCategory?.id === category.id;
+
+              return (
+                <div key={category.id} className="rounded-xl border border-border-subtle bg-bg-primary/70 p-4">
+                  {isEditing ? (
+                    renderCategoryForm("edit")
+                  ) : (
+                    <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+                      <div className="min-w-0 flex-1 space-y-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className="h-3 w-3 rounded-full ring-1 ring-border-subtle"
+                            style={{ backgroundColor: category.color }}
+                            aria-hidden="true"
+                          />
+                          <p className="text-sm font-semibold capitalize text-text-primary">{category.name}</p>
+                          {category.creates_tasks && <Pill tone="success">Creates tasks</Pill>}
+                        </div>
+                        <p className="text-sm leading-6 text-text-secondary">{category.prompt}</p>
+                      </div>
+
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            resetNewCategoryDraft();
+                            setEditingCategory(category);
+                          }}
+                          className="btn-secondary text-sm"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteCategory(category.id)}
+                          className="btn-secondary text-sm text-error"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+      </SettingsCard>
+    </div>
+  );
+
+  const renderSupportSection = () => (
+    <div className="space-y-6">
+      <SectionHeader
+        eyebrow="Guidance"
+        title="Help"
+        description="Find product guidance and onboarding here."
+      />
+
+      <SettingsCard
+        title="How Afterthought works"
+        description="A quick overview of how images move through the product."
+      >
+        <div className="grid gap-3 md:grid-cols-3">
+          <div className="rounded-xl border border-border-subtle bg-bg-primary/70 p-4">
+            <p className="text-sm font-medium text-text-primary">1. Capture or drop files</p>
+            <p className="mt-2 text-sm leading-6 text-text-secondary">
+              Images arrive from watched folders or the snipping tool.
+            </p>
+          </div>
+          <div className="rounded-xl border border-border-subtle bg-bg-primary/70 p-4">
+            <p className="text-sm font-medium text-text-primary">2. AI processes the image</p>
+            <p className="mt-2 text-sm leading-6 text-text-secondary">
+              The selected model extracts text, suggests categories, and creates tasks when needed.
+            </p>
+          </div>
+          <div className="rounded-xl border border-border-subtle bg-bg-primary/70 p-4">
+            <p className="text-sm font-medium text-text-primary">3. You review the result</p>
+            <p className="mt-2 text-sm leading-6 text-text-secondary">
+              Everything stays traceable through the vault, categories, and task views.
+            </p>
+          </div>
+        </div>
+      </SettingsCard>
+
+      {onReplayOnboarding && (
+        <SettingsCard
+          title="Replay onboarding"
+          description="Useful if you want to revisit the guided tour after changing the app configuration."
+        >
+          <SettingsRow
+            title="Guided tour"
+            description="Replay the onboarding flow to revisit the main concepts and setup recommendations."
+            noBorder
+          >
+            <button
+              type="button"
+              onClick={() => {
+                onReplayOnboarding();
+                onClose();
+              }}
+              className="btn-secondary text-sm"
+            >
+              Replay onboarding
+            </button>
+          </SettingsRow>
+        </SettingsCard>
+      )}
+
+      <SettingsCard
+        title="Configuration notes"
+        description="Reference details about your current configuration."
+      >
+        <SettingsRow
+          title="Last updated"
+          description="Timestamp for the most recent settings change stored in the app."
+          noBorder
+        >
+          <Pill>{settings ? formatLocalDateTime(settings.updated_at) : "Loading..."}</Pill>
+        </SettingsRow>
+      </SettingsCard>
+    </div>
+  );
+
+  const renderAdvancedSection = () => (
+    <div className="space-y-6">
+      <SectionHeader
+        eyebrow="High risk"
+        title="Advanced"
+        description="High-impact actions that change or remove stored data."
+      />
+
+      <SettingsCard
+        title="Danger zone"
+        description="These actions are permanent and cannot be undone."
+        tone="danger"
+      >
+        <SettingsRow
+          title="Clear all data"
+          description="Permanently delete all images and tasks from the database. This does not remove the original image files from your computer."
+          noBorder
+        >
+          <div className="rounded-xl border border-error/20 bg-bg-primary/70 p-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="space-y-1">
+                <p className="text-sm font-medium text-text-primary">Delete screenshots and tasks</p>
+                <p className="text-xs leading-5 text-text-secondary">
+                  Use this only when you want to wipe the processed history and start over.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleClearAllData}
+                disabled={clearingData}
+                className="btn-secondary whitespace-nowrap border-error/30 bg-error/10 text-error hover:bg-error/20 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {clearingData ? "Clearing..." : "Clear all data"}
+              </button>
+            </div>
+          </div>
+        </SettingsRow>
+      </SettingsCard>
+    </div>
+  );
+
+  const renderActiveSection = () => {
+    switch (activeSection) {
+      case "ai":
+        return renderAiSection();
+      case "capture":
+        return renderCaptureSection();
+      case "categories":
+        return renderCategoriesSection();
+      case "support":
+        return renderSupportSection();
+      case "advanced":
+        return renderAdvancedSection();
+      default:
+        return null;
+    }
+  };
+
   return (
     <div
-      className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 backdrop-blur-sm sm:p-4"
       onClick={onClose}
     >
       <div
-        className="bg-bg-elevated border border-border-emphasis rounded-2xl shadow-modal max-w-2xl w-full mx-4 max-h-[90vh] overflow-hidden flex flex-col"
+        className="flex h-[min(92vh,880px)] w-full max-w-6xl flex-col overflow-hidden rounded-[28px] border border-border-emphasis bg-bg-elevated shadow-modal"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
-        <div className="border-b border-border-subtle px-6 py-4 flex items-center justify-between">
-          <h2 className="text-xl font-semibold text-text-primary">Settings</h2>
-          <button
-            onClick={onClose}
-            className="text-text-tertiary hover:text-text-primary text-2xl leading-none transition-colors"
-          >
-            ×
-          </button>
+        <div className="border-b border-border-subtle px-5 py-4 lg:px-6">
+          <div className="flex items-start justify-between gap-4">
+            <div className="space-y-1">
+              <h1 className="text-xl font-semibold tracking-tight text-text-primary">Settings</h1>
+              <p className="max-w-2xl text-sm leading-6 text-text-secondary">
+                Manage AI, capture behavior, categories, and app preferences.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="btn-ghost flex h-10 w-10 items-center justify-center rounded-full border border-border-subtle text-lg text-text-secondary hover:text-text-primary"
+              aria-label="Close settings"
+            >
+              ×
+            </button>
+          </div>
         </div>
 
-        {/* Status Message - Sticky at top */}
         {message && (
-          <div className="sticky top-0 z-10 px-6 pt-4">
+          <div className="border-b border-border-subtle px-5 py-3 lg:px-6">
             <div
-              className={`p-4 rounded-lg border shadow-lg ${
+              className={cn(
+                "rounded-xl border px-4 py-3 text-sm",
                 message.type === "success"
-                  ? "bg-success-bg border-success/20 text-success"
-                  : "bg-error-bg border-error/20 text-error"
-              }`}
+                  ? "border-success/20 bg-success-bg text-success"
+                  : "border-error/20 bg-error-bg text-error",
+              )}
             >
               {message.text}
             </div>
           </div>
         )}
 
-        {/* Content (scrollable) */}
-        <div className="flex-1 overflow-y-auto px-6 py-4 space-y-6">
-          {/* API Key Section */}
-          <div>
-            <h3 className="text-lg font-medium text-text-primary mb-4">OpenAI API Configuration</h3>
-
+        <div className="grid min-h-0 flex-1 overflow-hidden lg:grid-cols-[260px_minmax(0,1fr)]">
+          <aside className="min-h-0 overflow-y-auto border-b border-border-subtle bg-bg-secondary/60 p-4 lg:border-b-0 lg:border-r lg:p-5">
             <div className="space-y-4">
-              <div>
-                <label htmlFor="apiKey" className="block text-sm font-medium text-text-secondary mb-2">
-                  OpenAI API Key
-                </label>
-                <div className="flex gap-2">
-                  <div className="flex-1 relative">
-                    <input
-                      type={showKey ? "text" : "password"}
-                      id="apiKey"
-                      value={apiKey}
-                      onChange={(e) => setApiKey(e.target.value)}
-                      placeholder="sk-..."
-                      className="input"
-                    />
-                  </div>
-                  <button
-                    onClick={() => setShowKey(!showKey)}
-                    className="btn-secondary"
-                    title={showKey ? "Hide" : "Show"}
-                  >
-                    {showKey ? "👁️" : "👁️‍🗨️"}
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex gap-2">
-                <button
-                  onClick={testApiKey}
-                  disabled={validating || !apiKey.trim()}
-                  className="btn-primary disabled:opacity-50 disabled:cursor-not-allowed"
-                  title="Test your API key by making a real call to OpenAI and save if valid"
-                >
-                  {validating ? "Testing with OpenAI..." : "🔑 Test & Save API Key"}
-                </button>
-              </div>
-
-              {/* Model Selection */}
-              <div>
-                <label htmlFor="model" className="block text-sm font-medium text-text-secondary mb-2">
-                  AI Model
-                </label>
-                <select
-                  id="model"
-                  value={selectedModel}
-                  onChange={(e) => handleModelChange(e.target.value)}
-                  className="input-select"
-                >
-                  <option value="gpt-5.4-nano">GPT-5.4 Nano (Recommended)</option>
-                  <option value="gpt-5.4-mini">GPT-5.4 Mini</option>
-                  <option value="gpt-4o-mini">GPT-4o Mini</option>
-                  <option value="gpt-4.1-mini">GPT-4.1 Mini</option>
-                </select>
-                <p className="text-xs text-text-tertiary mt-2">
-                  {selectedModel === "gpt-5.4-nano" && "Best fit for this app: OpenAI's latest cheapest GPT-5.4-class model for simple, high-volume vision tasks. $0.20/1M input, $1.25/1M output."}
-                  {selectedModel === "gpt-5.4-mini" && "Use this if your screenshots are messier or need stronger reasoning for summaries and task extraction. $0.75/1M input, $4.50/1M output."}
-                  {selectedModel === "gpt-4o-mini" && "Older low-cost fallback if you want to stay on the 4o family."}
-                  {selectedModel === "gpt-4.1-mini" && "Older mini fallback with solid multimodal performance and lower cost than GPT-5.4 Mini."}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Info Section */}
-          <div className="bg-info-bg border border-info/20 rounded-lg p-4">
-            <h4 className="text-sm font-medium text-info mb-2">How it works</h4>
-            <ul className="text-sm text-text-secondary space-y-1 list-disc list-inside">
-              <li>Your API key is stored securely on your device</li>
-              <li>`GPT-5.4 Nano` is the recommended default for screenshot OCR, categorization, and single-task extraction</li>
-              <li>Switch to `GPT-5.4 Mini` if you want stronger reasoning on harder screenshots</li>
-              <li>Cost depends on screenshot size and output length, not just model choice</li>
-              <li>Processing usually completes within a few seconds per image</li>
-            </ul>
-          </div>
-
-          <div className="pt-4 border-t border-border-subtle">
-            <div className="flex items-center justify-between gap-3 mb-3">
-              <div>
-                <h3 className="text-lg font-medium text-text-primary">Task Generation Context</h3>
-                <p className="text-xs text-text-tertiary mt-1">
-                  Add your names, emails, or handles so task titles mention the right counterpart.
-                </p>
-              </div>
-              {!userIdentifiersDirty && savedIdentifiersCount > 0 && (
-                <span className="text-xs text-text-secondary bg-bg-tertiary border border-border-subtle rounded-full px-2.5 py-1 whitespace-nowrap">
-                  {savedIdentifiersCount} saved
-                </span>
-              )}
-            </div>
-
-            <div className="bg-bg-tertiary border border-border-subtle rounded-lg p-4">
-              <label htmlFor="userIdentifiers" className="block text-sm font-medium text-text-secondary mb-2">
-                Your identifiers
-              </label>
-              <textarea
-                id="userIdentifiers"
-                value={userIdentifiers}
-                onChange={(e) => setUserIdentifiers(e.target.value)}
-                placeholder={"Deepak\nDeepak Nayak\ndeepak@clearfeed.ai"}
-                rows={1}
-                className="input min-h-[44px]"
-              />
-              <div className="mt-2 flex items-center justify-between gap-3">
-                <details className="text-xs text-text-tertiary">
-                  <summary className="cursor-pointer select-none hover:text-text-secondary">
-                    What should go here?
-                  </summary>
-                  <p className="mt-2 leading-relaxed">
-                    Add one identifier per line, or separate them with commas. Include display names, email addresses, Slack names, or other aliases that may refer to you in screenshots.
-                  </p>
-                </details>
-                {userIdentifiersDirty && (
-                  <div className="flex gap-2">
+              <nav className="grid gap-2 sm:grid-cols-2 lg:grid-cols-1" aria-label="Settings sections">
+                {sections.map((section) => {
+                  const isActive = section.id === activeSection;
+                  return (
                     <button
-                      onClick={handleResetUserIdentifiers}
-                      className="btn-secondary text-sm"
+                      key={section.id}
+                      type="button"
+                      onClick={() => setActiveSection(section.id)}
+                      className={cn(
+                        "rounded-2xl border p-4 text-left transition-all",
+                        isActive
+                          ? "border-accent bg-accent/10 text-text-primary shadow-card"
+                          : "border-border-subtle bg-bg-primary/60 text-text-secondary hover:border-border hover:bg-bg-primary",
+                      )}
+                      aria-pressed={isActive}
                     >
-                      Cancel
-                    </button>
-                    <button
-                      onClick={handleSaveUserIdentifiers}
-                      disabled={savingUserIdentifiers}
-                      className="btn-primary text-sm disabled:opacity-50 disabled:cursor-not-allowed"
-                    >
-                      {savingUserIdentifiers ? "Saving..." : "Save Context"}
-                    </button>
-                  </div>
-                )}
-              </div>
-              {!userIdentifiersDirty && savedIdentifiersCount === 0 && (
-                <p className="text-xs text-text-tertiary mt-2">
-                  Optional, but useful for chat screenshots and request threads.
-                </p>
-              )}
-            </div>
-          </div>
-
-          {/* Snipping Tool Section */}
-          <div className="pt-4 border-t border-border-subtle">
-            <h3 className="text-lg font-medium text-text-primary mb-4">Snipping Tool</h3>
-            <p className="text-sm text-text-tertiary mb-4">
-              Capture custom screen regions on-demand using the built-in snipping tool.
-            </p>
-
-            {/* Shortcut Configuration */}
-            <div className="mb-4">
-              <label className="block text-sm font-medium text-text-secondary mb-2">
-                Keyboard Shortcut
-              </label>
-
-              {!editingShortcut ? (
-                <div className="bg-bg-tertiary border border-border-subtle rounded-lg p-4">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      {snippingShortcut.split('+').map((key, index) => (
-                        <span key={index} className="flex items-center gap-2">
-                          {index > 0 && <span className="text-text-tertiary">+</span>}
-                          <kbd className="px-2 py-1 text-xs font-semibold text-text-primary bg-bg-primary border border-border-subtle rounded">
-                            {key.trim()}
-                          </kbd>
-                        </span>
-                      ))}
-                    </div>
-                    <button
-                      onClick={() => {
-                        setEditingShortcut(true);
-                        setNewShortcut(snippingShortcut);
-                      }}
-                      className="btn-secondary text-xs"
-                    >
-                      Change
-                    </button>
-                  </div>
-                  <p className="text-xs text-text-tertiary mt-2">
-                    Opens the snipping overlay. Drag to select a region, then release to capture. Press ESC to cancel.
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={newShortcut}
-                      onChange={(e) => setNewShortcut(e.target.value)}
-                      placeholder="e.g., Ctrl+Alt+S"
-                      className="input flex-1"
-                    />
-                    <button
-                      onClick={handleUpdateShortcut}
-                      className="btn-primary"
-                    >
-                      Save
-                    </button>
-                    <button
-                      onClick={handleCancelShortcutEdit}
-                      className="btn-secondary"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                  {shortcutError && (
-                    <p className="text-xs text-error">{shortcutError}</p>
-                  )}
-                  <p className="text-xs text-text-tertiary">
-                    Examples: Ctrl+Alt+S, Ctrl+Shift+X, Win+Shift+A
-                  </p>
-                </div>
-              )}
-            </div>
-
-            {/* Snipping Folder Configuration */}
-            <div className="mb-4">
-              <label className="block text-sm font-medium text-text-secondary mb-2">
-                Save Location
-              </label>
-
-              <div className="bg-bg-tertiary border border-border-subtle rounded-lg p-4">
-                <div className="flex items-center justify-between mb-2">
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm text-text-primary truncate">
-                      {snippingFolder || "Using first watched folder"}
-                    </p>
-                    {snippingFolder && (
-                      <p className="text-xs text-text-tertiary mt-1">Custom snipping folder</p>
-                    )}
-                    {!snippingFolder && (
-                      <p className="text-xs text-text-tertiary mt-1">
-                        {watchedFolders.length > 0 ? watchedFolders[0] : "No watched folders configured"}
-                      </p>
-                    )}
-                  </div>
-                  <div className="flex gap-2 ml-4">
-                    <button
-                      onClick={handleSelectSnippingFolder}
-                      className="btn-secondary text-xs whitespace-nowrap"
-                    >
-                      {snippingFolder ? "Change" : "Set Custom"}
-                    </button>
-                    {snippingFolder && (
-                      <button
-                        onClick={handleClearSnippingFolder}
-                        className="btn-secondary text-xs"
-                        title="Use first watched folder instead"
-                      >
-                        Clear
-                      </button>
-                    )}
-                  </div>
-                </div>
-                <p className="text-xs text-text-tertiary">
-                  Choose a specific folder for snipping tool captures, or leave unset to use your first watched folder.
-                </p>
-              </div>
-            </div>
-
-            <div className="bg-info-bg border border-info/20 rounded-lg p-3">
-              <p className="text-xs text-text-secondary">
-                💡 Screenshots captured with the snipping tool are automatically saved and processed by AI.
-              </p>
-            </div>
-          </div>
-
-          {/* Help & Getting Started */}
-          {onReplayOnboarding && (
-            <div className="pt-4 border-t border-border-subtle">
-              <h3 className="text-lg font-medium text-text-primary mb-4">Help & Getting Started</h3>
-              <p className="text-sm text-text-tertiary mb-4">
-                Need a refresher? Replay the onboarding guide to learn about Afterthought's features and how to use them.
-              </p>
-              <button
-                onClick={() => {
-                  onReplayOnboarding();
-                  onClose();
-                }}
-                className="btn-secondary text-sm w-full flex items-center justify-center gap-2"
-              >
-                <svg className="w-4 h-4" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                  <path d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-                </svg>
-                Replay Onboarding Guide
-              </button>
-            </div>
-          )}
-
-          {/* Watched Folders Section */}
-          <div className="pt-4 border-t border-border-subtle">
-            <h3 className="text-lg font-medium text-text-primary mb-4">Watched Folders</h3>
-            <p className="text-sm text-text-tertiary mb-4">
-              Manage folders to monitor for new images. The app automatically detects and processes image files (PNG, JPG, JPEG, BMP, GIF, WebP) from these locations. You can add multiple folders and remove any folder, including the default one.
-            </p>
-
-            {/* Folders List */}
-            {watchedFolders.length > 0 ? (
-              <div className="space-y-2 mb-4">
-                {watchedFolders.map((folder, index) => (
-                  <div
-                    key={index}
-                    className="group flex items-center justify-between gap-3 p-3 border border-border-subtle rounded-lg bg-bg-tertiary hover:bg-bg-secondary hover:border-border transition-all"
-                  >
-                    <div className="flex items-center gap-3 flex-1 min-w-0">
-                      <svg className="w-5 h-5 text-text-tertiary flex-shrink-0" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                        <path d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"></path>
-                      </svg>
-                      <span className="text-sm text-text-secondary truncate font-mono" title={folder}>
-                        {folder}
-                      </span>
-                    </div>
-                    <button
-                      onClick={() => handleRemoveFolder(folder)}
-                      disabled={watchedFolders.length <= 1}
-                      className="p-1.5 hover:bg-error/10 rounded transition-colors text-text-tertiary hover:text-error flex-shrink-0 opacity-0 group-hover:opacity-100 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-text-tertiary"
-                      title={watchedFolders.length <= 1 ? "At least one folder needs to be watched" : "Remove folder"}
-                    >
-                      <svg className="w-4 h-4" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                        <path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
-                      </svg>
-                    </button>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="mb-4 p-4 border border-border-subtle rounded-lg bg-bg-tertiary text-center">
-                <p className="text-sm text-text-tertiary">
-                  No folders configured. Add a folder to start watching for images.
-                </p>
-              </div>
-            )}
-
-            {/* Add Folder Button */}
-            <button
-              onClick={handleAddFolder}
-              className="btn-secondary text-sm w-full flex items-center justify-center gap-2"
-            >
-              <svg className="w-4 h-4" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                <path d="M12 4v16m8-8H4"></path>
-              </svg>
-              Add Folder to Watch
-            </button>
-          </div>
-
-          {/* Custom Categories Section */}
-          <div className="pt-4 border-t border-border-subtle">
-            <h3 className="text-lg font-medium text-text-primary mb-4">Custom Categories</h3>
-            <p className="text-sm text-text-tertiary mb-4">
-              Organize images to match your workflow. Write detailed prompts to help AI understand each category, then enable automatic task creation for items that need follow-up.
-            </p>
-
-            {/* Categories List */}
-            <div className="space-y-2 mb-4">
-              {categories.map((category) => (
-                <div
-                  key={category.id}
-                  className="group border border-border-subtle rounded-lg p-3 bg-bg-tertiary hover:bg-bg-secondary hover:border-border transition-all"
-                >
-                  {editingCategory?.id === category.id ? (
-                    // Edit mode
-                    <div className="space-y-3">
-                      <input
-                        type="text"
-                        value={editingCategory.name}
-                        onChange={(e) =>
-                          setEditingCategory({ ...editingCategory, name: e.target.value })
-                        }
-                        className="input text-sm"
-                        placeholder="Category name"
-                        autoFocus
-                      />
-                      <textarea
-                        value={editingCategory.prompt}
-                        onChange={(e) =>
-                          setEditingCategory({ ...editingCategory, prompt: e.target.value })
-                        }
-                        className="input text-sm min-h-[60px]"
-                        placeholder="Prompt describing this category..."
-                      />
-                      <ColorPicker
-                        label="Category Color"
-                        value={editingCategory.color}
-                        onChange={(color) =>
-                          setEditingCategory({ ...editingCategory, color })
-                        }
-                      />
-                      <label className="flex items-center gap-2 text-sm cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={editingCategory.creates_tasks}
-                          onChange={(e) =>
-                            setEditingCategory({
-                              ...editingCategory,
-                              creates_tasks: e.target.checked,
-                            })
-                          }
-                          className="w-4 h-4 cursor-pointer"
-                        />
-                        <span className="text-text-secondary">Create tasks for this category</span>
-                      </label>
-                      <div className="flex gap-2">
-                        <button onClick={handleUpdateCategory} className="btn-primary text-sm flex-1">
-                          Save Changes
-                        </button>
-                        <button
-                          onClick={() => setEditingCategory(null)}
-                          className="btn-secondary text-sm"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    // View mode
-                    <div className="flex items-start justify-between gap-3">
-                      <div
-                        className="flex-1 cursor-pointer"
-                        onClick={() => setEditingCategory(category)}
-                        title="Click to edit"
-                      >
-                        <div className="flex items-center gap-2 mb-1">
-                          <div
-                            className="w-3 h-3 rounded-full flex-shrink-0 ring-1 ring-border-subtle"
-                            style={{ backgroundColor: category.color }}
-                            title="Category color"
-                          />
-                          <span className="font-medium text-text-primary capitalize text-sm">
-                            {category.name}
-                          </span>
-                          {category.creates_tasks && (
-                            <span className="px-2 py-0.5 text-[10px] rounded-full bg-success/10 text-success border border-success/20 font-medium">
-                              Creates Tasks
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="space-y-2">
+                          <div className="flex items-center gap-2 text-sm font-medium">
+                            <span className={cn(isActive ? "text-accent" : "text-text-tertiary")}>
+                              <NavIcon id={section.id} />
                             </span>
-                          )}
+                            <span>{section.title}</span>
+                          </div>
+                          <p className={cn("text-xs leading-5", isActive ? "text-text-secondary" : "text-text-tertiary")}>
+                            {section.description}
+                          </p>
                         </div>
-                        <p className="text-xs text-text-secondary leading-relaxed pl-5">{category.prompt}</p>
+                        {section.badge && (
+                          <span
+                            className={cn(
+                              "rounded-full border px-2 py-1 text-[11px] font-medium",
+                              isActive
+                                ? "border-accent/30 bg-bg-primary/60 text-text-primary"
+                                : "border-border-subtle bg-bg-secondary text-text-tertiary",
+                            )}
+                          >
+                            {section.badge}
+                          </span>
+                        )}
                       </div>
-
-                      {/* Actions - visible on hover */}
-                      <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setEditingCategory(category);
-                          }}
-                          className="p-1.5 hover:bg-bg-elevated rounded transition-colors text-text-tertiary hover:text-accent"
-                          title="Edit category"
-                        >
-                          <svg className="w-4 h-4" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                            <path d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path>
-                          </svg>
-                        </button>
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleDeleteCategory(category.id);
-                          }}
-                          className="p-1.5 hover:bg-error/10 rounded transition-colors text-text-tertiary hover:text-error"
-                          title="Delete category"
-                        >
-                          <svg className="w-4 h-4" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                            <path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
-                          </svg>
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              ))}
+                    </button>
+                  );
+                })}
+              </nav>
             </div>
+          </aside>
 
-            {/* Add New Category */}
-            {showAddCategory ? (
-              <div className="border border-border-emphasis rounded-lg p-3 bg-bg-secondary space-y-3">
-                <input
-                  type="text"
-                  value={newCategoryName}
-                  onChange={(e) => setNewCategoryName(e.target.value)}
-                  className="input text-sm"
-                  placeholder="Category name (e.g., 'meetings', 'receipts')"
-                />
-                <textarea
-                  value={newCategoryPrompt}
-                  onChange={(e) => setNewCategoryPrompt(e.target.value)}
-                  className="input text-sm min-h-[60px]"
-                  placeholder="Describe what this category includes..."
-                />
-                <ColorPicker
-                  label="Category Color"
-                  value={newCategoryColor}
-                  onChange={setNewCategoryColor}
-                />
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={newCategoryCreatesTasks}
-                    onChange={(e) => setNewCategoryCreatesTasks(e.target.checked)}
-                    className="w-4 h-4"
-                  />
-                  <span className="text-text-secondary">Create tasks for this category</span>
-                </label>
-                <div className="flex gap-2">
-                  <button onClick={handleAddCategory} className="btn-primary text-xs">
-                    Add Category
-                  </button>
-                  <button
-                    onClick={() => {
-                      setShowAddCategory(false);
-                      setNewCategoryName("");
-                      setNewCategoryPrompt("");
-                      setNewCategoryCreatesTasks(false);
-                      setNewCategoryColor(getRandomColor());
-                    }}
-                    className="btn-secondary text-xs"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <button
-                onClick={() => setShowAddCategory(true)}
-                className="btn-secondary text-sm w-full"
-              >
-                + Add Custom Category
-              </button>
-            )}
+          <div ref={contentRef} className="min-h-0 overflow-y-auto px-5 py-5 pb-8 lg:px-6 lg:py-6 lg:pb-10">
+            {renderActiveSection()}
           </div>
-
-          {/* Danger Zone */}
-          <div className="pt-4 border-t border-border-subtle">
-            <h3 className="text-lg font-medium text-error mb-2">⚠️ Danger Zone</h3>
-            <p className="text-sm text-text-tertiary mb-4">
-              These actions are permanent and cannot be undone.
-            </p>
-
-            <div className="border border-error/30 rounded-lg p-4 bg-error-bg/20">
-              <div className="flex items-start justify-between gap-4">
-                <div className="flex-1">
-                  <h4 className="text-sm font-medium text-text-primary mb-1">Clear All Data</h4>
-                  <p className="text-xs text-text-secondary">
-                    Permanently delete all images and tasks from the database. This will not delete the actual image files from your computer.
-                  </p>
-                </div>
-                <button
-                  onClick={handleClearAllData}
-                  disabled={clearingData}
-                  className="btn-secondary bg-error/10 hover:bg-error/20 text-error border-error/30 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
-                >
-                  {clearingData ? "Clearing..." : "Clear All Data"}
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Current Settings Info */}
-          {settings && (
-            <div className="text-xs text-text-tertiary pt-4 border-t border-border-subtle">
-              <p>Last updated: {new Date(settings.updated_at).toLocaleString()}</p>
-            </div>
-          )}
         </div>
 
-        {/* Footer - Just Close button */}
-        <div className="border-t border-border-subtle px-6 py-4 flex justify-end">
-          <button
-            onClick={onClose}
-            className="btn-secondary"
-          >
+        <div className="flex flex-col gap-3 border-t border-border-subtle px-5 py-4 sm:flex-row sm:items-center sm:justify-between lg:px-6">
+          <p className="text-xs text-text-tertiary">
+            {settings ? `Last updated ${formatLocalDateTime(settings.updated_at)}` : "Loading settings..."}
+          </p>
+          <button type="button" onClick={onClose} className="btn-secondary self-start sm:self-auto">
             Close
           </button>
         </div>
       </div>
 
-      {/* Confirm Dialog */}
       <ConfirmDialog
         isOpen={confirmDialog.isOpen}
         title={confirmDialog.title}
@@ -1122,7 +1467,7 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
         confirmText="Delete"
         cancelText="Cancel"
         onConfirm={confirmDialog.onConfirm}
-        onCancel={() => setConfirmDialog(prev => ({ ...prev, isOpen: false }))}
+        onCancel={() => setConfirmDialog((previous) => ({ ...previous, isOpen: false }))}
         variant={confirmDialog.variant || "default"}
         type="confirm"
       />

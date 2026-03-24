@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
+import { formatLocalDate, formatLocalTime, parseAppDate } from "../utils/dateUtils";
 
 interface Screenshot {
   id: string;
@@ -208,9 +209,9 @@ function Search({ onClose, onSelectScreenshot }: SearchProps) {
     if (!dueDate) return null;
 
     try {
-      const date = new Date(dueDate);
+      const parsedDueDate = parseAppDate(dueDate);
       const now = new Date();
-      const diffTime = date.getTime() - now.getTime();
+      const diffTime = parsedDueDate.getTime() - now.getTime();
       const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
 
       if (diffDays < 0) return { text: "Overdue", color: "text-error" };
@@ -219,7 +220,7 @@ function Search({ onClose, onSelectScreenshot }: SearchProps) {
       if (diffDays <= 7) return { text: `${diffDays}d`, color: "text-info" };
 
       return {
-        text: date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+        text: formatLocalDate(dueDate, { month: 'short', day: 'numeric' }),
         color: "text-text-tertiary"
       };
     } catch {
@@ -499,8 +500,8 @@ function Search({ onClose, onSelectScreenshot }: SearchProps) {
                   ) : (
                     <>
                       <p className="text-xs text-text-tertiary mb-2">
-                        {new Date(screenshot.taken_at).toLocaleDateString()} •{" "}
-                        {new Date(screenshot.taken_at).toLocaleTimeString()}
+                        {formatLocalDate(screenshot.taken_at)} •{" "}
+                        {formatLocalTime(screenshot.taken_at)}
                       </p>
                       {screenshot.extracted_text && (
                         <p className="text-sm text-text-secondary line-clamp-2">

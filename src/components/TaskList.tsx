@@ -5,7 +5,7 @@ import UnifiedDetail from "./UnifiedDetail";
 import TaskForm from "./TaskForm";
 import ConfirmDialog from "./ConfirmDialog";
 import { linkifyText } from "../utils/linkify";
-import { formatHumanFriendlyDate } from "../utils/dateUtils";
+import { formatHumanFriendlyDate, formatLocalDateTime } from "../utils/dateUtils";
 import { Task, CustomCategory, FilterType, SortType, ViewMode } from "../types";
 import {
   TASKS_PER_PAGE_NORMAL,
@@ -856,7 +856,7 @@ export default function TaskList() {
                       )}
 
                       {task.reminder_at && !task.reminder_sent && !taskOverdue && !taskToday && (
-                        <span className={`flex items-center gap-1 ${viewMode === 'compact' ? 'px-1.5 py-0.5' : 'px-2 py-0.5'} bg-accent/10 text-accent rounded border border-accent/30`} title={`Reminder: ${new Date(task.reminder_at).toLocaleString()}`}>
+                        <span className={`flex items-center gap-1 ${viewMode === 'compact' ? 'px-1.5 py-0.5' : 'px-2 py-0.5'} bg-accent/10 text-accent rounded border border-accent/30`} title={`Reminder: ${formatLocalDateTime(task.reminder_at)}`}>
                           <span>🔔</span>
                           <span className="font-medium">{formatReminderDisplay(task.reminder_at)}</span>
                         </span>

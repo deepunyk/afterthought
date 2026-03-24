@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import DateTimePicker from "./DateTimePicker";
+import { parseAppDate } from "../utils/dateUtils";
 
 interface ReminderInputProps {
   value: string | null;
@@ -12,7 +13,7 @@ export default function ReminderInput({ value, onChange }: ReminderInputProps) {
   // Parse existing value when component mounts or value changes
   useEffect(() => {
     if (value) {
-      setSelectedDate(new Date(value));
+      setSelectedDate(parseAppDate(value));
     } else {
       setSelectedDate(null);
     }

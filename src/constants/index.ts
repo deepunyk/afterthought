@@ -73,6 +73,7 @@ export const EVENTS = {
 // Local storage keys
 export const STORAGE_KEYS = {
   TASK_VIEW_MODE: "taskViewMode",
+  TASK_SORT_BY: "taskSortBy",
 } as const;
 
 // UI constraints

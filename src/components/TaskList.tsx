@@ -1,10 +1,11 @@
-import { Suspense, lazy, useEffect, useState, useCallback, useRef } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import ConfirmDialog from "./ConfirmDialog";
+import DropdownSelect from "./DropdownSelect";
 import ModalLoadingFallback from "./ModalLoadingFallback";
 import { linkifyText } from "../utils/linkify";
-import { formatHumanFriendlyDate, formatLocalDateTime } from "../utils/dateUtils";
+import { formatHumanFriendlyDate, formatLocalDate } from "../utils/dateUtils";
 import { Task, CustomCategory, FilterType, SortType, ViewMode } from "../types";
 import {
   TASKS_PER_PAGE_NORMAL,
@@ -28,11 +29,23 @@ import { getCategoryByName, getCategoryStyles } from "../utils/categoryHelpers";
 const UnifiedDetail = lazy(() => import("./UnifiedDetail"));
 const TaskForm = lazy(() => import("./TaskForm"));
 
+const SORT_OPTIONS: Array<{ value: SortType; label: string }> = [
+  { value: "created", label: "Recent" },
+  { value: "priority", label: "Priority" },
+  { value: "due_date", label: "Due date" },
+  { value: "reminder", label: "Reminder" },
+];
+
 export default function TaskList() {
-  const [allTasks, setAllTasks] = useState<Task[]>([]); // For accurate counts
+  const [allTasks, setAllTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<FilterType>("pending");
-  const [sortBy, setSortBy] = useState<SortType>("created");
+  const [sortBy, setSortBy] = useState<SortType>(() => {
+    const saved = localStorage.getItem(STORAGE_KEYS.TASK_SORT_BY);
+    return SORT_OPTIONS.some((option) => option.value === saved)
+      ? (saved as SortType)
+      : "created";
+  });
   const [selectedTasks, setSelectedTasks] = useState<Set<string>>(new Set());
   const [bulkSelectMode, setBulkSelectMode] = useState(false);
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
@@ -47,13 +60,10 @@ export default function TaskList() {
       initialMode === "compact" ? TASKS_PER_PAGE_COMPACT : TASKS_PER_PAGE_NORMAL;
     return initialBatchSize * 2;
   });
-  const [showTasksTooltip, setShowTasksTooltip] = useState(false);
   const [showTaskForm, setShowTaskForm] = useState(false);
   const [categories, setCategories] = useState<CustomCategory[]>([]);
   const [focusedTaskIndex, setFocusedTaskIndex] = useState<number>(-1);
-  const [hoveredTaskId, setHoveredTaskId] = useState<string | null>(null);
   const [completingTaskIds, setCompletingTaskIds] = useState<Set<string>>(new Set());
-  const [checkboxTooltipId, setCheckboxTooltipId] = useState<string | null>(null);
   const taskRefs = useRef<Map<number, HTMLDivElement>>(new Map());
 
   // Confirm dialog state
@@ -112,6 +122,10 @@ export default function TaskList() {
     setVisibleTaskCount(taskBatchSize * 2);
     setFocusedTaskIndex(-1);
   }, [filter, sortBy, taskBatchSize]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.TASK_SORT_BY, sortBy);
+  }, [sortBy]);
 
   useEffect(() => {
     setVisibleTaskCount((prev) => Math.min(Math.max(prev, taskBatchSize * 2), Math.max(sortedTasks.length, taskBatchSize * 2)));
@@ -409,46 +423,39 @@ export default function TaskList() {
   const todayCount = allTasks.filter((t) => t.status !== "done" && isToday(t.due_date)).length;
   const overdueCount = allTasks.filter((t) => isOverdue(t)).length;
   const remainingTaskCount = Math.max(sortedTasks.length - tasks.length, 0);
+  const filterOptions: Array<{
+    value: FilterType;
+    label: string;
+    count: number;
+    tone: "default" | "info" | "error";
+  }> = [
+    { value: "all", label: "All", count: allTasks.length, tone: "default" },
+    { value: "pending", label: "Open", count: pendingCount, tone: "default" },
+    ...(todayCount > 0
+      ? [{ value: "today" as const, label: "Today", count: todayCount, tone: "info" as const }]
+      : []),
+    ...(overdueCount > 0
+      ? [{ value: "overdue" as const, label: "Overdue", count: overdueCount, tone: "error" as const }]
+      : []),
+    { value: "done", label: "Done", count: doneCount, tone: "default" },
+  ];
 
   return (
-    <div className="card relative flex flex-col h-[calc(100vh-8rem)] overflow-hidden border-border/80 shadow-[0_24px_80px_rgba(0,0,0,0.28)]">
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-[6.5rem] bg-[radial-gradient(circle_at_top_left,rgba(99,102,241,0.12),transparent_73%)]" />
-
-      {/* Header - Sticky */}
-      <div className="relative flex-shrink-0 pb-2">
-        <div className="flex flex-col gap-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <div className="flex items-center gap-2">
-                <h2 className="text-lg font-semibold text-text-primary">Tasks</h2>
-                <div
-                  className="relative"
-                  onMouseEnter={() => setShowTasksTooltip(true)}
-                  onMouseLeave={() => setShowTasksTooltip(false)}
-                >
-                  <svg
-                    className="w-4 h-4 text-text-tertiary cursor-help hover:text-text-secondary transition-colors"
-                    fill="currentColor"
-                    viewBox="0 0 20 20"
-                  >
-                    <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clipRule="evenodd" />
-                  </svg>
-                  {showTasksTooltip && (
-                    <div className="absolute left-0 top-6 z-50 w-64 p-3 bg-bg-elevated border border-border-subtle rounded-lg shadow-lg text-xs text-text-secondary leading-relaxed">
-                      Action items automatically extracted from your images, or create your own manually. Set priorities, due dates, and reminders. Click any task to edit or view the original image.
-                    </div>
-                  )}
-                </div>
-              </div>
+    <div className="card relative flex h-[calc(100vh-8rem)] flex-col overflow-hidden border-border/70 px-4 py-4 shadow-[0_18px_48px_rgba(0,0,0,0.22)] sm:px-5">
+      <div className="flex-shrink-0 border-b border-border-subtle/80 pb-4">
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="text-lg font-semibold tracking-tight text-text-primary">Tasks</h2>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
               {bulkSelectMode && selectedTasks.size > 0 && (
                 <button
                   onClick={deleteSelectedTasks}
-                  className="flex items-center gap-1.5 rounded-lg border border-error/30 bg-error/10 px-2.5 py-1.5 text-sm text-error transition-all hover:bg-error/15"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-error/30 bg-error/10 px-3 py-2 text-sm text-error transition-colors hover:bg-error/15"
                 >
-                  <svg className="w-4 h-4" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
+                  <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24">
                     <path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                   </svg>
                   Delete ({selectedTasks.size})
@@ -456,39 +463,39 @@ export default function TaskList() {
               )}
               <button
                 onClick={() => setShowTaskForm(true)}
-                className="btn-primary flex items-center gap-2 px-3 py-1.5 text-sm"
+                className="btn-primary flex items-center gap-2 px-3 py-2 text-sm"
                 title="Create new task (press 'n')"
               >
                 <svg
-                  className="w-4 h-4"
+                  className="h-4 w-4"
                   fill="none"
+                  stroke="currentColor"
                   strokeLinecap="round"
                   strokeLinejoin="round"
                   strokeWidth="2"
                   viewBox="0 0 24 24"
-                  stroke="currentColor"
                 >
-                  <path d="M12 4v16m8-8H4"></path>
+                  <path d="M12 4v16m8-8H4" />
                 </svg>
-                New Task
+                New task
               </button>
-              <div className="flex items-center gap-0.5 rounded-lg border border-border-subtle bg-bg-tertiary p-0.5">
+              <div className="flex items-center gap-0.5 rounded-lg border border-border-subtle bg-bg-tertiary/80 p-0.5">
                 <button
                   onClick={() => {
                     setBulkSelectMode(!bulkSelectMode);
                     setSelectedTasks(new Set());
                   }}
-                  className={`p-1.5 text-text-secondary hover:text-text-primary hover:bg-bg-secondary rounded-md transition-all ${bulkSelectMode ? 'bg-accent/10 text-accent' : ''}`}
+                  className={`rounded-md p-2 text-text-secondary transition-colors hover:bg-bg-secondary hover:text-text-primary ${bulkSelectMode ? "bg-accent/10 text-accent" : ""}`}
                   title={bulkSelectMode ? "Cancel selection" : "Select multiple"}
                 >
                   <svg
-                    className="w-4 h-4"
+                    className="h-4 w-4"
                     fill="none"
+                    stroke="currentColor"
                     strokeLinecap="round"
                     strokeLinejoin="round"
                     strokeWidth="2"
                     viewBox="0 0 24 24"
-                    stroke="currentColor"
                   >
                     <path d="M8 6h12M8 12h12M8 18h12" />
                     <path d="M4 6h.01M4 12h.01M4 18h.01" strokeWidth="3" />
@@ -496,16 +503,16 @@ export default function TaskList() {
                 </button>
                 <button
                   onClick={toggleViewMode}
-                  className={`p-1.5 text-text-secondary hover:text-text-primary hover:bg-bg-secondary rounded-md transition-all ${viewMode === 'compact' ? 'bg-accent/10 text-accent' : ''}`}
-                  title={viewMode === 'compact' ? "Switch to normal view" : "Switch to compact view"}
+                  className={`rounded-md p-2 text-text-secondary transition-colors hover:bg-bg-secondary hover:text-text-primary ${viewMode === "compact" ? "bg-accent/10 text-accent" : ""}`}
+                  title={viewMode === "compact" ? "Switch to normal view" : "Switch to compact view"}
                 >
-                  {viewMode === 'compact' ? (
-                    <svg className="w-4 h-4" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                      <path d="M4 6h16M4 12h16M4 18h16"></path>
+                  {viewMode === "compact" ? (
+                    <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24">
+                      <path d="M4 6h16M4 12h16M4 18h16" />
                     </svg>
                   ) : (
-                    <svg className="w-4 h-4" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                      <path d="M4 6h16M4 10h16M4 14h16M4 18h16"></path>
+                    <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24">
+                      <path d="M4 6h16M4 10h16M4 14h16M4 18h16" />
                     </svg>
                   )}
                 </button>
@@ -513,121 +520,59 @@ export default function TaskList() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap gap-1.5">
-              <button
-                onClick={() => setFilter("all")}
-                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-all ${
-                  filter === "all"
-                    ? "bg-surface text-text-primary"
-                    : "bg-bg-tertiary text-text-tertiary hover:text-text-secondary"
-                }`}
-              >
-                <span>All</span>
-                <span className="rounded-full bg-black/20 px-1.5 py-0.5 text-[10px] text-inherit">{allTasks.length}</span>
-              </button>
-              <button
-                onClick={() => setFilter("pending")}
-                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-all ${
-                  filter === "pending"
-                    ? "bg-surface text-text-primary"
-                    : "bg-bg-tertiary text-text-tertiary hover:text-text-secondary"
-                }`}
-              >
-                <span>Pending</span>
-                <span className="rounded-full bg-black/20 px-1.5 py-0.5 text-[10px] text-inherit">{pendingCount}</span>
-              </button>
-              {todayCount > 0 && (
-                <button
-                  onClick={() => setFilter("today")}
-                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-all ${
-                    filter === "today"
-                      ? "bg-info/15 text-info"
-                      : "bg-bg-tertiary text-info/80 hover:text-info"
-                  }`}
-                >
-                  <span>Today</span>
-                  <span className="rounded-full bg-black/20 px-1.5 py-0.5 text-[10px] text-inherit">{todayCount}</span>
-                </button>
-              )}
-              {overdueCount > 0 && (
-                <button
-                  onClick={() => setFilter("overdue")}
-                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-all ${
-                    filter === "overdue"
-                      ? "bg-error/15 text-error"
-                      : "bg-bg-tertiary text-error/80 hover:text-error"
-                  }`}
-                >
-                  <span>Overdue</span>
-                  <span className="rounded-full bg-black/20 px-1.5 py-0.5 text-[10px] text-inherit">{overdueCount}</span>
-                </button>
-              )}
-              <button
-                onClick={() => setFilter("done")}
-                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-all ${
-                  filter === "done"
-                    ? "bg-surface text-text-primary"
-                    : "bg-bg-tertiary text-text-tertiary hover:text-text-secondary"
-                }`}
-              >
-                <span>Done</span>
-                <span className="rounded-full bg-black/20 px-1.5 py-0.5 text-[10px] text-inherit">{doneCount}</span>
-              </button>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              {filterOptions.map((option) => {
+                const active = filter === option.value;
+                const baseClasses =
+                  "inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors";
+                const variantClasses =
+                  option.tone === "error"
+                    ? active
+                      ? "border-error/40 bg-error/10 text-error"
+                      : "border-transparent bg-bg-tertiary text-error/80 hover:text-error"
+                    : option.tone === "info"
+                      ? active
+                        ? "border-info/40 bg-info/10 text-info"
+                        : "border-transparent bg-bg-tertiary text-info/80 hover:text-info"
+                      : active
+                        ? "border-border-emphasis bg-surface text-text-primary"
+                        : "border-transparent bg-bg-tertiary text-text-secondary hover:text-text-primary";
+
+                return (
+                  <button
+                    key={option.value}
+                    onClick={() => setFilter(option.value)}
+                    className={`${baseClasses} ${variantClasses}`}
+                  >
+                    <span>{option.label}</span>
+                    <span className="rounded-full bg-black/20 px-1.5 py-0.5 text-[10px] text-inherit">{option.count}</span>
+                  </button>
+                );
+              })}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-0.5 rounded-lg border border-border-subtle bg-bg-tertiary p-0.5 text-xs">
-                <span className="px-1.5 text-text-tertiary">Sort</span>
-                <button
-                  onClick={() => setSortBy("created")}
-                  className={`rounded-md px-2 py-1 transition-all ${
-                    sortBy === "created"
-                      ? "bg-accent/10 text-accent"
-                      : "text-text-tertiary hover:text-text-primary"
-                  }`}
-                >
-                  Recent
-                </button>
-                <button
-                  onClick={() => setSortBy("priority")}
-                  className={`rounded-md px-2 py-1 transition-all ${
-                    sortBy === "priority"
-                      ? "bg-accent/10 text-accent"
-                      : "text-text-tertiary hover:text-text-primary"
-                  }`}
-                >
-                  Priority
-                </button>
-                <button
-                  onClick={() => setSortBy("due_date")}
-                  className={`rounded-md px-2 py-1 transition-all ${
-                    sortBy === "due_date"
-                      ? "bg-accent/10 text-accent"
-                      : "text-text-tertiary hover:text-text-primary"
-                  }`}
-                >
-                  Due
-                </button>
-                <button
-                  onClick={() => setSortBy("reminder")}
-                  className={`rounded-md px-2 py-1 transition-all ${
-                    sortBy === "reminder"
-                      ? "bg-accent/10 text-accent"
-                      : "text-text-tertiary hover:text-text-primary"
-                  }`}
-                >
-                  Reminder
-                </button>
-              </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="flex items-center gap-2 text-xs text-text-tertiary">
+                <span>Sort</span>
+                <DropdownSelect
+                  value={sortBy}
+                  onChange={(nextValue) => setSortBy(nextValue as SortType)}
+                  options={SORT_OPTIONS}
+                  ariaLabel="Sort tasks"
+                  className="min-w-[9rem]"
+                  buttonClassName="py-1.5 text-xs"
+                  menuClassName="min-w-[11rem]"
+                  align="right"
+                />
+              </label>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Task List - Scrollable */}
       <div
-        className="flex-1 overflow-y-auto px-0.5 py-2"
+        className="flex-1 overflow-y-auto py-4"
         onScroll={(event) => {
           if (!hasMoreTasks) {
             return;
@@ -647,231 +592,230 @@ export default function TaskList() {
           </div>
         ) : tasks.length === 0 ? (
           <div className="empty-state">
-            <p className="empty-state-title">No tasks yet</p>
+            <p className="empty-state-title">No tasks here</p>
             <p className="empty-state-description">
               {filter === "pending"
-                ? "Process a screenshot with AI to extract tasks"
+                ? "Capture a screenshot or press N to add a task manually."
                 : filter === "done"
-                ? "No completed tasks yet"
-                : "No tasks in the system"}
+                  ? "Nothing has been completed yet."
+                  : "Try another filter or add a new task."}
             </p>
-            <div className="mt-6 text-xs text-text-tertiary space-y-3 max-w-sm mx-auto">
-              <p className="text-sm font-medium text-text-secondary mb-3 text-center">Keyboard Shortcuts</p>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="flex items-center gap-2">
-                  <kbd className="px-2 py-1 bg-bg-tertiary rounded border border-border-subtle font-mono text-[10px]">N</kbd>
-                  <span className="text-[11px]">New task</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <kbd className="px-2 py-1 bg-bg-tertiary rounded border border-border-subtle font-mono text-[10px]">↑/↓</kbd>
-                  <span className="text-[11px]">Navigate</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <kbd className="px-2 py-1 bg-bg-tertiary rounded border border-border-subtle font-mono text-[10px]">D</kbd>
-                  <span className="text-[11px]">Complete</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <kbd className="px-2 py-1 bg-bg-tertiary rounded border border-border-subtle font-mono text-[10px]">Enter</kbd>
-                  <span className="text-[11px]">Open</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <kbd className="px-2 py-1 bg-bg-tertiary rounded border border-border-subtle font-mono text-[10px]">Del</kbd>
-                  <span className="text-[11px]">Delete</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <kbd className="px-2 py-1 bg-bg-tertiary rounded border border-border-subtle font-mono text-[10px]">Ctrl+K</kbd>
-                  <span className="text-[11px]">Search</span>
-                </div>
+            <div className="mx-auto mt-6 grid max-w-sm grid-cols-2 gap-3 text-left text-[11px] text-text-tertiary">
+              <div className="flex items-center gap-2">
+                <kbd className="rounded border border-border-subtle bg-bg-tertiary px-2 py-1 font-mono text-[10px]">N</kbd>
+                <span>New task</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <kbd className="rounded border border-border-subtle bg-bg-tertiary px-2 py-1 font-mono text-[10px]">↑/↓</kbd>
+                <span>Navigate</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <kbd className="rounded border border-border-subtle bg-bg-tertiary px-2 py-1 font-mono text-[10px]">D</kbd>
+                <span>Complete</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <kbd className="rounded border border-border-subtle bg-bg-tertiary px-2 py-1 font-mono text-[10px]">Enter</kbd>
+                <span>Open</span>
               </div>
             </div>
           </div>
         ) : (
-          <div className={viewMode === 'compact' ? 'space-y-2 px-0.5' : 'space-y-3 px-0.5'}>
+          <div className="overflow-hidden rounded-xl border border-border-subtle/80 bg-bg-primary/35">
             {tasks.map((task, index) => {
               const taskOverdue = isOverdue(task);
               const taskToday = isToday(task.due_date) && task.status !== "done";
               const isFocused = focusedTaskIndex === index;
               const isCompleting = completingTaskIds.has(task.id);
+              const isSelected = selectedTasks.has(task.id);
+              const priorityBadge = task.priority > 0 ? getPriorityBadge(task.priority) : null;
+              const dueLabel =
+                task.due_date && !taskOverdue && !taskToday
+                  ? `Due ${formatLocalDate(task.due_date, { month: "short", day: "numeric" })}`
+                  : null;
+              const createdLabel =
+                task.status === "done" && task.completed_at
+                  ? `Done ${formatHumanFriendlyDate(task.completed_at)}`
+                  : `Added ${formatHumanFriendlyDate(task.created_at)}`;
 
               return (
                 <div
-                key={task.id}
-                ref={(el) => {
-                  if (el) {
-                    taskRefs.current.set(index, el);
-                  } else {
-                    taskRefs.current.delete(index);
-                  }
-                }}
-                className={`group border rounded-lg ${viewMode === 'compact' ? 'p-2.5' : 'p-4'} hover:bg-surface-hover transition-all duration-200 cursor-pointer ${
-                  task.status === "done" ? "border-border-subtle opacity-75" :
-                  taskOverdue ? "border-error/40 bg-error/5" :
-                  taskToday ? "border-info/40 bg-info/5" :
-                  "border-border-subtle"
-                } ${selectedTasks.has(task.id) ? 'bg-accent/5 border-accent' : ''}
-                  ${isFocused ? 'ring-1 ring-accent/50 border-accent/50' : ''}
-                  ${isCompleting ? 'animate-task-complete-smooth' : ''}`}
-                onClick={() => {
-                  if (!bulkSelectMode) {
+                  key={task.id}
+                  ref={(el) => {
+                    if (el) {
+                      taskRefs.current.set(index, el);
+                    } else {
+                      taskRefs.current.delete(index);
+                    }
+                  }}
+                  className={`group relative transition-colors duration-150 ${
+                    index < tasks.length - 1 ? "border-b border-border-subtle/80" : ""
+                  } ${
+                    task.status === "done" ? "opacity-75" : ""
+                  } ${
+                    isSelected
+                      ? "bg-accent/10"
+                      : isFocused
+                        ? "bg-surface/80"
+                        : "hover:bg-surface/55"
+                  } ${isCompleting ? "animate-task-complete-smooth" : ""}`}
+                  onClick={() => {
                     setFocusedTaskIndex(index);
+                    if (bulkSelectMode) {
+                      toggleTaskSelection(task.id);
+                      return;
+                    }
                     setSelectedTask(task);
-                  }
-                }}
-                onMouseEnter={() => {
-                  setHoveredTaskId(task.id);
-                  setFocusedTaskIndex(index);
-                }}
-                onMouseLeave={() => setHoveredTaskId(null)}
-                onDoubleClick={() => !bulkSelectMode && setSelectedTask(task)}
-              >
-                <div className={`flex items-start ${viewMode === 'compact' ? 'gap-2' : 'gap-3'}`}>
-                  {/* Selection checkbox (in bulk select mode) */}
-                  {bulkSelectMode && (
-                    <input
-                      type="checkbox"
-                      checked={selectedTasks.has(task.id)}
-                      onChange={() => toggleTaskSelection(task.id)}
-                      onClick={(e) => e.stopPropagation()}
-                      className="mt-1 w-4 h-4"
-                    />
-                  )}
-
-                  {/* Completion Checkbox */}
-                  {!bulkSelectMode && (
-                    <div className="relative">
+                  }}
+                  onMouseEnter={() => setFocusedTaskIndex(index)}
+                >
+                  <div className={`flex items-start gap-3 px-3 ${viewMode === "compact" ? "py-2.5" : "py-3.5"}`}>
+                    {bulkSelectMode ? (
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onChange={() => toggleTaskSelection(task.id)}
+                        onClick={(e) => e.stopPropagation()}
+                        className="mt-1 h-4 w-4"
+                      />
+                    ) : (
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
                           toggleTask(task.id, task.status);
                         }}
-                        onMouseEnter={() => setCheckboxTooltipId(task.id)}
-                        onMouseLeave={() => setCheckboxTooltipId(null)}
-                        className={`${viewMode === 'compact' ? 'mt-0.5 w-4 h-4' : 'mt-1 w-5 h-5'} flex-shrink-0 rounded border-2 flex items-center justify-center transition-all ${
+                        className={`mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full border transition-all ${
                           task.status === "done"
-                            ? "bg-success border-success"
+                            ? "border-success bg-success text-white"
                             : "border-border-emphasis hover:border-accent"
                         }`}
+                        title={task.status === "done" ? "Mark as open" : "Mark as done"}
                       >
                         {task.status === "done" && (
                           <svg
-                            className={`${viewMode === 'compact' ? 'w-2.5 h-2.5' : 'w-3 h-3'} text-white ${isCompleting ? 'animate-checkmark-pop' : ''}`}
+                            className={`h-3 w-3 ${isCompleting ? "animate-checkmark-pop" : ""}`}
                             fill="none"
+                            stroke="currentColor"
                             strokeLinecap="round"
                             strokeLinejoin="round"
                             strokeWidth="2"
                             viewBox="0 0 24 24"
-                            stroke="currentColor"
                           >
-                            <path d="M5 13l4 4L19 7"></path>
+                            <path d="M5 13l4 4L19 7" />
                           </svg>
                         )}
                       </button>
-                      {checkboxTooltipId === task.id && (
-                        <div className="absolute left-0 top-8 z-50 px-2 py-1 bg-bg-elevated border border-border-subtle rounded shadow-lg text-xs text-text-secondary">
-                          <div className="whitespace-nowrap">{task.status === "done" ? "Mark as pending" : "Mark as done"}</div>
-                          <div className="text-[10px] text-text-tertiary mt-0.5">Press <kbd className="px-1 py-0.5 bg-bg-tertiary rounded border border-border-subtle font-mono">D</kbd></div>
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Task Content */}
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex-1 min-w-0">
-                        <h3
-                          className={`${viewMode === 'compact' ? 'text-sm font-medium' : 'font-medium'} text-text-primary ${
-                            task.status === "done" ? "line-through text-text-tertiary" : ""
-                          }`}
-                        >
-                          {task.title}
-                        </h3>
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        {/* Priority Badge */}
-                        {task.priority > 0 && (
-                          <span
-                            className={`${viewMode === 'compact' ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-xs'} rounded flex-shrink-0 font-medium ${
-                              getPriorityBadge(task.priority).className
-                            }`}
-                          >
-                            {getPriorityBadge(task.priority).text}
-                          </span>
-                        )}
-
-                        {/* Delete Button (visible on hover) */}
-                        {hoveredTaskId === task.id && !bulkSelectMode && (
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setConfirmDialog({
-                                isOpen: true,
-                                title: "Delete Task",
-                                message: `Are you sure you want to delete "${task.title}"?\nThis action cannot be undone.`,
-                                onConfirm: () => {
-                                  deleteTask(task.id);
-                                  setConfirmDialog(prev => ({ ...prev, isOpen: false }));
-                                },
-                              });
-                            }}
-                            className="p-1 text-error/70 hover:text-error hover:bg-error/10 rounded transition-all opacity-0 group-hover:opacity-100"
-                            title="Delete task (Del)"
-                          >
-                            <svg className="w-4 h-4" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                              <path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
-                            </svg>
-                          </button>
-                        )}
-
-                      </div>
-                    </div>
-
-                    {viewMode === 'normal' && task.description && (
-                      <p className="text-sm text-text-secondary mt-1 line-clamp-2">{linkifyText(task.description)}</p>
                     )}
 
-                    {/* Metadata */}
-                    <div className={`flex items-center ${viewMode === 'compact' ? 'gap-1.5 mt-1 text-[10px]' : 'gap-2 mt-2 text-xs'} text-text-tertiary flex-wrap`}>
-                      {task.category && (() => {
-                        const categoryObj = getCategoryByName(categories, task.category);
-                        const styles = getCategoryStyles(categoryObj);
-                        return (
-                          <span
-                            className={`${viewMode === 'compact' ? 'text-[10px] px-1.5 py-0.5' : 'text-xs px-2 py-0.5'} rounded capitalize font-medium`}
-                            style={styles}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-4">
+                        <div className="min-w-0 flex-1">
+                          <h3
+                            className={`truncate text-sm font-medium text-text-primary ${
+                              task.status === "done" ? "line-through text-text-tertiary" : ""
+                            }`}
                           >
-                            {task.category}
-                          </span>
-                        );
-                      })()}
+                            {task.title}
+                          </h3>
 
-                      {taskOverdue && (
-                        <span className={`flex items-center gap-1 ${viewMode === 'compact' ? 'px-1.5 py-0.5' : 'px-2 py-0.5'} bg-error/10 text-error rounded border border-error/30 font-medium`} title="Overdue!">
-                          ⚠️ {viewMode === 'normal' && 'Overdue'}
-                        </span>
-                      )}
+                          {viewMode === "normal" && task.description && (
+                            <p className="mt-1 truncate-2 text-sm leading-6 text-text-secondary">
+                              {linkifyText(task.description)}
+                            </p>
+                          )}
 
-                      {taskToday && !taskOverdue && (
-                        <span className={`flex items-center gap-1 ${viewMode === 'compact' ? 'px-1.5 py-0.5' : 'px-2 py-0.5'} bg-info/10 text-info rounded border border-info/30 font-medium`} title="Due today">
-                          📅 {viewMode === 'normal' && 'Today'}
-                        </span>
-                      )}
+                          <div
+                            className={`mt-2 flex flex-wrap items-center gap-1.5 text-xs text-text-tertiary ${
+                              viewMode === "compact" ? "text-[11px]" : ""
+                            }`}
+                          >
+                            {priorityBadge && (
+                              <span className={`rounded-full px-2 py-0.5 font-medium ${priorityBadge.className}`}>
+                                {priorityBadge.text}
+                              </span>
+                            )}
 
-                      {task.reminder_at && !task.reminder_sent && !taskOverdue && !taskToday && (
-                        <span className={`flex items-center gap-1 ${viewMode === 'compact' ? 'px-1.5 py-0.5' : 'px-2 py-0.5'} bg-accent/10 text-accent rounded border border-accent/30`} title={`Reminder: ${formatLocalDateTime(task.reminder_at)}`}>
-                          <span>🔔</span>
-                          <span className="font-medium">{formatReminderDisplay(task.reminder_at)}</span>
-                        </span>
-                      )}
+                            {task.category && (() => {
+                              const categoryObj = getCategoryByName(categories, task.category);
+                              return (
+                                <span
+                                  className="rounded-full px-2 py-0.5 font-medium capitalize"
+                                  style={getCategoryStyles(categoryObj)}
+                                >
+                                  {task.category}
+                                </span>
+                              );
+                            })()}
 
-                      <span className="ml-auto">
-                        {formatHumanFriendlyDate(task.created_at)}
-                      </span>
+                            {taskOverdue && (
+                              <span className="rounded-full border border-error/30 bg-error/10 px-2 py-0.5 font-medium text-error">
+                                Overdue
+                              </span>
+                            )}
+
+                            {taskToday && !taskOverdue && (
+                              <span className="rounded-full border border-info/30 bg-info/10 px-2 py-0.5 font-medium text-info">
+                                Today
+                              </span>
+                            )}
+
+                            {dueLabel && (
+                              <span className="rounded-full border border-border-subtle bg-bg-tertiary px-2 py-0.5">
+                                {dueLabel}
+                              </span>
+                            )}
+
+                            {task.reminder_at && !task.reminder_sent && (
+                              <span className="rounded-full border border-accent/25 bg-accent/10 px-2 py-0.5 text-accent">
+                                Reminder {formatReminderDisplay(task.reminder_at)}
+                              </span>
+                            )}
+
+                            {task.ai_extracted && viewMode === "normal" && (
+                              <span className="rounded-full border border-border-subtle bg-bg-tertiary px-2 py-0.5">
+                                AI
+                              </span>
+                            )}
+
+                            {task.screenshot_id && viewMode === "normal" && (
+                              <span className="rounded-full border border-border-subtle bg-bg-tertiary px-2 py-0.5">
+                                Capture
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-shrink-0 flex-col items-end gap-2">
+                          <span className="text-[11px] text-text-tertiary">{createdLabel}</span>
+
+                          {!bulkSelectMode && (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setConfirmDialog({
+                                  isOpen: true,
+                                  title: "Delete Task",
+                                  message: `Are you sure you want to delete "${task.title}"?\nThis action cannot be undone.`,
+                                  onConfirm: () => {
+                                    deleteTask(task.id);
+                                    setConfirmDialog(prev => ({ ...prev, isOpen: false }));
+                                  },
+                                });
+                              }}
+                              className={`rounded-md p-1 text-error/70 transition-all hover:bg-error/10 hover:text-error ${
+                                isFocused ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+                              }`}
+                              title="Delete task (Del)"
+                            >
+                              <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24">
+                                <path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                              </svg>
+                            </button>
+                          )}
+                        </div>
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
               );
             })}
           </div>
@@ -879,14 +823,13 @@ export default function TaskList() {
       </div>
 
       {!loading && tasks.length > 0 && hasMoreTasks && (
-        <div className="flex-shrink-0 border-t border-border-subtle pt-3 text-center">
+        <div className="flex-shrink-0 border-t border-border-subtle/80 pt-3 text-center">
           <span className="text-xs text-text-tertiary">
             {remainingTaskCount} more task{remainingTaskCount === 1 ? "" : "s"} load as you scroll
           </span>
         </div>
       )}
 
-      {/* Unified Detail Modal - with inline editing */}
       {selectedTask && (
         <Suspense fallback={<ModalLoadingFallback />}>
           <UnifiedDetail
@@ -900,7 +843,6 @@ export default function TaskList() {
         </Suspense>
       )}
 
-      {/* Task Form Modal - for creating new tasks only */}
       {showTaskForm && (
         <Suspense fallback={<ModalLoadingFallback />}>
           <TaskForm

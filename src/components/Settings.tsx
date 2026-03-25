@@ -4,6 +4,7 @@ import { emit } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import ColorPicker from "./ColorPicker";
 import ConfirmDialog from "./ConfirmDialog";
+import DropdownSelect from "./DropdownSelect";
 import type { CustomCategory, Settings as SettingsData } from "../types";
 import { formatLocalDateTime } from "../utils/dateUtils";
 
@@ -801,18 +802,18 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
           noBorder
         >
           <div className="space-y-3">
-            <select
-              id="model"
+            <DropdownSelect
               value={selectedModel}
-              onChange={(e) => handleModelChange(e.target.value)}
-              className="input-select"
-            >
-              {MODEL_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}{option.badge ? ` (${option.badge})` : ""}
-                </option>
-              ))}
-            </select>
+              onChange={handleModelChange}
+              ariaLabel="Default model"
+              options={MODEL_OPTIONS.map((option) => ({
+                value: option.value,
+                label: option.badge ? `${option.label} (${option.badge})` : option.label,
+                description: option.helper,
+              }))}
+              className="w-full"
+              menuClassName="w-full"
+            />
 
             <div className="rounded-xl border border-border-subtle bg-bg-primary/70 p-4">
               <p className="text-sm font-medium text-text-primary">{activeModel.label}</p>

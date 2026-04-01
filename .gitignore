@@ -17,11 +17,17 @@ build/
 
 # Tauri specific
 src-tauri/target/
-src-tauri/Cargo.lock
+target/
+src-tauri/dev.db
+src-tauri/*.db-shm
+src-tauri/*.db-wal
 
 # Environment variables
 .env
 .env.local
+
+# Local AI tooling state
+.claude/settings.local.json
 
 # Editor directories and files
 .vscode/

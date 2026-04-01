@@ -2,14 +2,17 @@
 name = "afterthought"
 version = "0.1.0"
 description = "Screenshot manager with AI task extraction"
-authors = ["you"]
+authors = ["Afterthought contributors"]
+license = "MIT"
+repository = "https://github.com/deepunyk/afterthought"
+homepage = "https://github.com/deepunyk/afterthought"
 edition = "2021"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["protocol-asset", "devtools"] }
+tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-shell = "2"
 tauri-plugin-notification = "2"
 tauri-plugin-dialog = "2"

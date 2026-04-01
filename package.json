@@ -2,7 +2,7 @@
   "name": "after-thought",
   "version": "1.0.0",
   "type": "module",
-  "description": "> A native desktop app that captures images and screenshots, automatically extracts meaning using AI, categorizes them, creates actionable tasks/reminders, and reduces context switching.",
+  "description": "A local-first desktop app that turns screenshots into searchable records and actionable tasks.",
   "main": "index.js",
   "directories": {
     "doc": "docs"
@@ -15,9 +15,25 @@
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "keywords": [
+    "tauri",
+    "react",
+    "rust",
+    "sqlite",
+    "screenshots",
+    "productivity",
+    "openai"
+  ],
+  "author": "Afterthought contributors",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/deepunyk/afterthought.git"
+  },
+  "bugs": {
+    "url": "https://github.com/deepunyk/afterthought/issues"
+  },
+  "homepage": "https://github.com/deepunyk/afterthought#readme",
   "devDependencies": {
     "@tailwindcss/postcss": "^4.2.2",
     "@tauri-apps/cli": "^2.10.1",

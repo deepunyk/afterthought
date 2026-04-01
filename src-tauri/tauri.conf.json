@@ -55,6 +55,7 @@
             "notification:allow-register-action-types",
             "dialog:default",
             "dialog:allow-open",
+            "autostart:default",
             "core:window:allow-show",
             "core:window:allow-hide",
             "core:window:allow-set-focus",

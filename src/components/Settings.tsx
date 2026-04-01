@@ -7,6 +7,7 @@ import ConfirmDialog from "./ConfirmDialog";
 import DropdownSelect from "./DropdownSelect";
 import type { CustomCategory, Settings as SettingsData } from "../types";
 import { formatLocalDateTime } from "../utils/dateUtils";
+import { MODEL_DESCRIPTIONS, MODEL_OPTIONS } from "../constants/models";
 
 interface SettingsProps {
   onClose: () => void;
@@ -32,41 +33,6 @@ const COLOR_PALETTE = [
   "#10b981", "#059669", "#14b8a6", "#06b6d4", "#0ea5e9", "#3b82f6",
   "#6366f1", "#8b5cf6", "#a855f7", "#d946ef", "#ec4899", "#f43f5e",
 ];
-
-const MODEL_OPTIONS = [
-  {
-    value: "gpt-5.4-nano",
-    label: "GPT-5.4 Nano",
-    helper: "Best default for fast, high-volume screenshot processing.",
-    badge: "Recommended",
-  },
-  {
-    value: "gpt-5.4-mini",
-    label: "GPT-5.4 Mini",
-    helper: "Better when screenshots are noisy or need stronger reasoning.",
-  },
-  {
-    value: "gpt-4o-mini",
-    label: "GPT-4o Mini",
-    helper: "Low-cost fallback if you prefer to stay on the 4o family.",
-  },
-  {
-    value: "gpt-4.1-mini",
-    label: "GPT-4.1 Mini",
-    helper: "Older mini option with solid multimodal performance.",
-  },
-];
-
-const MODEL_DESCRIPTIONS: Record<string, string> = {
-  "gpt-5.4-nano":
-    "Best for most screenshots. About $1 covers roughly 1,000 to 2,000 typical screenshots.",
-  "gpt-5.4-mini":
-    "Use this when screenshots are denser or need stronger reasoning. About $1 covers roughly 250 to 500 typical screenshots.",
-  "gpt-4o-mini":
-    "Older low-cost fallback on the 4o family. About $1 covers roughly 1,000 to 2,500 typical screenshots.",
-  "gpt-4.1-mini":
-    "Older mini fallback with solid multimodal performance. About $1 covers roughly 500 to 1,000 typical screenshots.",
-};
 
 const getRandomColor = () => {
   return COLOR_PALETTE[Math.floor(Math.random() * COLOR_PALETTE.length)];
@@ -282,6 +248,7 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
   const [newShortcut, setNewShortcut] = useState("");
   const [shortcutError, setShortcutError] = useState<string | null>(null);
   const [snippingFolder, setSnippingFolder] = useState<string | null>(null);
+  const [updatingLaunchOnLogin, setUpdatingLaunchOnLogin] = useState(false);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const savedApiKey = settings?.openai_api_key || "";
   const hasApiKeyChanges = apiKey !== savedApiKey;
@@ -549,6 +516,36 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
     } catch (error) {
       console.error("Failed to clear snipping folder:", error);
       setMessage({ type: "error", text: `Failed to clear snipping folder: ${error}` });
+    }
+  };
+
+  const handleLaunchOnLoginToggle = async () => {
+    if (!settings || updatingLaunchOnLogin) {
+      return;
+    }
+
+    const nextEnabled = !settings.launch_on_login;
+    setUpdatingLaunchOnLogin(true);
+
+    try {
+      const actualEnabled = await invoke<boolean>("set_launch_on_login", {
+        enabled: nextEnabled,
+      });
+
+      setSettings((previous) => (
+        previous ? { ...previous, launch_on_login: actualEnabled } : previous
+      ));
+      setMessage({
+        type: "success",
+        text: actualEnabled
+          ? "Afterthought will launch when you sign in."
+          : "Afterthought will no longer launch when you sign in.",
+      });
+    } catch (error) {
+      console.error("Failed to update launch-on-login setting:", error);
+      setMessage({ type: "error", text: `Failed to update startup setting: ${error}` });
+    } finally {
+      setUpdatingLaunchOnLogin(false);
     }
   };
 
@@ -1276,40 +1273,73 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
   const renderAdvancedSection = () => (
     <div className="space-y-6">
       <SectionHeader
-        eyebrow="High risk"
+        eyebrow="Rarely used"
         title="Advanced"
-        description="High-impact actions that change or remove stored data."
+        description="Startup and reset controls."
       />
 
       <SettingsCard
-        title="Danger zone"
-        description="These actions are permanent and cannot be undone."
-        tone="danger"
+        title="Startup & reset"
+        description="Configure auto-start and destructive actions."
       >
-        <SettingsRow
-          title="Clear all data"
-          description="Permanently delete all images and tasks from the database. This does not remove the original image files from your computer."
-          noBorder
-        >
-          <div className="rounded-xl border border-error/20 bg-bg-primary/70 p-4">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="space-y-1">
-                <p className="text-sm font-medium text-text-primary">Delete screenshots and tasks</p>
-                <p className="text-xs leading-5 text-text-secondary">
-                  Use this only when you want to wipe the processed history and start over.
-                </p>
+        <div className="divide-y divide-border-subtle/80">
+          <div className="flex flex-col gap-4 py-4 first:pt-0 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <h4 className="text-sm font-medium text-text-primary">Launch on login</h4>
+                <Pill tone={settings?.launch_on_login ? "success" : "default"}>
+                  {updatingLaunchOnLogin
+                    ? "Updating..."
+                    : settings?.launch_on_login
+                      ? "Enabled"
+                      : "Disabled"}
+                </Pill>
               </div>
-              <button
-                type="button"
-                onClick={handleClearAllData}
-                disabled={clearingData}
-                className="btn-secondary whitespace-nowrap border-error/30 bg-error/10 text-error hover:bg-error/20 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {clearingData ? "Clearing..." : "Clear all data"}
-              </button>
+              <p className="text-sm leading-6 text-text-secondary">
+                Start Afterthought when you sign in.
+              </p>
             </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings?.launch_on_login ?? false}
+              aria-label="Launch Afterthought on login"
+              onClick={handleLaunchOnLoginToggle}
+              disabled={!settings || updatingLaunchOnLogin}
+              className={cn(
+                "relative inline-flex h-7 w-12 items-center self-start rounded-full border transition-colors sm:self-auto",
+                settings?.launch_on_login
+                  ? "border-accent bg-accent"
+                  : "border-border-emphasis bg-bg-tertiary",
+                (!settings || updatingLaunchOnLogin) && "cursor-not-allowed opacity-60",
+              )}
+            >
+              <span
+                className={cn(
+                  "inline-block h-5 w-5 rounded-full bg-white shadow-sm transition-transform",
+                  settings?.launch_on_login ? "translate-x-6" : "translate-x-1",
+                )}
+              />
+            </button>
           </div>
-        </SettingsRow>
+
+          <div className="flex flex-col gap-4 py-4 last:pb-0 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-1">
+              <h4 className="text-sm font-medium text-text-primary">Clear all data</h4>
+              <p className="text-sm leading-6 text-text-secondary">
+                Clear all screenshots and tasks from Afterthought.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleClearAllData}
+              disabled={clearingData}
+              className="btn-secondary self-start whitespace-nowrap border-error/30 bg-error/10 text-error hover:bg-error/20 disabled:cursor-not-allowed disabled:opacity-50 sm:self-auto"
+            >
+              {clearingData ? "Clearing..." : "Clear all data"}
+            </button>
+          </div>
+        </div>
       </SettingsCard>
     </div>
   );
@@ -1376,9 +1406,9 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
         )}
 
         <div className="grid min-h-0 flex-1 overflow-hidden lg:grid-cols-[260px_minmax(0,1fr)]">
-          <aside className="min-h-0 overflow-y-auto border-b border-border-subtle bg-bg-secondary/60 p-4 lg:border-b-0 lg:border-r lg:p-5">
+          <aside className="min-h-0 overflow-y-auto border-b border-border-subtle bg-bg-secondary/60 p-3 lg:border-b-0 lg:border-r lg:p-5">
             <div className="space-y-4">
-              <nav className="grid gap-2 sm:grid-cols-2 lg:grid-cols-1" aria-label="Settings sections">
+              <nav className="flex gap-2 overflow-x-auto pb-1 lg:grid lg:gap-2 lg:overflow-visible lg:pb-0" aria-label="Settings sections">
                 {sections.map((section) => {
                   const isActive = section.id === activeSection;
                   return (
@@ -1387,22 +1417,27 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
                       type="button"
                       onClick={() => setActiveSection(section.id)}
                       className={cn(
-                        "rounded-2xl border p-4 text-left transition-all",
+                        "min-w-[168px] shrink-0 rounded-xl border px-3 py-2 text-left transition-all sm:min-w-[190px] sm:px-4 sm:py-3 lg:min-w-0 lg:rounded-2xl lg:p-4",
                         isActive
                           ? "border-accent bg-accent/10 text-text-primary shadow-card"
                           : "border-border-subtle bg-bg-primary/60 text-text-secondary hover:border-border hover:bg-bg-primary",
                       )}
                       aria-pressed={isActive}
                     >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-3 lg:items-start">
+                        <div className="min-w-0 space-y-0 lg:space-y-2">
                           <div className="flex items-center gap-2 text-sm font-medium">
                             <span className={cn(isActive ? "text-accent" : "text-text-tertiary")}>
                               <NavIcon id={section.id} />
                             </span>
-                            <span>{section.title}</span>
+                            <span className="truncate">{section.title}</span>
                           </div>
-                          <p className={cn("text-xs leading-5", isActive ? "text-text-secondary" : "text-text-tertiary")}>
+                          <p
+                            className={cn(
+                              "hidden text-xs leading-5 lg:block",
+                              isActive ? "text-text-secondary" : "text-text-tertiary",
+                            )}
+                          >
                             {section.description}
                           </p>
                         </div>

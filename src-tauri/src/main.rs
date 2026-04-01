@@ -13,7 +13,6 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use tauri::Manager;
 use tokio::sync::Mutex;
-use tracing_subscriber;
 
 #[derive(Debug, Clone)]
 pub struct PendingScreenshot {
@@ -49,9 +48,11 @@ async fn main() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_autostart::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             commands::get_settings,
             commands::update_settings,
+            commands::set_launch_on_login,
             commands::get_screenshots,
             commands::start_watching,
             commands::process_screenshot,
@@ -115,6 +116,48 @@ async fn main() {
 
             // Manage the state
             app.manage(app_state.clone());
+
+            // Keep the OS autostart registration aligned with the persisted setting.
+            let autostart_handle = app_handle.clone();
+            let autostart_db = db_arc.clone();
+            tauri::async_runtime::spawn(async move {
+                let launch_on_login_enabled = {
+                    let db = autostart_db.lock().await;
+                    match db.get_settings().await {
+                        Ok(settings) => settings.launch_on_login,
+                        Err(error) => {
+                            tracing::error!(
+                                "Failed to load launch-on-login setting during setup: {}",
+                                error
+                            );
+                            false
+                        }
+                    }
+                };
+
+                match commands::sync_launch_on_login_registration(
+                    &autostart_handle,
+                    launch_on_login_enabled,
+                ) {
+                    Ok(actual_enabled) => {
+                        if actual_enabled != launch_on_login_enabled {
+                            let db = autostart_db.lock().await;
+                            if let Err(error) = db.update_launch_on_login(actual_enabled).await {
+                                tracing::error!(
+                                    "Failed to persist launch-on-login setting during setup: {}",
+                                    error
+                                );
+                            }
+                        }
+                    }
+                    Err(error) => {
+                        tracing::error!(
+                            "Failed to sync launch-on-login state during setup: {}",
+                            error
+                        );
+                    }
+                }
+            });
 
             // Start file watcher in background
             let watcher_handle = app_handle.clone();

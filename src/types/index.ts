@@ -82,6 +82,7 @@ export interface Settings {
   openai_model: string;
   watched_folders: string;
   user_identifiers: string | null;
+  launch_on_login: boolean;
   auto_process: boolean;
   notifications_enabled: boolean;
   onboarding_completed: boolean;

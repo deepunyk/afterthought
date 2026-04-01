@@ -10,6 +10,7 @@ pub struct Settings {
     pub openai_model: String,
     pub watched_folders: String,
     pub user_identifiers: Option<String>,
+    pub launch_on_login: bool,
     pub auto_process: bool,
     pub notifications_enabled: bool,
     pub onboarding_completed: bool,
@@ -116,6 +117,7 @@ impl Database {
                 openai_model TEXT DEFAULT 'gpt-5.4-nano',
                 watched_folders TEXT DEFAULT '[]',
                 user_identifiers TEXT,
+                launch_on_login BOOLEAN DEFAULT FALSE,
                 auto_process BOOLEAN DEFAULT TRUE,
                 batch_size INTEGER DEFAULT 5,
                 notifications_enabled BOOLEAN DEFAULT TRUE,
@@ -443,6 +445,26 @@ impl Database {
             tracing::info!("Successfully added 'user_identifiers' column");
         }
 
+        // Migration: Add launch_on_login column to settings if it doesn't exist
+        let launch_on_login_column_exists: bool = sqlx::query_scalar(
+            "SELECT COUNT(*) > 0 FROM pragma_table_info('settings') WHERE name='launch_on_login'",
+        )
+        .fetch_one(pool)
+        .await?;
+
+        if !launch_on_login_column_exists {
+            tracing::info!("Adding 'launch_on_login' column to settings table");
+            sqlx::query(
+                r#"
+                ALTER TABLE settings
+                ADD COLUMN launch_on_login BOOLEAN DEFAULT FALSE
+                "#,
+            )
+            .execute(pool)
+            .await?;
+            tracing::info!("Successfully added 'launch_on_login' column");
+        }
+
         // Migration: Remove category CHECK constraint to support custom categories
         // SQLite doesn't support dropping constraints, so we need to recreate the table
         // Check if constraint exists by examining the table schema
@@ -642,6 +664,7 @@ impl Database {
         let row = sqlx::query(
             r#"
             SELECT id, openai_api_key, openai_model, watched_folders, user_identifiers,
+                   launch_on_login,
                    auto_process, notifications_enabled, onboarding_completed,
                    snipping_shortcut, snipping_folder, created_at, updated_at
             FROM settings WHERE id = 1
@@ -657,6 +680,7 @@ impl Database {
             openai_model: row.get("openai_model"),
             watched_folders: row.get("watched_folders"),
             user_identifiers: row.get("user_identifiers"),
+            launch_on_login: row.get("launch_on_login"),
             auto_process: row.get("auto_process"),
             notifications_enabled: row.get("notifications_enabled"),
             onboarding_completed: row.get("onboarding_completed"),
@@ -734,6 +758,25 @@ impl Database {
         .context("Failed to update onboarding status")?;
 
         tracing::info!("Set onboarding_completed to: {}", completed);
+
+        Ok(())
+    }
+
+    pub async fn update_launch_on_login(&self, enabled: bool) -> Result<()> {
+        sqlx::query(
+            r#"
+            UPDATE settings
+            SET launch_on_login = ?,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = 1
+            "#,
+        )
+        .bind(enabled)
+        .execute(&self.pool)
+        .await
+        .context("Failed to update launch-on-login setting")?;
+
+        tracing::info!("Updated launch_on_login to: {}", enabled);
 
         Ok(())
     }
@@ -1036,6 +1079,7 @@ impl Database {
         .await
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn insert_task_with_reminder_and_priority(
         &self,
         screenshot_id: Option<&str>,
@@ -1364,6 +1408,7 @@ impl Database {
     }
 
     /// Create a new task with reminder (manually, not AI-extracted)
+    #[allow(clippy::too_many_arguments)]
     pub async fn create_task_with_reminder(
         &self,
         screenshot_id: Option<&str>,
@@ -1406,6 +1451,7 @@ impl Database {
     }
 
     /// Update an existing task
+    #[allow(clippy::too_many_arguments)]
     pub async fn update_task(
         &self,
         task_id: &str,
@@ -1430,6 +1476,7 @@ impl Database {
     }
 
     /// Update an existing task with reminder
+    #[allow(clippy::too_many_arguments)]
     pub async fn update_task_with_reminder(
         &self,
         task_id: &str,
@@ -1694,14 +1741,14 @@ impl Database {
 
         // Add summary
         if let Some(summary) = ai_summary {
-            searchable_text.push_str("\n");
+            searchable_text.push('\n');
             searchable_text.push_str(&summary);
         }
 
         // Add user notes
         if let Some(notes) = user_notes {
             if !notes.is_empty() {
-                searchable_text.push_str("\n");
+                searchable_text.push('\n');
                 searchable_text.push_str(&notes);
             }
         }
@@ -1715,10 +1762,10 @@ impl Database {
 
         // Add task titles and descriptions
         for (title, description) in task_texts {
-            searchable_text.push_str("\n");
+            searchable_text.push('\n');
             searchable_text.push_str(&title);
             if let Some(desc) = description {
-                searchable_text.push_str(" ");
+                searchable_text.push(' ');
                 searchable_text.push_str(&desc);
             }
         }

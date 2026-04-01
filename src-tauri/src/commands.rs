@@ -4,6 +4,7 @@ use crate::AppState;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use tauri::{Emitter, Manager, State, WebviewWindow};
+use tauri_plugin_autostart::ManagerExt as AutostartManagerExt;
 
 const DESKTOP_NOTIFICATION_CLICKED_EVENT: &str = "desktop-notification-clicked";
 
@@ -21,6 +22,48 @@ pub(crate) fn focus_main_window(app: &tauri::AppHandle) -> Result<(), String> {
         .ok_or_else(|| "Main window not found".to_string())?;
 
     focus_window(&window)
+}
+
+pub(crate) fn sync_launch_on_login_registration(
+    app: &tauri::AppHandle,
+    enabled: bool,
+) -> Result<bool, String> {
+    let autolaunch = app.autolaunch();
+    let currently_enabled = autolaunch
+        .is_enabled()
+        .map_err(|e| format!("Failed to get current launch-on-login status: {}", e))?;
+
+    if cfg!(debug_assertions) {
+        if currently_enabled {
+            autolaunch
+                .disable()
+                .map_err(|e| format!("Failed to disable launch on login: {}", e))?;
+        }
+
+        return Ok(false);
+    }
+
+    if enabled {
+        if currently_enabled {
+            // Refresh the OS registration so stale dev-build shortcuts are replaced
+            // with the currently installed packaged executable.
+            autolaunch
+                .disable()
+                .map_err(|e| format!("Failed to refresh launch on login: {}", e))?;
+        }
+
+        autolaunch
+            .enable()
+            .map_err(|e| format!("Failed to enable launch on login: {}", e))?;
+    } else if currently_enabled {
+        autolaunch
+            .disable()
+            .map_err(|e| format!("Failed to disable launch on login: {}", e))?;
+    }
+
+    autolaunch
+        .is_enabled()
+        .map_err(|e| format!("Failed to verify launch-on-login status: {}", e))
 }
 
 fn focus_window(window: &WebviewWindow) -> Result<(), String> {
@@ -197,11 +240,29 @@ fn focus_window_windows(window: &WebviewWindow) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn get_settings(state: State<'_, AppState>) -> Result<Settings, String> {
+pub async fn get_settings(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Settings, String> {
     let db = state.db.lock().await;
-    db.get_settings()
+    let mut settings = db
+        .get_settings()
         .await
-        .map_err(|e| format!("Failed to get settings: {}", e))
+        .map_err(|e| format!("Failed to get settings: {}", e))?;
+
+    let actual_launch_on_login = app
+        .autolaunch()
+        .is_enabled()
+        .map_err(|e| format!("Failed to get launch-on-login status: {}", e))?;
+
+    if settings.launch_on_login != actual_launch_on_login {
+        db.update_launch_on_login(actual_launch_on_login)
+            .await
+            .map_err(|e| format!("Failed to sync launch-on-login setting: {}", e))?;
+        settings.launch_on_login = actual_launch_on_login;
+    }
+
+    Ok(settings)
 }
 
 #[tauri::command]
@@ -216,6 +277,37 @@ pub async fn update_settings(
     db.update_settings(api_key, openai_model, watched_folders, user_identifiers)
         .await
         .map_err(|e| format!("Failed to update settings: {}", e))
+}
+
+#[tauri::command]
+pub async fn set_launch_on_login(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<bool, String> {
+    if cfg!(debug_assertions) && enabled {
+        let db = state.db.lock().await;
+        db.update_launch_on_login(false)
+            .await
+            .map_err(|e| format!("Failed to persist launch-on-login setting: {}", e))?;
+
+        let _ = sync_launch_on_login_registration(&app, false);
+
+        return Err(
+            "Launch on login can only be enabled from an installed Afterthought build. \
+The dev build registers a temporary localhost window that will fail the next time you sign in."
+                .to_string(),
+        );
+    }
+
+    let actual_enabled = sync_launch_on_login_registration(&app, enabled)?;
+
+    let db = state.db.lock().await;
+    db.update_launch_on_login(actual_enabled)
+        .await
+        .map_err(|e| format!("Failed to persist launch-on-login setting: {}", e))?;
+
+    Ok(actual_enabled)
 }
 
 #[tauri::command]
@@ -757,6 +849,7 @@ pub async fn delete_custom_category(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn create_task(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
@@ -795,6 +888,7 @@ pub async fn create_task(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn update_task(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
@@ -1118,6 +1212,7 @@ pub struct SearchResult {
 }
 
 #[tauri::command]
+#[allow(clippy::type_complexity)]
 pub async fn search_screenshots(
     state: State<'_, AppState>,
     query: String,

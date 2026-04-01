@@ -4,6 +4,7 @@
 
 ```bash
 npm install
+cd src-tauri && cargo generate-lockfile
 npm run tauri:dev
 ```
 
@@ -31,6 +32,8 @@ cargo fmt -- --check
 cargo clippy -- -D warnings
 ```
 
+`src-tauri/Cargo.lock` is committed for reproducible application builds. Regenerate it when Rust dependencies change.
+
 There is currently no dedicated frontend test script in `package.json`. For frontend-only logic, prefer adding narrowly scoped tests before larger refactors rather than relying only on manual checks.
 
 ## Feature Workflow
@@ -50,6 +53,7 @@ There is currently no dedicated frontend test script in `package.json`. For fron
 - Ensure the schema setup in `Database::run_migrations()` handles the field
 - Expose the field through `get_settings` and `update_settings`
 - Update `src/components/Settings.tsx`
+- If the setting maps to an OS capability such as launch-on-login, also update the relevant Tauri plugin setup and permissions
 - If first-run behavior changes, update onboarding too
 
 ### Add a new frontend/backend action
@@ -83,6 +87,7 @@ There is currently no dedicated frontend test script in `package.json`. For fron
 ## Practical Constraints
 
 - Do not edit generated output in `dist/`, `src-tauri/target/`, or dependencies in `node_modules/`
+- Do not commit local development state such as `.claude/settings.local.json`, `target/`, or `src-tauri/dev.db`
 - Prefer touching only the files needed for the feature
 - Preserve local-first behavior and conservative automation defaults unless the feature explicitly changes them
 - If docs are wrong after the feature lands, fix them in the same change

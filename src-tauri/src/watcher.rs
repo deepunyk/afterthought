@@ -163,7 +163,7 @@ async fn handle_new_screenshot(
     }
 
     // Focus the app window
-    if let Err(e) = crate::commands::focus_main_window(&app_handle) {
+    if let Err(e) = crate::commands::focus_main_window(app_handle) {
         tracing::warn!("Failed to focus window: {}", e);
     } else {
         tracing::info!("✅ Window focused");

@@ -466,7 +466,7 @@ fn parse_user_identifiers(user_identifiers: Option<&str>) -> Vec<String> {
     let mut seen = std::collections::HashSet::new();
     let mut normalized = Vec::new();
 
-    for identifier in raw_identifiers.split(|c| matches!(c, ',' | ';' | '\n' | '\r')) {
+    for identifier in raw_identifiers.split([',', ';', '\n', '\r']) {
         let trimmed = identifier.trim();
         if trimmed.is_empty() {
             continue;

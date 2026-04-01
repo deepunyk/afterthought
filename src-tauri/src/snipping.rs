@@ -309,10 +309,8 @@ pub async fn capture_snip_region_direct(
             .capture_image()
             .map_err(|e| format!("Failed to capture screen: {}", e))?;
 
-        let full_screen_dynamic = DynamicImage::ImageRgba8(full_screen_img);
-
         // Return everything and drop monitor here
-        full_screen_dynamic
+        DynamicImage::ImageRgba8(full_screen_img)
     };
 
     let physical_x = (x as f64 * scale).round() as i32;
@@ -651,9 +649,9 @@ pub async fn register_snipping_shortcut_internal(
         .map_err(|e| format!("Invalid shortcut '{}': {}", shortcut_str, e))?;
 
     // Unregister if already registered
-    if app.global_shortcut().is_registered(shortcut.clone()) {
+    if app.global_shortcut().is_registered(shortcut) {
         app.global_shortcut()
-            .unregister(shortcut.clone())
+            .unregister(shortcut)
             .map_err(|e| format!("Failed to unregister shortcut: {}", e))?;
     }
 
@@ -745,7 +743,7 @@ pub async fn unregister_snipping_shortcut(
         .parse::<Shortcut>()
         .map_err(|e| format!("Invalid shortcut: {}", e))?;
 
-    if app.global_shortcut().is_registered(shortcut.clone()) {
+    if app.global_shortcut().is_registered(shortcut) {
         app.global_shortcut()
             .unregister(shortcut)
             .map_err(|e| format!("Failed to unregister shortcut: {}", e))?;
@@ -781,7 +779,7 @@ pub async fn update_snipping_shortcut(
     drop(db);
 
     if let Ok(old_shortcut) = old_shortcut_str.parse::<Shortcut>() {
-        if app.global_shortcut().is_registered(old_shortcut.clone()) {
+        if app.global_shortcut().is_registered(old_shortcut) {
             let _ = app.global_shortcut().unregister(old_shortcut);
         }
     }

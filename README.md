@@ -61,11 +61,11 @@ Default folder: `~/Pictures/Screenshots`
 ### First time setup
 
 1. Open Afterthought
-2. Go to Settings (⚙️ icon)
-3. Add your OpenAI API key ([get one here](https://platform.openai.com/api-keys))
-4. That's it. Take a screenshot and watch it get processed automatically.
+2. Complete the short onboarding flow
+3. Add your OpenAI API key when prompted ([get one here](https://platform.openai.com/api-keys))
+4. Take a screenshot and watch it move through the review prompt into the vault automatically.
 
-**Note**: You can add or change the folders being watched in Settings > Watched Folders.
+**Note**: You can replay onboarding, change watched folders, or enable launch on login later in Settings.
 
 ## How much does it cost?
 
@@ -80,6 +80,8 @@ That's way cheaper than most productivity tools. And you're not locked into a su
 ### Automatic processing
 
 Point it at your screenshot folder and forget about it. New screenshots get detected and processed automatically.
+
+If you want it ready right after sign-in, Settings can also register Afterthought to launch on login.
 
 ### AI-powered categorization
 
@@ -208,6 +210,8 @@ npm run tauri:build
 
 If you're using an AI coding agent, start with [AGENTS.md](./AGENTS.md). Claude users should also load [CLAUDE.md](./CLAUDE.md), and Codex users can use the repo-local skill at [`./.codex/skills/afterthought-feature-builder/SKILL.md`](./.codex/skills/afterthought-feature-builder/SKILL.md).
 
+Before opening a pull request, read [CONTRIBUTING.md](./CONTRIBUTING.md), [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md), and [SECURITY.md](./SECURITY.md).
+
 ## Documentation
 
 - [AGENTS.md](./AGENTS.md) - Primary build guidance for AI coding agents
@@ -252,6 +256,12 @@ Found a bug? Have a feature request?
 
 - **Issues**: [github.com/deepunyk/afterthought/issues](https://github.com/deepunyk/afterthought/issues)
 - **Discussions**: [github.com/deepunyk/afterthought/discussions](https://github.com/deepunyk/afterthought/discussions)
+
+## Contributing
+
+Contributions are welcome. For setup, validation commands, and pull request expectations, start with [CONTRIBUTING.md](./CONTRIBUTING.md).
+
+Security-sensitive reports should follow [SECURITY.md](./SECURITY.md) instead of public issues.
 
 ## License
 

@@ -273,16 +273,16 @@ impl BackgroundProcessor {
 
             // Add summary if available
             if let Some(summary) = &result.summary {
-                embedding_text.push_str("\n");
+                embedding_text.push('\n');
                 embedding_text.push_str(summary);
             }
 
             // Add task titles and descriptions
             for task in &result.tasks {
-                embedding_text.push_str("\n");
+                embedding_text.push('\n');
                 embedding_text.push_str(&task.title);
                 if let Some(desc) = &task.description {
-                    embedding_text.push_str(" ");
+                    embedding_text.push(' ');
                     embedding_text.push_str(desc);
                 }
             }

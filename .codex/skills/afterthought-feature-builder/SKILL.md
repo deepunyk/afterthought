@@ -30,6 +30,7 @@ description: Build or refactor features in the Afterthought Tauri desktop applic
 - `src-tauri/src/processor.rs`: queue, retries, embeddings, task creation
 - `src-tauri/src/watcher.rs`: watched folders and pending-review import flow
 - `src-tauri/src/snipping.rs`: snipping overlay and shortcut handling
+- `src-tauri/src/main.rs`: plugin setup for watcher, notifications, shortcuts, and OS-integrated settings such as launch-on-login
 
 ## Validation
 

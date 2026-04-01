@@ -7,9 +7,10 @@ Afterthought is a Tauri desktop app that watches screenshot folders, lets the us
 ## Main Runtime Pieces
 
 - `src/App.tsx` owns the top-level UI shell, lazy-loaded modals, app event handlers, and screenshot/task selection state.
+- `src/components/Onboarding.tsx` is a short first-run activation flow that explains the capture model, collects the OpenAI API key, and hands the user into their first screenshot.
 - `src/components/TaskList.tsx` is the main workspace UI for tasks and related screenshot context.
-- `src/components/Settings.tsx` manages user settings such as API key, model, watched folders, identifiers, and snipping configuration.
-- `src-tauri/src/main.rs` wires app state, Tauri plugins, commands, the watcher, reminder checker, and snipping shortcut registration.
+- `src/components/Settings.tsx` manages user settings such as API key, model, watched folders, launch-on-login, identifiers, and snipping configuration.
+- `src-tauri/src/main.rs` wires app state, Tauri plugins, commands, launch-on-login registration, the watcher, reminder checker, and snipping shortcut registration.
 - `src-tauri/src/commands.rs` exposes the backend API consumed by `invoke(...)` calls from the frontend.
 - `src-tauri/src/db.rs` creates the database, runs inline schema setup, and implements screenshot/task/settings/category/search queries.
 - `src-tauri/src/ai.rs` builds the OpenAI request, sends image analysis, parses structured JSON, and generates embeddings.
@@ -31,7 +32,7 @@ Afterthought is a Tauri desktop app that watches screenshot folders, lets the us
 
 The important persisted entities live in `src-tauri/src/db.rs`.
 
-- `settings`: API key/model, watched folders, user identifiers, onboarding, snipping shortcut/folder, and app preferences
+- `settings`: API key/model, watched folders, launch-on-login preference, user identifiers, onboarding, snipping shortcut/folder, and app preferences
 - `screenshots`: file metadata, OCR text, title, category, notes, source, status, timestamps
 - `tasks`: screenshot-linked or manual tasks, reminder fields, status, priority, AI confidence
 - `custom_categories`: category prompt, color, and whether the category should create tasks

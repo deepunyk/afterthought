@@ -1,9 +1,92 @@
-import { useState, useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { getApproxSpendSummary, MODEL_OPTIONS } from "../constants/models";
 
 interface OnboardingProps {
   onComplete: () => void;
   onSkip: () => void;
+}
+
+interface OnboardingSettings {
+  openai_api_key: string | null;
+  openai_model: string | null;
+  snipping_shortcut: string | null;
+  watched_folders: string | null;
+}
+
+type PlatformName = "Windows" | "macOS" | "Linux";
+
+const ONBOARDING_STEPS = [
+  {
+    label: "Start here",
+    eyebrow: "Why Afterthought",
+    title: "Catch the interruption without breaking focus.",
+    description: "Why this exists.",
+  },
+  {
+    label: "Connect AI",
+    eyebrow: "Required setup",
+    title: "Add your OpenAI API key.",
+    description: "Needed for screenshot analysis.",
+  },
+  {
+    label: "First capture",
+    eyebrow: "Ready to use",
+    title: "Take your first screenshot.",
+    description: "The product teaches itself from here.",
+  },
+] as const;
+
+function parseWatchedFolders(rawFolders: string | null | undefined): string | null {
+  if (!rawFolders) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(rawFolders);
+    if (Array.isArray(parsed)) {
+      const firstFolder = parsed.find((folder): folder is string => typeof folder === "string" && folder.length > 0);
+      return firstFolder ?? null;
+    }
+  } catch {
+    return null;
+  }
+
+  return null;
+}
+
+function getPlatformLabel(os: string): PlatformName {
+  if (os === "darwin") {
+    return "macOS";
+  }
+
+  if (os === "linux") {
+    return "Linux";
+  }
+
+  return "Windows";
+}
+
+function getScreenshotShortcut(platform: PlatformName): string {
+  switch (platform) {
+    case "macOS":
+      return "Cmd + Shift + 4";
+    case "Linux":
+      return "PrtScn or Shift + PrtScn";
+    default:
+      return "Win + Shift + S";
+  }
+}
+
+function getFallbackScreenshotPath(platform: PlatformName): string {
+  switch (platform) {
+    case "macOS":
+      return "~/Desktop";
+    case "Linux":
+      return "~/Pictures";
+    default:
+      return "Pictures\\Screenshots";
+  }
 }
 
 export default function Onboarding({ onComplete, onSkip }: OnboardingProps) {
@@ -11,50 +94,105 @@ export default function Onboarding({ onComplete, onSkip }: OnboardingProps) {
   const [apiKey, setApiKey] = useState("");
   const [validating, setValidating] = useState(false);
   const [apiKeyValid, setApiKeyValid] = useState(false);
+  const [hasSavedApiKey, setHasSavedApiKey] = useState(false);
   const [apiKeyError, setApiKeyError] = useState<string | null>(null);
-  const [platform, setPlatform] = useState<"Windows" | "macOS" | "Linux">("Windows");
+  const [platform, setPlatform] = useState<PlatformName>("Windows");
+  const [watchedFolder, setWatchedFolder] = useState<string | null>(null);
+  const [selectedModel, setSelectedModel] = useState("gpt-5.4-nano");
+  const [snippingShortcut, setSnippingShortcut] = useState("Ctrl+Alt+S");
   const contentRef = useRef<HTMLDivElement>(null);
 
-  const totalSteps = 8;
+  const totalSteps = ONBOARDING_STEPS.length;
+  const hasConfiguredApiKey = hasSavedApiKey || apiKeyValid;
 
   useEffect(() => {
-    // Detect platform
-    const detectPlatform = async () => {
+    let cancelled = false;
+
+    const loadOnboardingContext = async () => {
       try {
-        const os = await invoke<string>("get_platform");
-        if (os === "darwin") {
-          setPlatform("macOS");
-        } else if (os === "linux") {
-          setPlatform("Linux");
-        } else {
-          setPlatform("Windows");
+        const detectedPlatform = await invoke<string>("get_platform");
+        if (!cancelled) {
+          setPlatform(getPlatformLabel(detectedPlatform));
         }
       } catch {
-        // Default to Windows if detection fails
-        setPlatform("Windows");
+        if (!cancelled) {
+          setPlatform("Windows");
+        }
+      }
+
+      let resolvedFolder: string | null = null;
+
+      try {
+        const settings = await invoke<OnboardingSettings>("get_settings");
+        if (cancelled) {
+          return;
+        }
+
+        resolvedFolder = parseWatchedFolders(settings.watched_folders);
+        setSelectedModel(settings.openai_model || "gpt-5.4-nano");
+        setSnippingShortcut(settings.snipping_shortcut || "Ctrl+Alt+S");
+
+        if (settings.openai_api_key) {
+          setHasSavedApiKey(true);
+          setApiKeyValid(true);
+        }
+      } catch {
+        // Fall back to the platform default folder below.
+      }
+
+      if (!resolvedFolder) {
+        try {
+          resolvedFolder = await invoke<string | null>("get_default_watched_folder");
+        } catch {
+          resolvedFolder = null;
+        }
+      }
+
+      if (!cancelled) {
+        setWatchedFolder(resolvedFolder);
       }
     };
-    detectPlatform();
+
+    void loadOnboardingContext();
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  // Handle keyboard navigation
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
         onSkip();
-      } else if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
-        // Only on last step or if API key is validated
-        if (currentStep === totalSteps - 1 || (currentStep === 5 && apiKeyValid)) {
-          handleNext();
+        return;
+      }
+
+      if (event.key !== "Enter" || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) {
+        return;
+      }
+
+      const target = event.target as HTMLElement | null;
+      const tagName = target?.tagName ?? "";
+      const isTextField = tagName === "INPUT" || tagName === "TEXTAREA";
+
+      if (currentStep === 1 && !hasConfiguredApiKey) {
+        if (isTextField && apiKey.trim() && !validating) {
+          event.preventDefault();
+          void testAndSaveApiKey();
         }
+        return;
+      }
+
+      if (!isTextField) {
+        event.preventDefault();
+        handleNext();
       }
     };
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [currentStep, apiKeyValid, onSkip]);
+  }, [apiKey, currentStep, hasConfiguredApiKey, onSkip, validating]);
 
-  // Scroll to top when step changes
   useEffect(() => {
     if (contentRef.current) {
       contentRef.current.scrollTo({ top: 0, behavior: "smooth" });
@@ -63,22 +201,39 @@ export default function Onboarding({ onComplete, onSkip }: OnboardingProps) {
 
   const handleNext = () => {
     if (currentStep < totalSteps - 1) {
-      setCurrentStep(currentStep + 1);
-    } else {
-      // Last step - complete onboarding
-      onComplete();
+      setCurrentStep((step) => step + 1);
+      return;
+    }
+
+    onComplete();
+  };
+
+  const handlePrevious = () => {
+    if (currentStep > 0) {
+      setCurrentStep((step) => step - 1);
     }
   };
 
-  const handlePrev = () => {
-    if (currentStep > 0) {
-      setCurrentStep(currentStep - 1);
+  const canProceedFromStep = (step: number): boolean => {
+    if (step === 1) {
+      return hasConfiguredApiKey;
     }
+
+    return true;
+  };
+
+  const navigateToStep = (step: number) => {
+    if (step > currentStep && !canProceedFromStep(step - 1)) {
+      return;
+    }
+
+    setCurrentStep(step);
   };
 
   const testAndSaveApiKey = async () => {
-    if (!apiKey.trim()) {
-      setApiKeyError("Please enter an API key");
+    const trimmedApiKey = apiKey.trim();
+    if (!trimmedApiKey) {
+      setApiKeyError("Paste an API key to continue.");
       return;
     }
 
@@ -86,28 +241,28 @@ export default function Onboarding({ onComplete, onSkip }: OnboardingProps) {
     setApiKeyError(null);
 
     try {
-      // Validate API key format first
-      const isValidFormat = await invoke<boolean>("validate_api_key", { apiKey });
+      const isValidFormat = await invoke<boolean>("validate_api_key", { apiKey: trimmedApiKey });
       if (!isValidFormat) {
-        setApiKeyError("Invalid format (should start with 'sk-')");
-        setValidating(false);
+        setApiKeyError("API keys should start with 'sk-'.");
         return;
       }
 
-      // Make an actual API call to OpenAI to test the key
-      const isValid = await invoke<boolean>("test_api_key", { apiKey });
-      if (isValid) {
-        // Auto-save if valid
-        await invoke("update_settings", {
-          apiKey,
-          watchedFolders: null,
-        });
-        setApiKeyValid(true);
-        setApiKeyError(null);
-      } else {
-        setApiKeyError("Invalid API key. Please check and try again.");
+      const isValid = await invoke<boolean>("test_api_key", { apiKey: trimmedApiKey });
+      if (!isValid) {
+        setApiKeyError("That key could not be validated. Check it and try again.");
         setApiKeyValid(false);
+        return;
       }
+
+      await invoke("update_settings", {
+        apiKey: trimmedApiKey,
+        watchedFolders: null,
+      });
+
+      setApiKeyValid(true);
+      setHasSavedApiKey(true);
+      setApiKey("");
+      setApiKeyError(null);
     } catch (error) {
       setApiKeyError(`Validation failed: ${error}`);
       setApiKeyValid(false);
@@ -116,839 +271,377 @@ export default function Onboarding({ onComplete, onSkip }: OnboardingProps) {
     }
   };
 
-  const getScreenshotShortcut = () => {
-    switch (platform) {
-      case "macOS":
-        return "⌘ + Shift + 4";
-      case "Linux":
-        return "PrtScn or Shift + PrtScn";
-      default:
-        return "Win + Shift + S or Win + PrtScn";
-    }
+  const renderValueStep = () => {
+    const flowSteps = [
+      "Take the screenshot when something important appears.",
+      "Add a quick note only if it needs extra context.",
+      "Afterthought processes it and tracks any action items.",
+      "You come back later, or the reminder brings it back at the right time.",
+    ];
+
+    return (
+      <div className="grid gap-4 lg:grid-cols-[1.05fr_0.95fr]">
+        <div className="space-y-4">
+          <div className="inline-flex items-center gap-2 rounded-full border border-sky-400/20 bg-sky-400/10 px-3 py-1 text-xs font-medium uppercase tracking-[0.18em] text-sky-300">
+            <span className="h-2 w-2 rounded-full bg-sky-300" />
+            When you cannot stop right now
+          </div>
+
+          <div className="space-y-3">
+            <h1 className="max-w-3xl text-3xl font-bold leading-tight text-text-primary md:text-4xl">
+              Catch the interruption without breaking focus.
+            </h1>
+            <p className="max-w-2xl text-sm leading-6 text-text-secondary md:text-base">
+              Save it now. Handle it later. Keep the context intact.
+            </p>
+          </div>
+
+        </div>
+
+        <div className="space-y-4">
+          <div className="rounded-3xl border border-border-subtle bg-bg-secondary/80 p-4">
+            <p className="text-sm font-semibold text-text-primary">How it works</p>
+            <p className="mt-2 text-sm text-text-secondary">
+              Use it when something important appears and stopping right now would break your focus.
+            </p>
+            <div className="mt-3 space-y-2">
+              {flowSteps.map((item, index) => (
+                <div key={item} className="flex items-start gap-3 rounded-2xl border border-border-subtle bg-bg-primary/60 p-3">
+                  <div className="mt-0.5 flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full bg-sky-400/15 text-xs font-semibold text-sky-200">
+                    {index + 1}
+                  </div>
+                  <p className="text-sm text-text-secondary">{item}</p>
+                </div>
+              ))}
+            </div>
+            <p className="mt-3 text-sm text-text-secondary">
+              This keeps the interruption captured without forcing a context switch.
+            </p>
+          </div>
+        </div>
+      </div>
+    );
   };
 
-  const getDefaultScreenshotPath = () => {
-    switch (platform) {
-      case "macOS":
-        return "~/Desktop";
-      case "Linux":
-        return "~/Pictures";
-      default:
-        return "Pictures\\Screenshots";
-    }
+  const renderSetupStep = () => {
+    const setupBenefits = [
+      "Read the screenshot",
+      "Pull out the useful context",
+      "Create a task only when it matters",
+    ];
+    const activeModel = MODEL_OPTIONS.find((option) => option.value === selectedModel) || MODEL_OPTIONS[0];
+    const approxSpend = getApproxSpendSummary(activeModel.value);
+
+    return (
+      <div className="grid gap-4 lg:grid-cols-[0.9fr_1.1fr]">
+        <div className="space-y-4">
+          <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/20 bg-amber-400/10 px-3 py-1 text-xs font-medium uppercase tracking-[0.18em] text-amber-200">
+            <span className="h-2 w-2 rounded-full bg-amber-200" />
+            Required setup
+          </div>
+
+          <div>
+            <h2 className="text-2xl font-bold text-text-primary md:text-3xl">Add your OpenAI API key.</h2>
+            <p className="mt-2 max-w-xl text-sm leading-6 text-text-secondary">
+              This lets Afterthought understand the screenshot and decide what is worth saving as a task.
+            </p>
+          </div>
+
+          <div className="rounded-3xl border border-border-subtle bg-bg-secondary/80 p-4">
+            <h3 className="text-sm font-semibold text-text-primary">What the key enables</h3>
+            <div className="mt-3 space-y-2">
+              {setupBenefits.map((benefit) => (
+                <div key={benefit} className="flex items-start gap-3">
+                  <div className="mt-0.5 h-2.5 w-2.5 flex-shrink-0 rounded-full bg-accent" />
+                  <p className="text-sm text-text-secondary">{benefit}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="rounded-3xl border border-border-subtle bg-bg-secondary/80 p-4">
+          <div className="space-y-4">
+            <div className="rounded-2xl border border-border-subtle bg-bg-primary/60 p-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-sm font-semibold text-text-primary">{activeModel.label}</p>
+                {hasSavedApiKey && (
+                  <span className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-2.5 py-1 text-xs font-medium text-emerald-200">
+                    API key already configured
+                  </span>
+                )}
+              </div>
+
+              <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-text-tertiary">Why this model</p>
+                  <p className="mt-1 text-sm text-text-secondary">{activeModel.helper}</p>
+                </div>
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-text-tertiary">Typical spend</p>
+                  <p className="mt-1 text-sm font-semibold text-text-primary">{approxSpend}</p>
+                  <p className="mt-0.5 text-xs text-text-tertiary">Rough estimate for normal screenshots.</p>
+                </div>
+              </div>
+            </div>
+
+            <p className="text-sm text-text-secondary">
+              {hasSavedApiKey
+                ? "A key is already saved. Continue, or paste a new one to replace it."
+                : "Paste your key below and test it once."}
+            </p>
+
+            <div>
+              <label htmlFor="onboarding-api-key" className="mb-2 block text-sm font-medium text-text-secondary">
+                OpenAI API key
+              </label>
+              <input
+                type="password"
+                id="onboarding-api-key"
+                value={apiKey}
+                onChange={(event) => {
+                  setApiKey(event.target.value);
+                  setApiKeyError(null);
+                  setApiKeyValid(false);
+                }}
+                placeholder={hasSavedApiKey ? "Paste a new key only if you want to replace the saved one" : "sk-..."}
+                className="input"
+                disabled={validating}
+                autoFocus
+              />
+              {apiKeyError && (
+                <p className="mt-2 text-sm text-error">
+                  {apiKeyError}
+                  {hasSavedApiKey ? " Your existing saved key is still active." : ""}
+                </p>
+              )}
+              {apiKeyValid && (
+                <p className="mt-2 text-sm text-success">Validated and saved. You can continue.</p>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void testAndSaveApiKey()}
+              disabled={validating || !apiKey.trim()}
+              className="btn-primary w-full disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {validating ? "Testing key..." : hasSavedApiKey ? "Validate and replace saved key" : "Test and save key"}
+            </button>
+
+            <div className="rounded-2xl border border-border-subtle bg-bg-primary/60 p-3">
+              <p className="text-sm text-text-secondary">
+                Need a key? Create one at{" "}
+                <a
+                  href="https://platform.openai.com/api-keys"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-accent hover:underline"
+                >
+                  platform.openai.com/api-keys
+                </a>
+                .
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
   };
 
-  const canProceedFromStep = (step: number): boolean => {
-    if (step === 5) {
-      // API key step - can only proceed if validated
-      return apiKeyValid;
-    }
-    return true;
+  const renderCaptureStep = () => {
+    const displayedFolder = watchedFolder || getFallbackScreenshotPath(platform);
+
+    return (
+      <div className="grid gap-4 lg:grid-cols-[0.95fr_1.05fr]">
+        <div className="space-y-4">
+          <div className="inline-flex items-center gap-2 rounded-full border border-emerald-400/20 bg-emerald-400/10 px-3 py-1 text-xs font-medium uppercase tracking-[0.18em] text-emerald-200">
+            <span className="h-2 w-2 rounded-full bg-emerald-200" />
+            Ready to capture
+          </div>
+
+          <div>
+            <h2 className="text-2xl font-bold text-text-primary md:text-3xl">Take your first screenshot.</h2>
+            <p className="mt-2 max-w-xl text-sm leading-6 text-text-secondary">
+              Use the built-in snipping tool or your system shortcut. The review prompt will do the rest.
+            </p>
+          </div>
+
+          <div className="rounded-3xl border border-border-subtle bg-bg-secondary/80 p-4">
+            <p className="text-sm font-semibold text-text-primary">Choose one way to start</p>
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              <div className="rounded-2xl border border-border-subtle bg-bg-primary/60 p-3">
+                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-text-tertiary">Built-in snip</p>
+                <kbd className="mt-2 block text-lg font-semibold text-emerald-200">{snippingShortcut}</kbd>
+              </div>
+              <div className="rounded-2xl border border-border-subtle bg-bg-primary/60 p-3">
+                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-text-tertiary">{platform} shortcut</p>
+                <kbd className="mt-2 block text-lg font-semibold text-emerald-200">{getScreenshotShortcut(platform)}</kbd>
+              </div>
+            </div>
+            <div className="mt-3 rounded-2xl border border-border-subtle bg-bg-primary/60 p-3">
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-text-tertiary">Watched folder</p>
+              <p className="mt-1 break-all font-mono text-sm text-text-secondary">{displayedFolder}</p>
+            </div>
+          </div>
+        </div>
+
+        <div className="space-y-4">
+          <div className="rounded-3xl border border-border-subtle bg-bg-secondary/80 p-4">
+            <h3 className="text-sm font-semibold text-text-primary">What happens next</h3>
+            <p className="mt-2 text-sm text-text-secondary">
+              The review prompt opens, you confirm the capture, and Afterthought files it into Tasks, Vault, and Search.
+            </p>
+          </div>
+        </div>
+      </div>
+    );
   };
 
-  const renderStep = () => {
+  const renderStepContent = () => {
     switch (currentStep) {
       case 0:
-        // Welcome - Brief introduction
-        return (
-          <div className="text-center max-w-xl mx-auto flex flex-col items-center justify-center min-h-[400px]">
-            <div className="mb-8">
-              {/* App Icon */}
-              <div className="w-24 h-24 mx-auto mb-6">
-                <img
-                  src="/icon.png"
-                  alt="Afterthought"
-                  className="w-full h-full object-contain"
-                  onError={(e) => {
-                    // Fallback to gradient with camera icon if image fails to load
-                    const target = e.target as HTMLImageElement;
-                    target.style.display = 'none';
-                    target.parentElement!.innerHTML = `
-                      <div class="w-24 h-24 rounded-2xl bg-gradient-to-br from-[#667eea] to-[#764ba2] flex items-center justify-center shadow-2xl">
-                        <svg class="w-12 h-12 text-white" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" stroke="currentColor">
-                          <path d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
-                          <path d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
-                        </svg>
-                      </div>
-                    `;
-                  }}
-                />
-              </div>
-
-              <h1 className="text-5xl font-bold text-text-primary mb-4">
-                Welcome to Afterthought
-              </h1>
-
-              <p className="text-xl text-text-secondary mb-8 leading-relaxed max-w-md mx-auto">
-                Your second brain that never forgets.
-              </p>
-
-              <div className="inline-flex items-center gap-2 px-4 py-2 bg-accent/10 border border-accent/20 rounded-full">
-                <svg className="w-4 h-4 text-accent" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                  <path d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-                <span className="text-sm text-text-secondary">
-                  We'll show you how it works in the next steps
-                </span>
-              </div>
-            </div>
-          </div>
-        );
-
+        return renderValueStep();
       case 1:
-        // The Problem - Compact grid layout
-        return (
-          <div className="max-w-3xl mx-auto">
-            <div className="text-center mb-6">
-              <h2 className="text-3xl font-bold text-text-primary mb-2">
-                The Problem: Context Switching
-              </h2>
-              <p className="text-base text-text-secondary">
-                You're in deep work, then this happens...
-              </p>
-            </div>
-
-            <div className="grid md:grid-cols-2 gap-3 mb-4">
-              {/* Engineer scenario */}
-              <div className="bg-gradient-to-br from-red-500/10 to-orange-500/10 border border-red-500/20 rounded-lg p-3">
-                <div className="flex items-center gap-2 mb-2">
-                  <div className="flex-shrink-0 w-8 h-8 rounded-lg bg-red-500/20 flex items-center justify-center">
-                    <svg className="w-5 h-5 text-red-400" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                      <path d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
-                    </svg>
-                  </div>
-                  <span className="text-xs px-2 py-0.5 bg-red-500/20 text-red-400 rounded font-medium">Engineer</span>
-                </div>
-                <h3 className="text-sm font-bold text-text-primary mb-1">
-                  Debugging interrupted
-                </h3>
-                <p className="text-xs text-text-secondary leading-snug">
-                  Slack ping about an error. You switch. 20 min later, your mental model is gone.
-                </p>
-              </div>
-
-              {/* Founder scenario */}
-              <div className="bg-gradient-to-br from-purple-500/10 to-pink-500/10 border border-purple-500/20 rounded-lg p-3">
-                <div className="flex items-center gap-2 mb-2">
-                  <div className="flex-shrink-0 w-8 h-8 rounded-lg bg-purple-500/20 flex items-center justify-center">
-                    <svg className="w-5 h-5 text-purple-400" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                      <path d="M13 10V3L4 14h7v7l9-11h-7z" />
-                    </svg>
-                  </div>
-                  <span className="text-xs px-2 py-0.5 bg-purple-500/20 text-purple-400 rounded font-medium">Founder</span>
-                </div>
-                <h3 className="text-sm font-bold text-text-primary mb-1">
-                  Demo breaks mid-pitch
-                </h3>
-                <p className="text-xs text-text-secondary leading-snug">
-                  Error during investor call. Can't stop to debug. Later, can't reproduce it.
-                </p>
-              </div>
-
-              {/* PM scenario */}
-              <div className="bg-gradient-to-br from-blue-500/10 to-cyan-500/10 border border-blue-500/20 rounded-lg p-3">
-                <div className="flex items-center gap-2 mb-2">
-                  <div className="flex-shrink-0 w-8 h-8 rounded-lg bg-blue-500/20 flex items-center justify-center">
-                    <svg className="w-5 h-5 text-blue-400" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                      <path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
-                    </svg>
-                  </div>
-                  <span className="text-xs px-2 py-0.5 bg-blue-500/20 text-blue-400 rounded font-medium">PM</span>
-                </div>
-                <h3 className="text-sm font-bold text-text-primary mb-1">
-                  Too many screens to track
-                </h3>
-                <p className="text-xs text-text-secondary leading-snug">
-                  12 screens in design review. You spot 4 issues. Scribble notes. Two weeks later: "What were those?"
-                </p>
-              </div>
-
-              {/* Support scenario */}
-              <div className="bg-gradient-to-br from-green-500/10 to-emerald-500/10 border border-green-500/20 rounded-lg p-3">
-                <div className="flex items-center gap-2 mb-2">
-                  <div className="flex-shrink-0 w-8 h-8 rounded-lg bg-green-500/20 flex items-center justify-center">
-                    <svg className="w-5 h-5 text-green-400" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                      <path d="M18.364 5.636l-3.536 3.536m0 5.656l3.536 3.536M9.172 9.172L5.636 5.636m3.536 9.192l-3.536 3.536M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-5 0a4 4 0 11-8 0 4 4 0 018 0z" />
-                    </svg>
-                  </div>
-                  <span className="text-xs px-2 py-0.5 bg-green-500/20 text-green-400 rounded font-medium">Support</span>
-                </div>
-                <h3 className="text-sm font-bold text-text-primary mb-1">
-                  Too many customer issues
-                </h3>
-                <p className="text-xs text-text-secondary leading-snug">
-                  15 tickets pile up. "I'll come back to this." It gets buried. Customer follows up 3 days later.
-                </p>
-              </div>
-            </div>
-
-            <div className="p-4 bg-gradient-to-br from-red-500/5 to-orange-500/5 border-2 border-red-500/20 rounded-xl text-center">
-              <p className="text-sm text-text-primary font-bold">
-                Result: Lost focus + Dropped balls
-              </p>
-              <p className="text-xs text-text-secondary mt-1">
-                Context switching costs <span className="font-semibold text-text-primary">23 minutes</span> per interruption
-              </p>
-            </div>
-          </div>
-        );
-
+        return renderSetupStep();
       case 2:
-        // The Solution - Compact grid layout
-        return (
-          <div className="max-w-3xl mx-auto">
-            <div className="text-center mb-6">
-              <h2 className="text-3xl font-bold text-text-primary mb-2">
-                The Solution: Capture Without Context Switch
-              </h2>
-              <p className="text-base text-text-secondary">
-                Same scenarios. Different outcome.
-              </p>
-            </div>
-
-            <div className="grid md:grid-cols-2 gap-3 mb-4">
-              {/* Engineer solution */}
-              <div className="bg-gradient-to-br from-blue-500/10 to-cyan-500/10 border border-blue-500/20 rounded-lg p-3">
-                <div className="flex items-center gap-2 mb-2">
-                  <div className="flex-shrink-0 w-8 h-8 rounded-lg bg-blue-500/20 flex items-center justify-center">
-                    <svg className="w-5 h-5 text-blue-400" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                      <path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                  </div>
-                  <span className="text-xs px-2 py-0.5 bg-red-500/20 text-red-400 rounded font-medium">Engineer</span>
-                </div>
-                <h3 className="text-sm font-bold text-text-primary mb-1">
-                  Screenshot. Stay in flow.
-                </h3>
-                <p className="text-xs text-text-secondary leading-snug">
-                  <span className="font-semibold text-text-primary">2 seconds.</span> Error captured. Task created. You never leave your debugger.
-                </p>
-              </div>
-
-              {/* Founder solution */}
-              <div className="bg-gradient-to-br from-purple-500/10 to-violet-500/10 border border-purple-500/20 rounded-lg p-3">
-                <div className="flex items-center gap-2 mb-2">
-                  <div className="flex-shrink-0 w-8 h-8 rounded-lg bg-purple-500/20 flex items-center justify-center">
-                    <svg className="w-5 h-5 text-purple-400" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                      <path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                  </div>
-                  <span className="text-xs px-2 py-0.5 bg-purple-500/20 text-purple-400 rounded font-medium">Founder</span>
-                </div>
-                <h3 className="text-sm font-bold text-text-primary mb-1">
-                  Screenshot. Keep pitching.
-                </h3>
-                <p className="text-xs text-text-secondary leading-snug">
-                  <span className="font-semibold text-text-primary">One keystroke.</span> Error saved with full details. Your pitch momentum stays intact.
-                </p>
-              </div>
-
-              {/* PM solution */}
-              <div className="bg-gradient-to-br from-cyan-500/10 to-sky-500/10 border border-cyan-500/20 rounded-lg p-3">
-                <div className="flex items-center gap-2 mb-2">
-                  <div className="flex-shrink-0 w-8 h-8 rounded-lg bg-cyan-500/20 flex items-center justify-center">
-                    <svg className="w-5 h-5 text-cyan-400" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                      <path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                  </div>
-                  <span className="text-xs px-2 py-0.5 bg-blue-500/20 text-blue-400 rounded font-medium">PM</span>
-                </div>
-                <h3 className="text-sm font-bold text-text-primary mb-1">
-                  Screenshot each screen. Stay focused.
-                </h3>
-                <p className="text-xs text-text-secondary leading-snug">
-                  All 4 UX issues captured with context. You listen and stay engaged. No messy notes.
-                </p>
-              </div>
-
-              {/* Support solution */}
-              <div className="bg-gradient-to-br from-emerald-500/10 to-green-500/10 border border-emerald-500/20 rounded-lg p-3">
-                <div className="flex items-center gap-2 mb-2">
-                  <div className="flex-shrink-0 w-8 h-8 rounded-lg bg-emerald-500/20 flex items-center justify-center">
-                    <svg className="w-5 h-5 text-emerald-400" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                      <path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                  </div>
-                  <span className="text-xs px-2 py-0.5 bg-green-500/20 text-green-400 rounded font-medium">Support</span>
-                </div>
-                <h3 className="text-sm font-bold text-text-primary mb-1">
-                  Screenshot. Triage without fear.
-                </h3>
-                <p className="text-xs text-text-secondary leading-snug">
-                  <span className="font-semibold text-text-primary">15 screenshots = 15 tasks</span> with smart reminders. Nothing gets buried.
-                </p>
-              </div>
-            </div>
-
-            <div className="p-4 bg-gradient-to-br from-accent/5 to-blue-500/5 border-2 border-accent/20 rounded-xl">
-              <div className="grid grid-cols-3 gap-3 text-center">
-                <div>
-                  <p className="text-sm font-bold text-text-primary">2 Sec</p>
-                  <p className="text-xs text-text-tertiary">Capture</p>
-                </div>
-                <div>
-                  <p className="text-sm font-bold text-text-primary">Zero</p>
-                  <p className="text-xs text-text-tertiary">Context Switch</p>
-                </div>
-                <div>
-                  <p className="text-sm font-bold text-text-primary">Nothing</p>
-                  <p className="text-xs text-text-tertiary">Forgotten</p>
-                </div>
-              </div>
-            </div>
-          </div>
-        );
-
-      case 3:
-        // How It Works - Compact version
-        return (
-          <div className="max-w-3xl mx-auto">
-            <div className="text-center mb-6">
-              <h2 className="text-3xl font-bold text-text-primary mb-2">
-                How It Works
-              </h2>
-              <p className="text-base text-text-secondary">
-                Screenshot to organized task in 3 simple steps
-              </p>
-            </div>
-
-            <div className="grid md:grid-cols-3 gap-3 mb-4">
-              {/* Step 1 */}
-              <div className="bg-gradient-to-br from-blue-500/10 to-cyan-500/10 border border-blue-500/20 rounded-lg p-4">
-                <div className="w-10 h-10 rounded-lg bg-blue-500/20 flex items-center justify-center mb-3">
-                  <div className="text-xl font-bold text-blue-500">1</div>
-                </div>
-                <h3 className="text-sm font-bold text-text-primary mb-2">
-                  Take Screenshot
-                </h3>
-                <p className="text-xs text-text-secondary mb-3">
-                  Popup appears instantly. Press Enter to save or add notes for smarter tasks.
-                </p>
-                <div className="bg-bg-elevated border border-border-subtle rounded p-2 text-xs text-text-tertiary">
-                  Optional: Add "remind in 2 hours" or links
-                </div>
-              </div>
-
-              {/* Step 2 */}
-              <div className="bg-gradient-to-br from-purple-500/10 to-pink-500/10 border border-purple-500/20 rounded-lg p-4">
-                <div className="w-10 h-10 rounded-lg bg-purple-500/20 flex items-center justify-center mb-3">
-                  <div className="text-xl font-bold text-purple-500">2</div>
-                </div>
-                <h3 className="text-sm font-bold text-text-primary mb-2">
-                  AI Reads Everything
-                </h3>
-                <p className="text-xs text-text-secondary mb-3">
-                  While you keep working, GPT-5.4 Nano processes your screenshot in the background.
-                </p>
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2 text-xs text-text-secondary">
-                    <div className="w-1.5 h-1.5 rounded-full bg-purple-500"></div>
-                    <span>Extracts text</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-xs text-text-secondary">
-                    <div className="w-1.5 h-1.5 rounded-full bg-purple-500"></div>
-                    <span>Finds action items</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-xs text-text-secondary">
-                    <div className="w-1.5 h-1.5 rounded-full bg-purple-500"></div>
-                    <span>Sets reminders</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Step 3 */}
-              <div className="bg-gradient-to-br from-emerald-500/10 to-green-500/10 border border-emerald-500/20 rounded-lg p-4">
-                <div className="w-10 h-10 rounded-lg bg-emerald-500/20 flex items-center justify-center mb-3">
-                  <div className="text-xl font-bold text-emerald-500">3</div>
-                </div>
-                <h3 className="text-sm font-bold text-text-primary mb-2">
-                  Tasks Auto-Created
-                </h3>
-                <p className="text-xs text-text-secondary mb-3">
-                  Tasks appear in your dashboard with notifications. Everything is searchable forever.
-                </p>
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2 text-xs text-text-secondary">
-                    <div className="w-1.5 h-1.5 rounded-full bg-emerald-500"></div>
-                    <span>Get notified</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-xs text-text-secondary">
-                    <div className="w-1.5 h-1.5 rounded-full bg-emerald-500"></div>
-                    <span>Search anytime</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-xs text-text-secondary">
-                    <div className="w-1.5 h-1.5 rounded-full bg-emerald-500"></div>
-                    <span>Stays on device</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="p-4 bg-gradient-to-br from-accent/5 to-accent/10 border border-accent/20 rounded-xl text-center">
-              <p className="text-sm text-text-primary">
-                <span className="font-bold">No context switching.</span> Nothing forgotten. <span className="font-bold">Stay in your flow.</span>
-              </p>
-            </div>
-          </div>
-        );
-
-      case 4:
-        // Vault & Search - Compact version
-        return (
-          <div className="max-w-3xl mx-auto">
-            <div className="text-center mb-6">
-              <h2 className="text-3xl font-bold text-text-primary mb-2">
-                Semantic Search: Find Anything
-              </h2>
-              <p className="text-base text-text-secondary">
-                Everything you capture is instantly searchable. Forever.
-              </p>
-            </div>
-
-            {/* Search demo */}
-            <div className="bg-gradient-to-br from-purple-500/10 to-indigo-500/10 border border-purple-500/20 rounded-xl p-4 mb-4">
-              <div className="flex items-center gap-2 p-3 bg-bg-elevated rounded-lg border border-accent/30 mb-3">
-                <svg className="w-5 h-5 text-accent flex-shrink-0" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                  <path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                </svg>
-                <input
-                  type="text"
-                  value="What did Sarah say about the newsfeed?"
-                  disabled
-                  className="flex-1 bg-transparent text-sm text-text-primary outline-none"
-                />
-                <kbd className="px-2 py-1 text-xs bg-bg-tertiary border border-border-subtle rounded">Ctrl+K</kbd>
-              </div>
-              <div className="text-xs text-success flex items-center gap-2 px-3">
-                <svg className="w-4 h-4" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                  <path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-                <span>Found 2 screenshots from Sarah about newsfeed</span>
-              </div>
-            </div>
-
-            {/* Key features grid */}
-            <div className="grid md:grid-cols-3 gap-3 mb-4">
-              <div className="bg-bg-tertiary border border-border-subtle rounded-lg p-3 text-center">
-                <div className="w-10 h-10 mx-auto rounded-lg bg-blue-500/10 flex items-center justify-center mb-2">
-                  <svg className="w-5 h-5 text-blue-500" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                    <path d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                  </svg>
-                </div>
-                <h4 className="text-sm font-bold text-text-primary mb-1">By Date</h4>
-                <p className="text-xs text-text-tertiary">"Last week's screenshots"</p>
-              </div>
-
-              <div className="bg-bg-tertiary border border-border-subtle rounded-lg p-3 text-center">
-                <div className="w-10 h-10 mx-auto rounded-lg bg-purple-500/10 flex items-center justify-center mb-2">
-                  <svg className="w-5 h-5 text-purple-500" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                    <path d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-                  </svg>
-                </div>
-                <h4 className="text-sm font-bold text-text-primary mb-1">By Person</h4>
-                <p className="text-xs text-text-tertiary">"Feedback from Sarah"</p>
-              </div>
-
-              <div className="bg-bg-tertiary border border-border-subtle rounded-lg p-3 text-center">
-                <div className="w-10 h-10 mx-auto rounded-lg bg-green-500/10 flex items-center justify-center mb-2">
-                  <svg className="w-5 h-5 text-green-500" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                    <path d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
-                  </svg>
-                </div>
-                <h4 className="text-sm font-bold text-text-primary mb-1">By Topic</h4>
-                <p className="text-xs text-text-tertiary">"Bug reports"</p>
-              </div>
-            </div>
-
-            {/* Custom categories grid */}
-            <div className="bg-bg-tertiary border border-border-subtle rounded-xl p-4">
-              <h4 className="text-sm font-bold text-text-primary mb-3">Create Custom Categories:</h4>
-              <div className="grid grid-cols-2 gap-2">
-                <div className="flex items-center gap-2 p-2 bg-bg-elevated rounded-lg">
-                  <div className="w-2 h-2 rounded-full bg-blue-500 flex-shrink-0"></div>
-                  <span className="text-xs text-text-secondary">Bug Reports</span>
-                </div>
-                <div className="flex items-center gap-2 p-2 bg-bg-elevated rounded-lg">
-                  <div className="w-2 h-2 rounded-full bg-green-500 flex-shrink-0"></div>
-                  <span className="text-xs text-text-secondary">Design Ideas</span>
-                </div>
-                <div className="flex items-center gap-2 p-2 bg-bg-elevated rounded-lg">
-                  <div className="w-2 h-2 rounded-full bg-purple-500 flex-shrink-0"></div>
-                  <span className="text-xs text-text-secondary">Meeting Notes</span>
-                </div>
-                <div className="flex items-center gap-2 p-2 bg-bg-elevated rounded-lg">
-                  <div className="w-2 h-2 rounded-full bg-orange-500 flex-shrink-0"></div>
-                  <span className="text-xs text-text-secondary">Receipts</span>
-                </div>
-              </div>
-            </div>
-          </div>
-        );
-
-      case 5:
-        // API Key Setup (Required) - Compact version
-        return (
-          <div className="max-w-lg mx-auto">
-            <div className="text-center mb-6">
-              <div className="w-14 h-14 mx-auto rounded-xl bg-gradient-to-br from-yellow-400 to-orange-500 flex items-center justify-center mb-3 shadow-lg">
-                <svg className="w-7 h-7 text-white" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                  <path d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
-                </svg>
-              </div>
-              <h2 className="text-2xl font-bold text-text-primary mb-2">
-                Setup: OpenAI API Key
-              </h2>
-              <p className="text-sm text-text-secondary">
-                GPT-5.4 Nano powers the default AI flow because it is the latest cost-efficient fit for screenshot analysis.
-              </p>
-            </div>
-
-            <div className="space-y-3">
-              <div>
-                <label htmlFor="onboarding-api-key" className="block text-sm font-medium text-text-secondary mb-2">
-                  OpenAI API Key
-                </label>
-                <input
-                  type="password"
-                  id="onboarding-api-key"
-                  value={apiKey}
-                  onChange={(e) => {
-                    setApiKey(e.target.value);
-                    setApiKeyError(null);
-                    setApiKeyValid(false);
-                  }}
-                  placeholder="sk-..."
-                  className="input"
-                  disabled={validating || apiKeyValid}
-                  autoFocus
-                />
-                {apiKeyError && (
-                  <p className="mt-2 text-sm text-error">{apiKeyError}</p>
-                )}
-                {apiKeyValid && (
-                  <p className="mt-2 text-sm text-success flex items-center gap-1">
-                    <svg className="w-4 h-4" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                      <path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                    Validated and saved!
-                  </p>
-                )}
-              </div>
-
-              <button
-                onClick={testAndSaveApiKey}
-                disabled={validating || !apiKey.trim() || apiKeyValid}
-                className="btn-primary w-full disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {validating ? (
-                  <span className="flex items-center justify-center gap-2">
-                    <div className="animate-spin h-4 w-4 border-2 border-white border-t-transparent rounded-full"></div>
-                    Testing...
-                  </span>
-                ) : apiKeyValid ? (
-                  <span className="flex items-center justify-center gap-2">
-                    <svg className="w-5 h-5" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                      <path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                    Validated
-                  </span>
-                ) : (
-                  "Test & Save API Key"
-                )}
-              </button>
-
-              <div className="bg-bg-tertiary border border-border-subtle rounded-lg p-4">
-                <div className="mb-3">
-                  <h4 className="text-sm font-bold text-text-primary mb-2">Get an API key (2 minutes):</h4>
-                  <div className="space-y-1.5 text-xs text-text-secondary">
-                    <div className="flex gap-2">
-                      <span className="font-bold text-accent">1.</span>
-                      <span>Visit <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer" className="text-accent hover:underline">platform.openai.com/api-keys</a></span>
-                    </div>
-                    <div className="flex gap-2">
-                      <span className="font-bold text-accent">2.</span>
-                      <span>Sign up/log in (free)</span>
-                    </div>
-                    <div className="flex gap-2">
-                      <span className="font-bold text-accent">3.</span>
-                      <span>Click "Create new secret key"</span>
-                    </div>
-                    <div className="flex gap-2">
-                      <span className="font-bold text-accent">4.</span>
-                      <span>Copy & paste above</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="pt-3 border-t border-border-subtle">
-                  <div className="grid grid-cols-3 gap-2 text-center text-xs">
-                    <div className="flex flex-col items-center gap-1">
-                      <svg className="w-4 h-4 text-emerald-500" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                        <path d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                      </svg>
-                      <span className="text-text-tertiary">Pay per use</span>
-                    </div>
-                    <div className="flex flex-col items-center gap-1">
-                      <svg className="w-4 h-4 text-emerald-500" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                        <path d="M13 10V3L4 14h7v7l9-11h-7z" />
-                      </svg>
-                      <span className="text-text-tertiary">5-10 sec</span>
-                    </div>
-                    <div className="flex flex-col items-center gap-1">
-                      <svg className="w-4 h-4 text-emerald-500" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                        <path d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-                      </svg>
-                      <span className="text-text-tertiary">You control</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        );
-
-      case 6:
-        // Key Features Tour
-        return (
-          <div className="max-w-2xl mx-auto">
-            <div className="text-center mb-5">
-              <h2 className="text-2xl font-bold text-text-primary mb-2">
-                Quick Tour: Your Workspace
-              </h2>
-              <p className="text-sm text-text-secondary">
-                Three main areas, all keyboard accessible
-              </p>
-            </div>
-
-            <div className="grid gap-3">
-              {/* Vault */}
-              <div className="bg-bg-tertiary border border-border-subtle rounded-lg p-4 hover:border-accent/30 transition-all">
-                <div className="flex items-start gap-3">
-                  <div className="w-10 h-10 rounded-lg bg-blue-500/10 flex items-center justify-center flex-shrink-0">
-                    <svg className="w-5 h-5 text-blue-500" viewBox="0 0 24 24" fill="none">
-                      <rect x="5" y="4" width="14" height="14" rx="1.5" stroke="currentColor" strokeWidth="2" opacity="0.4"/>
-                      <rect x="4" y="6" width="14" height="14" rx="1.5" stroke="currentColor" strokeWidth="2" opacity="0.7"/>
-                      <rect x="6" y="8" width="14" height="14" rx="1.5" stroke="currentColor" strokeWidth="2"/>
-                    </svg>
-                  </div>
-                  <div className="flex-1">
-                    <h3 className="text-base font-bold text-text-primary mb-1">Vault</h3>
-                    <p className="text-xs text-text-secondary">
-                      All screenshots organized by category. Browse, filter, search instantly.
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Tasks */}
-              <div className="bg-bg-tertiary border border-border-subtle rounded-lg p-4 hover:border-accent/30 transition-all">
-                <div className="flex items-start gap-3">
-                  <div className="w-10 h-10 rounded-lg bg-green-500/10 flex items-center justify-center flex-shrink-0">
-                    <svg className="w-5 h-5 text-green-500" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                      <path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
-                    </svg>
-                  </div>
-                  <div className="flex-1">
-                    <h3 className="text-base font-bold text-text-primary mb-1">Tasks</h3>
-                    <p className="text-xs text-text-secondary">
-                      AI-extracted action items with priorities and reminders. One click to complete.
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Search */}
-              <div className="bg-bg-tertiary border border-border-subtle rounded-lg p-4 hover:border-accent/30 transition-all">
-                <div className="flex items-start gap-3">
-                  <div className="w-10 h-10 rounded-lg bg-purple-500/10 flex items-center justify-center flex-shrink-0">
-                    <svg className="w-5 h-5 text-purple-500" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                      <path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                    </svg>
-                  </div>
-                  <div className="flex-1">
-                    <h3 className="text-base font-bold text-text-primary mb-1">
-                      Semantic Search
-                      <kbd className="ml-2 px-1.5 py-0.5 text-xs bg-bg-elevated border border-border-subtle rounded">Ctrl+K</kbd>
-                    </h3>
-                    <p className="text-xs text-text-secondary">
-                      Find anything instantly. AI understands context, not just keywords.
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Keyboard Shortcuts */}
-              <div className="bg-bg-tertiary border border-border-subtle rounded-lg p-4 hover:border-accent/30 transition-all">
-                <div className="flex items-start gap-3">
-                  <div className="w-10 h-10 rounded-lg bg-orange-500/10 flex items-center justify-center flex-shrink-0">
-                    <svg className="w-5 h-5 text-orange-500" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                      <rect x="2" y="5" width="20" height="14" rx="2" />
-                      <path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8" strokeWidth="2" />
-                    </svg>
-                  </div>
-                  <div className="flex-1">
-                    <h3 className="text-base font-bold text-text-primary mb-1">
-                      Keyboard Shortcuts
-                      <kbd className="ml-2 px-1.5 py-0.5 text-xs bg-bg-elevated border border-border-subtle rounded">?</kbd>
-                    </h3>
-                    <p className="text-xs text-text-secondary">
-                      Mouse-free navigation. Press <kbd className="px-1.5 py-0.5 text-xs bg-bg-elevated border border-border-subtle rounded">?</kbd> for the full list.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        );
-
-      case 7:
-        // Ready for Your First Win
-        return (
-          <div className="text-center max-w-2xl mx-auto">
-            <div className="mb-4">
-              <div className="w-16 h-16 mx-auto rounded-full bg-gradient-to-br from-green-400 to-green-600 flex items-center justify-center mb-3 shadow-lg">
-                <svg className="w-8 h-8 text-white" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" stroke="currentColor">
-                  <path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-              </div>
-              <h2 className="text-2xl font-bold text-text-primary mb-1">
-                You're ready to start
-              </h2>
-              <p className="text-sm text-text-secondary">
-                Take your first screenshot and see it in action
-              </p>
-            </div>
-
-            <div className="space-y-3 text-left">
-              {/* Screenshot shortcuts */}
-              <div className="bg-gradient-to-br from-green-500/10 to-emerald-500/10 border border-green-500/30 rounded-lg p-4">
-                <h3 className="text-sm font-bold text-text-primary mb-3 text-center">Take a Screenshot</h3>
-
-                {platform === "Windows" ? (
-                  <div className="space-y-3">
-                    {/* Option 1: Snipping Tool */}
-                    <div className="bg-bg-elevated rounded-lg p-3 border border-border-subtle">
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="text-xs font-medium text-text-secondary">Snipping Tool</span>
-                        <span className="text-[10px] px-1.5 py-0.5 bg-green-500/20 text-green-500 rounded font-medium">Recommended</span>
-                      </div>
-                      <kbd className="text-lg font-mono text-green-500 font-bold">Win + Shift + S</kbd>
-                      <p className="text-[10px] text-text-tertiary mt-1">Capture specific area</p>
-                    </div>
-
-                    {/* Option 2: Full Screen */}
-                    <div className="bg-bg-elevated rounded-lg p-3 border border-border-subtle">
-                      <div className="text-xs font-medium text-text-secondary mb-1">Full Screen</div>
-                      <kbd className="text-lg font-mono text-accent font-bold">Win + PrtScn</kbd>
-                      <p className="text-[10px] text-text-tertiary mt-1">Capture entire screen</p>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="bg-bg-elevated border border-border-subtle rounded-lg p-3 text-center">
-                    <kbd className="text-xl font-mono text-green-500 font-bold">{getScreenshotShortcut()}</kbd>
-                    <p className="text-xs text-text-tertiary mt-2">
-                      Saves to: <code className="font-mono text-[10px]">{getDefaultScreenshotPath()}</code>
-                    </p>
-                  </div>
-                )}
-
-                {platform === "Windows" && (
-                  <p className="text-[10px] text-text-tertiary text-center mt-2">
-                    💡 Customize watched folders in Settings
-                  </p>
-                )}
-              </div>
-
-              {/* What happens */}
-              <div className="bg-bg-tertiary border border-border-subtle rounded-lg p-3">
-                <h4 className="text-xs font-semibold text-text-primary mb-2">What happens next:</h4>
-                <div className="space-y-1.5">
-                  <div className="flex items-center gap-2 text-xs">
-                    <div className="w-4 h-4 rounded-full bg-accent/20 flex items-center justify-center flex-shrink-0">
-                      <span className="text-[10px] font-bold text-accent">1</span>
-                    </div>
-                    <span className="text-text-secondary">Popup appears → Press Enter or add notes</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-xs">
-                    <div className="w-4 h-4 rounded-full bg-accent/20 flex items-center justify-center flex-shrink-0">
-                      <span className="text-[10px] font-bold text-accent">2</span>
-                    </div>
-                    <span className="text-text-secondary">AI processes in the background within a few seconds</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-xs">
-                    <div className="w-4 h-4 rounded-full bg-accent/20 flex items-center justify-center flex-shrink-0">
-                      <span className="text-[10px] font-bold text-accent">3</span>
-                    </div>
-                    <span className="text-text-secondary">Tasks created with reminders</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="text-center pt-1">
-                <p className="text-xs text-text-tertiary">
-                  Replay this tour anytime from Settings
-                </p>
-              </div>
-            </div>
-          </div>
-        );
-
+        return renderCaptureStep();
       default:
         return null;
     }
   };
 
+  const nextButtonLabel = currentStep === totalSteps - 1 ? "Open workspace" : "Continue";
+
   return (
-    <div className="fixed inset-0 bg-black/80 backdrop-blur-md flex items-center justify-center z-50">
-      <div className="bg-bg-elevated border border-border-emphasis rounded-2xl shadow-2xl max-w-4xl w-full mx-4 max-h-[90vh] overflow-hidden flex flex-col">
-        {/* Header with Progress */}
-        <div className="border-b border-border-subtle px-6 py-4">
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center gap-2">
-              <span className="text-sm text-text-tertiary">
-                Step {currentStep + 1} of {totalSteps}
-              </span>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[radial-gradient(circle_at_top,rgba(30,41,59,0.45),rgba(0,0,0,0.92))] p-4">
+      <div className="flex max-h-[94vh] w-full max-w-6xl overflow-hidden rounded-[30px] border border-border-emphasis bg-bg-elevated shadow-modal animate-scale-in">
+        <aside className="hidden w-[280px] flex-col border-r border-border-subtle bg-[linear-gradient(180deg,rgba(8,47,73,0.95),rgba(10,10,10,0.9))] p-5 lg:flex">
+          <div>
+            <div className="flex items-center gap-3">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[linear-gradient(135deg,#0ea5e9,#6366f1)] shadow-glow">
+                <img src="/icon.png" alt="Afterthought" className="h-7 w-7 object-contain" />
+              </div>
+              <div>
+                <p className="text-sm font-semibold uppercase tracking-[0.18em] text-sky-200">Afterthought</p>
+                <p className="text-sm text-sky-100/80">First-run setup</p>
+              </div>
             </div>
-            <button
-              onClick={onSkip}
-              className="text-sm text-text-tertiary hover:text-text-secondary transition-colors"
-              title="Skip onboarding (Esc)"
-            >
-              Skip
-            </button>
+
+            <div className="mt-8 space-y-2.5">
+              {ONBOARDING_STEPS.map((step, index) => {
+                const isActive = index === currentStep;
+                const isComplete = index < currentStep;
+
+                return (
+                  <button
+                    key={step.label}
+                    type="button"
+                    onClick={() => navigateToStep(index)}
+                    className={`w-full rounded-2xl border px-4 py-3 text-left transition-all ${
+                      isActive
+                        ? "border-sky-300/40 bg-sky-300/10"
+                        : isComplete
+                          ? "border-emerald-400/25 bg-emerald-400/8"
+                          : "border-white/8 bg-black/10 hover:border-white/15 hover:bg-black/15"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-sky-100/70">{step.eyebrow}</p>
+                        <p className="mt-1 text-sm font-medium text-white">{step.label}</p>
+                      </div>
+                      <div
+                        className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold ${
+                          isComplete ? "bg-emerald-400/20 text-emerald-200" : isActive ? "bg-sky-300/20 text-sky-100" : "bg-white/10 text-sky-100/70"
+                        }`}
+                      >
+                        {index + 1}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          {/* Progress Bar */}
-          <div className="w-full h-2 bg-bg-tertiary rounded-full overflow-hidden">
-            <div
-              className="h-full bg-gradient-to-r from-[#667eea] to-[#764ba2] transition-all duration-300 ease-out"
-              style={{ width: `${((currentStep + 1) / totalSteps) * 100}%` }}
-            />
+          <div className="rounded-2xl border border-white/8 bg-black/15 p-3">
+            <p className="text-sm font-medium text-white">This should take under 2 minutes.</p>
+            <p className="mt-1 text-sm text-sky-100/70">
+              Set the key. Take one screenshot. Done.
+            </p>
           </div>
-        </div>
+        </aside>
 
-        {/* Content */}
-        <div ref={contentRef} className="flex-1 overflow-y-auto px-6 py-8">
-          {renderStep()}
-        </div>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <div className="border-b border-border-subtle px-5 py-3 sm:px-6">
+            <div className="flex items-start justify-between gap-4">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-text-tertiary">
+                  Step {currentStep + 1} of {totalSteps}
+                </p>
+              </div>
 
-        {/* Footer with Navigation */}
-        <div className="border-t border-border-subtle px-6 py-4 flex items-center justify-between">
-          <button
-            onClick={handlePrev}
-            disabled={currentStep === 0}
-            className="btn-secondary disabled:opacity-30 disabled:cursor-not-allowed"
-          >
-            ← Previous
-          </button>
+              <button
+                type="button"
+                onClick={onSkip}
+                className="flex-shrink-0 rounded-full border border-border-subtle px-3 py-1.5 text-sm text-text-secondary transition-colors hover:text-text-primary"
+                title="Skip onboarding (Esc)"
+              >
+                Skip
+              </button>
+            </div>
 
-          <button
-            onClick={handleNext}
-            disabled={!canProceedFromStep(currentStep)}
-            className="btn-primary disabled:opacity-50 disabled:cursor-not-allowed min-w-[120px]"
-          >
-            {currentStep === totalSteps - 1 ? "Get Started" : "Continue →"}
-          </button>
+            <div className="mt-4 lg:hidden">
+              <div className="flex items-center gap-2">
+                {ONBOARDING_STEPS.map((step, index) => (
+                  <button
+                    key={step.label}
+                    type="button"
+                    onClick={() => navigateToStep(index)}
+                    className={`h-2.5 flex-1 rounded-full transition-all ${index <= currentStep ? "bg-accent" : "bg-bg-tertiary"}`}
+                    aria-label={`Go to ${step.label}`}
+                  />
+                ))}
+              </div>
+              <p className="mt-2 text-xs text-text-tertiary">
+                Step {currentStep + 1} of {totalSteps}
+              </p>
+            </div>
+          </div>
+
+          <div ref={contentRef} className="flex-1 overflow-y-auto px-5 py-4 sm:px-6">
+            {renderStepContent()}
+          </div>
+
+          <div className="border-t border-border-subtle px-5 py-3 sm:px-6">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center gap-2 text-xs text-text-tertiary">
+                <span>Esc skips</span>
+                <span className="text-border-emphasis">/</span>
+                <span>Enter continues when the step is ready</span>
+              </div>
+
+              <div className="flex items-center gap-2 sm:justify-end">
+                <button
+                  type="button"
+                  onClick={handlePrevious}
+                  disabled={currentStep === 0}
+                  className="btn-secondary disabled:cursor-not-allowed disabled:opacity-30"
+                >
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  onClick={handleNext}
+                  disabled={!canProceedFromStep(currentStep)}
+                  className="btn-primary min-w-[140px] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {nextButtonLabel}
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </div>

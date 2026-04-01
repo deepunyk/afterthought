@@ -647,7 +647,7 @@ export default function TaskList() {
                       taskRefs.current.delete(index);
                     }
                   }}
-                  className={`group relative transition-colors duration-150 ${
+                  className={`group relative cursor-pointer transition-colors duration-150 ${
                     index < tasks.length - 1 ? "border-b border-border-subtle/80" : ""
                   } ${
                     task.status === "done" ? "opacity-75" : ""
@@ -770,17 +770,6 @@ export default function TaskList() {
                               </span>
                             )}
 
-                            {task.ai_extracted && viewMode === "normal" && (
-                              <span className="rounded-full border border-border-subtle bg-bg-tertiary px-2 py-0.5">
-                                AI
-                              </span>
-                            )}
-
-                            {task.screenshot_id && viewMode === "normal" && (
-                              <span className="rounded-full border border-border-subtle bg-bg-tertiary px-2 py-0.5">
-                                Capture
-                              </span>
-                            )}
                           </div>
                         </div>
 

@@ -1,6 +1,9 @@
 name: Build and Test
 
 on:
+  release:
+    types:
+      - published
   workflow_dispatch:
     inputs:
       platforms:
@@ -34,6 +37,7 @@ jobs:
     runs-on: ${{ matrix.platform.os }}
     name: Build - ${{ matrix.platform.name }}
     if: |
+      github.event_name == 'release' ||
       github.event.inputs.platforms == 'all' ||
       github.event.inputs.platforms == matrix.platform.id ||
       github.event.inputs.platforms == ''
@@ -57,7 +61,7 @@ jobs:
         if: matrix.platform.os == 'ubuntu-22.04'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libpipewire-0.3-dev patchelf
 
       - name: Install frontend dependencies
         run: npm ci
@@ -118,7 +122,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libpipewire-0.3-dev patchelf
 
       - name: Install frontend dependencies
         run: npm ci

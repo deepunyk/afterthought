@@ -7,7 +7,8 @@ import ConfirmDialog from "./ConfirmDialog";
 import DropdownSelect from "./DropdownSelect";
 import type { CustomCategory, Settings as SettingsData } from "../types";
 import { formatLocalDateTime } from "../utils/dateUtils";
-import { MODEL_DESCRIPTIONS, MODEL_OPTIONS } from "../constants/models";
+import { CATEGORY_COLOR_PALETTE } from "../constants";
+import { DEFAULT_MODEL, MODEL_OPTIONS } from "../constants/models";
 
 interface SettingsProps {
   onClose: () => void;
@@ -28,14 +29,9 @@ type SectionMeta = {
   badge?: string;
 };
 
-const COLOR_PALETTE = [
-  "#6b7280", "#ef4444", "#f97316", "#f59e0b", "#eab308", "#84cc16",
-  "#10b981", "#059669", "#14b8a6", "#06b6d4", "#0ea5e9", "#3b82f6",
-  "#6366f1", "#8b5cf6", "#a855f7", "#d946ef", "#ec4899", "#f43f5e",
-];
-
 const getRandomColor = () => {
-  return COLOR_PALETTE[Math.floor(Math.random() * COLOR_PALETTE.length)];
+  const colorIndex = Math.floor(Math.random() * CATEGORY_COLOR_PALETTE.length);
+  return CATEGORY_COLOR_PALETTE[colorIndex].value;
 };
 
 const normalizeUserIdentifiers = (value: string) => {
@@ -97,7 +93,7 @@ function SettingsRow({
   noBorder = false,
 }: {
   title: string;
-  description: string;
+  description?: string;
   children: ReactNode;
   noBorder?: boolean;
 }) {
@@ -106,7 +102,7 @@ function SettingsRow({
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div className="max-w-xl space-y-1">
           <h4 className="text-sm font-medium text-text-primary">{title}</h4>
-          <p className="text-sm leading-6 text-text-secondary">{description}</p>
+          {description && <p className="text-sm leading-6 text-text-secondary">{description}</p>}
         </div>
         <div className="w-full lg:max-w-xl">{children}</div>
       </div>
@@ -121,7 +117,7 @@ function SectionHeader({
 }: {
   eyebrow: string;
   title: string;
-  description: string;
+  description?: string;
 }) {
   return (
     <div className="space-y-2">
@@ -130,7 +126,7 @@ function SectionHeader({
       </p>
       <div className="space-y-1">
         <h2 className="text-2xl font-semibold tracking-tight text-text-primary">{title}</h2>
-        <p className="max-w-3xl text-sm leading-6 text-text-secondary">{description}</p>
+        {description && <p className="max-w-3xl text-sm leading-6 text-text-secondary">{description}</p>}
       </div>
     </div>
   );
@@ -225,7 +221,7 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
   const [settings, setSettings] = useState<SettingsData | null>(null);
   const [activeSection, setActiveSection] = useState<SettingsSectionId>("ai");
   const [apiKey, setApiKey] = useState("");
-  const [selectedModel, setSelectedModel] = useState("gpt-5.4-nano");
+  const [selectedModel, setSelectedModel] = useState(DEFAULT_MODEL);
   const [showKey, setShowKey] = useState(false);
   const [message, setMessage] = useState<SettingsMessage | null>(null);
   const [validating, setValidating] = useState(false);
@@ -297,7 +293,7 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
       const result = await invoke<SettingsData>("get_settings");
       setSettings(result);
       setApiKey(result.openai_api_key || "");
-      setSelectedModel(result.openai_model || "gpt-5.4-nano");
+      setSelectedModel(result.openai_model || DEFAULT_MODEL);
 
       const normalizedIdentifiers = normalizeUserIdentifiers(result.user_identifiers || "");
       setUserIdentifiers(normalizedIdentifiers);
@@ -702,7 +698,6 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
   const apiConfigured = Boolean(settings?.openai_api_key);
   const activeModel = MODEL_OPTIONS.find((option) => option.value === selectedModel) || MODEL_OPTIONS[0];
 
-  // Keep section metadata centralized so new settings areas can be added without reshaping the shell.
   const sections: SectionMeta[] = [
     {
       id: "ai",
@@ -747,7 +742,7 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
       >
         <SettingsRow
           title="API key"
-          description="Afterthought stores your key locally and only calls OpenAI when it processes screenshots."
+          description="Your API key is stored locally. Screenshots are sent to OpenAI when analyzed. API data is not used to train models by default; abuse monitoring logs may retain data for up to 30 days."
           noBorder
         >
           <div className="space-y-3">
@@ -795,7 +790,6 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
       >
         <SettingsRow
           title="Default model"
-          description="Choose the model Afterthought uses for OCR, categorization, summaries, and task extraction."
           noBorder
         >
           <div className="space-y-3">
@@ -815,10 +809,11 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
             <div className="rounded-xl border border-border-subtle bg-bg-primary/70 p-4">
               <p className="text-sm font-medium text-text-primary">{activeModel.label}</p>
               <p className="mt-2 text-sm leading-6 text-text-secondary">
-                {MODEL_DESCRIPTIONS[selectedModel]}
+                {activeModel.helper}
               </p>
               <p className="mt-2 text-xs leading-5 text-text-tertiary">
-                Estimates vary with screenshot size, extracted text volume, and output length.
+                Image cost varies with screenshot size. See{" "}
+                <a className="text-accent underline" href="https://developers.openai.com/api/docs/pricing" target="_blank" rel="noreferrer">current OpenAI rates</a>.
               </p>
             </div>
           </div>
@@ -1026,83 +1021,77 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
   );
 
   const renderCategoryForm = (mode: "new" | "edit") => {
-    if (mode === "new") {
-      return (
-        <div className="space-y-3 rounded-xl border border-accent/30 bg-accent/5 p-4">
-          <input
-            type="text"
-            value={newCategoryName}
-            onChange={(e) => setNewCategoryName(e.target.value)}
-            className="input text-sm"
-            placeholder="Category name, for example meetings"
-          />
-          <textarea
-            value={newCategoryPrompt}
-            onChange={(e) => setNewCategoryPrompt(e.target.value)}
-            className="input min-h-[108px] text-sm"
-            placeholder="Describe what this category includes and how the AI should treat it."
-          />
-          <ColorPicker label="Category color" value={newCategoryColor} onChange={setNewCategoryColor} />
-          <label className="flex items-center gap-2 text-sm text-text-secondary">
-            <input
-              type="checkbox"
-              checked={newCategoryCreatesTasks}
-              onChange={(e) => setNewCategoryCreatesTasks(e.target.checked)}
-              className="h-4 w-4"
-            />
-            Create tasks for this category
-          </label>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={handleAddCategory} className="btn-primary text-sm">
-              Add category
-            </button>
-            <button type="button" onClick={resetNewCategoryDraft} className="btn-secondary text-sm">
-              Cancel
-            </button>
-          </div>
-        </div>
-      );
-    }
-
-    if (!editingCategory) {
+    const isNew = mode === "new";
+    const category = editingCategory;
+    if (!isNew && !category) {
       return null;
     }
+
+    const updateCategory = (changes: Partial<CustomCategory>) => {
+      setEditingCategory((current) => current && { ...current, ...changes });
+    };
 
     return (
       <div className="space-y-3 rounded-xl border border-accent/30 bg-accent/5 p-4">
         <input
           type="text"
-          value={editingCategory.name}
-          onChange={(e) => setEditingCategory({ ...editingCategory, name: e.target.value })}
+          value={isNew ? newCategoryName : category?.name ?? ""}
+          onChange={(e) =>
+            isNew
+              ? setNewCategoryName(e.target.value)
+              : updateCategory({ name: e.target.value })
+          }
           className="input text-sm"
-          placeholder="Category name"
-          autoFocus
+          placeholder={isNew ? "Category name, for example meetings" : "Category name"}
+          autoFocus={!isNew}
         />
         <textarea
-          value={editingCategory.prompt}
-          onChange={(e) => setEditingCategory({ ...editingCategory, prompt: e.target.value })}
+          value={isNew ? newCategoryPrompt : category?.prompt ?? ""}
+          onChange={(e) =>
+            isNew
+              ? setNewCategoryPrompt(e.target.value)
+              : updateCategory({ prompt: e.target.value })
+          }
           className="input min-h-[108px] text-sm"
-          placeholder="Describe what this category includes..."
+          placeholder={
+            isNew
+              ? "Describe what this category includes and how the AI should treat it."
+              : "Describe what this category includes..."
+          }
         />
         <ColorPicker
           label="Category color"
-          value={editingCategory.color}
-          onChange={(color) => setEditingCategory({ ...editingCategory, color })}
+          value={isNew ? newCategoryColor : category?.color ?? ""}
+          onChange={(color) =>
+            isNew ? setNewCategoryColor(color) : updateCategory({ color })
+          }
         />
         <label className="flex items-center gap-2 text-sm text-text-secondary">
           <input
             type="checkbox"
-            checked={editingCategory.creates_tasks}
-            onChange={(e) => setEditingCategory({ ...editingCategory, creates_tasks: e.target.checked })}
+            checked={isNew ? newCategoryCreatesTasks : category?.creates_tasks ?? false}
+            onChange={(e) =>
+              isNew
+                ? setNewCategoryCreatesTasks(e.target.checked)
+                : updateCategory({ creates_tasks: e.target.checked })
+            }
             className="h-4 w-4"
           />
           Create tasks for this category
         </label>
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={handleUpdateCategory} className="btn-primary text-sm">
-            Save changes
+          <button
+            type="button"
+            onClick={isNew ? handleAddCategory : handleUpdateCategory}
+            className="btn-primary text-sm"
+          >
+            {isNew ? "Add category" : "Save changes"}
           </button>
-          <button type="button" onClick={() => setEditingCategory(null)} className="btn-secondary text-sm">
+          <button
+            type="button"
+            onClick={isNew ? resetNewCategoryDraft : () => setEditingCategory(null)}
+            className="btn-secondary text-sm"
+          >
             Cancel
           </button>
         </div>
@@ -1202,13 +1191,9 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
       <SectionHeader
         eyebrow="Guidance"
         title="Help"
-        description="Find product guidance and onboarding here."
       />
 
-      <SettingsCard
-        title="How Afterthought works"
-        description="A quick overview of how images move through the product."
-      >
+      <SettingsCard title="How Afterthought works">
         <div className="grid gap-3 md:grid-cols-3">
           <div className="rounded-xl border border-border-subtle bg-bg-primary/70 p-4">
             <p className="text-sm font-medium text-text-primary">1. Capture or drop files</p>
@@ -1234,7 +1219,6 @@ export default function Settings({ onClose, onReplayOnboarding }: SettingsProps)
       {onReplayOnboarding && (
         <SettingsCard
           title="Replay onboarding"
-          description="Useful if you want to revisit the guided tour after changing the app configuration."
         >
           <SettingsRow
             title="Guided tour"

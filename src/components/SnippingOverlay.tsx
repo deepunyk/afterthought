@@ -50,7 +50,7 @@ export default function SnippingOverlay() {
     });
   };
 
-  const handleMouseUp = async () => {
+  const handleMouseUp = () => {
     if (!selection) return;
 
     setIsDrawing(false);
@@ -91,8 +91,7 @@ export default function SnippingOverlay() {
         height: physicalHeight,
         notes: notes.trim() || null
       });
-      void currentWindow.close();
-      await capturePromise;
+      await Promise.all([capturePromise, currentWindow.close()]);
     } catch (error) {
       console.error("Capture failed:", error);
       setIsSubmitting(false);
@@ -105,8 +104,10 @@ export default function SnippingOverlay() {
     setIsSubmitting(true);
 
     try {
-      void invoke("clear_snipping_capture");
-      void currentWindow.close();
+      await Promise.all([
+        invoke("clear_snipping_capture"),
+        currentWindow.close(),
+      ]);
     } catch (error) {
       console.error("Failed to clear capture:", error);
       setIsSubmitting(false);
@@ -220,14 +221,10 @@ export default function SnippingOverlay() {
       onMouseMove={handleMouseMove}
       onMouseUp={handleMouseUp}
     >
-      {/* Loading overlay - minimal now */}
       {isLoadingBackground && (
         <div className="absolute inset-0 bg-black flex items-center justify-center">
-          {/* Spinner or nothing, since it should be fast */}
         </div>
       )}
-
-      {/* Dark overlay */}
       {backgroundImage && (
         <div
           className="absolute inset-0"
@@ -237,11 +234,8 @@ export default function SnippingOverlay() {
           }}
         />
       )}
-
-      {/* Selection area and controls */}
       {hasSelection && (
         <>
-          {/* Clear cutout - shows original screen */}
           <div
             className="absolute"
             style={{
@@ -259,14 +253,10 @@ export default function SnippingOverlay() {
               pointerEvents: "none",
             }}
           />
-
-          {/* Corner handles */}
           <div className="absolute w-3 h-3 bg-white border-2 border-accent rounded-sm" style={{ top: selectionRect.top - 6, left: selectionRect.left - 6, pointerEvents: "none", boxShadow: "0 1px 3px rgba(0, 0, 0, 0.5)" }} />
           <div className="absolute w-3 h-3 bg-white border-2 border-accent rounded-sm" style={{ top: selectionRect.top - 6, left: selectionRect.left + selectionRect.width - 6, pointerEvents: "none", boxShadow: "0 1px 3px rgba(0, 0, 0, 0.5)" }} />
           <div className="absolute w-3 h-3 bg-white border-2 border-accent rounded-sm" style={{ top: selectionRect.top + selectionRect.height - 6, left: selectionRect.left - 6, pointerEvents: "none", boxShadow: "0 1px 3px rgba(0, 0, 0, 0.5)" }} />
           <div className="absolute w-3 h-3 bg-white border-2 border-accent rounded-sm" style={{ top: selectionRect.top + selectionRect.height - 6, left: selectionRect.left + selectionRect.width - 6, pointerEvents: "none", boxShadow: "0 1px 3px rgba(0, 0, 0, 0.5)" }} />
-
-          {/* Floating toolbar */}
           <div
             data-toolbar="true"
             className="absolute bg-bg-elevated border border-border rounded-lg shadow-modal"
@@ -287,9 +277,7 @@ export default function SnippingOverlay() {
             onMouseUp={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Main toolbar row */}
             <div className="flex items-center gap-2 px-3 py-2.5">
-              {/* Reset button */}
               <button
                 type="button"
                 onClick={(e) => {
@@ -302,8 +290,6 @@ export default function SnippingOverlay() {
               >
                 Reset
               </button>
-
-              {/* Notes button */}
               <button
                 type="button"
                 onClick={(e) => {
@@ -318,8 +304,6 @@ export default function SnippingOverlay() {
               >
                 Notes
               </button>
-
-              {/* Save button */}
               <button
                 type="button"
                 onClick={(e) => {
@@ -332,8 +316,6 @@ export default function SnippingOverlay() {
                 <span>{isSubmitting ? "Saving..." : "Save"}</span>
                 <kbd className="px-1.5 py-0.5 text-xs bg-white/20 border border-white/30 rounded">Enter</kbd>
               </button>
-
-              {/* Cancel button */}
               <button
                 type="button"
                 onClick={(e) => {
@@ -347,8 +329,6 @@ export default function SnippingOverlay() {
                 <kbd className="px-1.5 py-0.5 text-xs bg-bg-tertiary border border-border-subtle rounded">Esc</kbd>
               </button>
             </div>
-
-            {/* Expandable notes section */}
             {showNotes && (
               <div className="border-t border-border-subtle px-3 py-3">
                 <textarea
@@ -372,8 +352,6 @@ export default function SnippingOverlay() {
           </div>
         </>
       )}
-
-      {/* Initial instructions - only show before selection */}
       {!hasSelection && !isDrawing && (
         <div
           className="absolute top-8 left-1/2 transform -translate-x-1/2 px-6 py-3 bg-bg-elevated border border-border rounded-lg shadow-modal"

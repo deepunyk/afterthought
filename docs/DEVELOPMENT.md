@@ -3,8 +3,10 @@
 ## Setup
 
 ```bash
-npm install
-cd src-tauri && cargo generate-lockfile
+node --version # Node.js 22.12 or newer
+rustc --version # Rust 1.94 or newer
+npm ci
+cargo fetch --manifest-path src-tauri/Cargo.toml --locked
 npm run tauri:dev
 ```
 
@@ -27,9 +29,9 @@ Rust:
 
 ```bash
 cd src-tauri
-cargo test
+cargo test --locked
 cargo fmt -- --check
-cargo clippy -- -D warnings
+cargo clippy --locked -- -D warnings
 ```
 
 `src-tauri/Cargo.lock` is committed for reproducible application builds. Regenerate it when Rust dependencies change.
@@ -74,7 +76,6 @@ There is currently no dedicated frontend test script in `package.json`. For fron
 ### Change the database schema
 
 - Update runtime schema creation in `src-tauri/src/db.rs`
-- Keep any relevant SQL files in `src-tauri/migrations/` or root reference SQL files in sync
 - Avoid destructive resets or assumptions about empty user data
 - Check existing queries that read/write the changed columns
 

@@ -18,7 +18,6 @@ use tokio::sync::Mutex;
 pub struct PendingScreenshot {
     pub file_path: String,
     pub filename: String,
-    pub file_size: Option<i64>,
 }
 
 #[derive(Clone)]
@@ -33,10 +32,8 @@ pub struct AppState {
 
 #[tokio::main]
 async fn main() {
-    // Initialize tracing for logging
     tracing_subscriber::fmt::init();
 
-    // Initialize database
     let db = db::Database::new()
         .await
         .expect("Failed to initialize database");
@@ -54,7 +51,6 @@ async fn main() {
             commands::update_settings,
             commands::set_launch_on_login,
             commands::get_screenshots,
-            commands::start_watching,
             commands::process_screenshot,
             commands::get_tasks,
             commands::update_task_status,
@@ -62,47 +58,35 @@ async fn main() {
             commands::update_task,
             commands::validate_api_key,
             commands::test_api_key,
-            commands::get_watched_folder,
             commands::get_default_watched_folder,
-            commands::scan_for_screenshots,
-            commands::delete_screenshot,
             commands::delete_screenshots,
-            commands::delete_task,
             commands::delete_tasks,
             commands::get_custom_categories,
             commands::add_custom_category,
             commands::update_custom_category,
             commands::delete_custom_category,
             commands::update_screenshot_notes,
-            commands::get_screenshot_notes,
             commands::update_screenshot_title,
             commands::update_screenshot_category,
             commands::search_screenshots,
             commands::get_task_by_id,
+            commands::get_screenshot_by_id,
+            commands::get_tasks_for_screenshot,
             commands::add_pending_screenshot_to_vault,
             commands::dismiss_pending_screenshot,
             commands::minimize_window,
-            commands::bring_window_forward,
             commands::send_desktop_notification,
             commands::clear_all_data,
-            commands::get_watcher_diagnostics,
             commands::set_onboarding_completed,
-            commands::get_platform,
             snipping::capture_snip_region,
-            snipping::capture_snip_region_direct,
-            snipping::show_snipping_overlay,
-            snipping::register_snipping_shortcut,
-            snipping::unregister_snipping_shortcut,
             snipping::update_snipping_shortcut,
             snipping::update_snipping_folder,
             snipping::clear_snipping_capture,
             snipping::get_snipping_preview_data,
         ])
         .setup(move |app| {
-            // Get app handle
             let app_handle = app.handle().clone();
 
-            // Initialize background processor with app_handle
             let processor = processor::BackgroundProcessor::new(db_arc.clone(), app_handle.clone());
 
             let app_state = AppState {
@@ -114,7 +98,6 @@ async fn main() {
                 snipping_overlay_active: Arc::new(Mutex::new(false)),
             };
 
-            // Manage the state
             app.manage(app_state.clone());
 
             // Keep the OS autostart registration aligned with the persisted setting.
@@ -159,7 +142,6 @@ async fn main() {
                 }
             });
 
-            // Start file watcher in background
             let watcher_handle = app_handle.clone();
             let watcher_state = app_state.clone();
             tauri::async_runtime::spawn(async move {
@@ -168,7 +150,6 @@ async fn main() {
                 }
             });
 
-            // Start reminder checker in background
             let reminder_handle = app_handle.clone();
             let reminder_db = db_arc.clone();
             tauri::async_runtime::spawn(async move {
@@ -176,7 +157,6 @@ async fn main() {
                 checker.start().await;
             });
 
-            // Register snipping shortcut
             let snipping_handle = app_handle.clone();
             let snipping_state = app_state.clone();
             tauri::async_runtime::spawn(async move {

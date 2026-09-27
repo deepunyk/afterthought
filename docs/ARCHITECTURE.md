@@ -34,17 +34,18 @@ The important persisted entities live in `src-tauri/src/db.rs`.
 
 - `settings`: API key/model, watched folders, launch-on-login preference, user identifiers, onboarding, snipping shortcut/folder, and app preferences
 - `screenshots`: file metadata, OCR text, title, category, notes, source, status, timestamps
-- `tasks`: screenshot-linked or manual tasks, reminder fields, status, priority, AI confidence
+- `tasks`: screenshot-linked or manual tasks, reminder fields, status, priority
 - `custom_categories`: category prompt, color, and whether the category should create tasks
 - `screenshot_embeddings`: semantic-search vectors for screenshots
 
-Important detail: runtime schema creation currently happens inside `Database::run_migrations()` in `src-tauri/src/db.rs`. The SQL files in `src-tauri/migrations/` are useful references, but they are not the only source of truth.
+Runtime schema creation, defaults, and migrations are defined in `Database::run_migrations()` in `src-tauri/src/db.rs`.
 
 ## AI Contract
 
 The AI layer is intentionally constrained.
 
-- Default analysis model: `gpt-5.4-nano`
+- Default analysis model: `gpt-6-luna` (Chat Completions with reasoning effort `none`)
+- GPT-6 Sol uses `low` reasoning effort; GPT-6 Astra uses the API default.
 - Embedding model: `text-embedding-3-small`
 - `AnalysisResult` expects `extracted_text`, `category`, `title`, `summary`, and `tasks`
 - The prompt currently asks for zero or one task only
@@ -54,12 +55,7 @@ If you change task extraction semantics, keep `src-tauri/src/ai.rs`, `src-tauri/
 
 ## Search
 
-Search works in two modes:
-
-- text search using local SQL `LIKE` queries across screenshot/task data
-- semantic search using stored embeddings and cosine similarity
-
-The backend command decides which path to use and then enriches results with task preview data before returning them to the UI.
+Search uses stored embeddings and cosine similarity. The backend generates an embedding for the query, finds similar screenshots, then enriches results with task preview data before returning them to the UI.
 
 ## Eventing
 

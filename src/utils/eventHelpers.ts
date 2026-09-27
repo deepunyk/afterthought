@@ -1,28 +1,8 @@
-/**
- * Event helper utilities
- * Utilities for managing Tauri event listeners
- */
+import { listen, type Event as TauriEvent, type UnlistenFn } from "@tauri-apps/api/event";
 
-import { listen, UnlistenFn } from "@tauri-apps/api/event";
-
-/**
- * Setup multiple event listeners and return a cleanup function
- * This pattern helps prevent memory leaks by ensuring all listeners are cleaned up
- *
- * @param listeners - Object mapping event names to handler functions
- * @returns Cleanup function that unlistens all events
- *
- * @example
- * useEffect(() => {
- *   const cleanup = setupEventListeners({
- *     'task-created': handleTaskCreated,
- *     'task-updated': handleTaskUpdated,
- *   });
- *   return cleanup;
- * }, [handleTaskCreated, handleTaskUpdated]);
- */
+/** Listen to several Tauri events and return a combined cleanup function. */
 export async function setupEventListeners(
-  listeners: Record<string, (event: any) => void>
+  listeners: Record<string, (event: TauriEvent<unknown>) => void>
 ): Promise<() => void> {
   const unlisteners: UnlistenFn[] = [];
 
@@ -31,25 +11,12 @@ export async function setupEventListeners(
     unlisteners.push(unlisten);
   }
 
-  // Return cleanup function
   return () => {
     unlisteners.forEach(unlisten => unlisten());
   };
 }
 
-/**
- * Check if user is currently typing in an input element
- * Useful for preventing keyboard shortcuts while typing
- *
- * @param event - Keyboard event
- * @returns true if user is typing in an input/textarea/select
- *
- * @example
- * const handleKeyDown = (e: KeyboardEvent) => {
- *   if (isTypingInInput(e)) return;
- *   // Handle keyboard shortcut
- * };
- */
+/** True when focus is in a text field, textarea, or select. */
 export function isTypingInInput(event: KeyboardEvent): boolean {
   const target = event.target as HTMLElement;
   const isInput = target?.tagName === 'INPUT' &&
@@ -60,18 +27,7 @@ export function isTypingInInput(event: KeyboardEvent): boolean {
     target?.tagName === 'SELECT';
 }
 
-/**
- * Prevent event propagation and default behavior
- * Common pattern for modal ESC handlers and form submissions
- *
- * @param event - Event to stop
- *
- * @example
- * if (e.key === 'Escape') {
- *   stopEvent(e);
- *   closeModal();
- * }
- */
+/** Prevent the default action and stop propagation. */
 export function stopEvent(event: Event): void {
   event.preventDefault();
   event.stopPropagation();

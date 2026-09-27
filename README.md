@@ -2,7 +2,7 @@
 
 Stop losing track of the important stuff you screenshot.
 
-Afterthought watches your screenshot folder, reads them with AI, and automatically pulls out tasks, notes, and anything worth remembering. Everything stays on your computer.
+Afterthought watches your screenshot folder and stages new captures in a review prompt. When you add a capture to the vault, it analyzes the image and extracts text, categories, and possible tasks. Your library and settings stay on your computer. A screenshot is sent to OpenAI only when it is analyzed.
 
 [![MIT License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Windows | macOS | Linux](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)](#installation)
@@ -11,32 +11,19 @@ Afterthought watches your screenshot folder, reads them with AI, and automatical
 
 ## What it does
 
-You take a screenshot of something important. Maybe it's a to-do list, a recipe, a calendar invite, or just something you want to remember later. Afterthought automatically:
+You take a screenshot of something important. Maybe it's a to-do list, a recipe, a calendar invite, or something you want to remember later. Afterthought:
 
-- Spots the new screenshot
-- Sends it to OpenAI's latest cost-efficient multimodal model (`gpt-5.4-nano`) to read and understand it
+- Shows the new screenshot in a review prompt
+- Analyzes it in the background after you add it to the vault
+- Sends it to OpenAI's multimodal model (`gpt-6-luna`) to read and understand it
 - Extracts any text
 - Figures out what category it belongs to (you define these)
 - Pulls out actionable tasks if there are any
 - Stores everything locally so you can search and manage it
 
-No more forgetting about screenshots buried in your folders. No more manually uploading images to tools. It just works in the background.
-
 ## Why I built this
 
 I screenshot everything. Meeting notes, bugs I need to fix, random ideas, things to buy. But then I never look at them again because they just sit there in a folder. This solves that problem. The AI reads them for me and makes them actually useful.
-
-Also: I don't trust cloud services with my screenshots. They could have anything in them. So everything in Afterthought stays on your machine.
-
-## Screenshots
-
-**Main interface - Your vault and tasks side by side**
-
-The left panel shows all your captured images organized by category. The right panel shows tasks that were automatically extracted. Click anything to see details.
-
-**Settings - Custom categories**
-
-Define your own categories with custom prompts. Want to track receipts differently than meeting notes? Just tell the AI what to look for.
 
 ## Installation
 
@@ -63,7 +50,7 @@ Default folder: `~/Pictures/Screenshots`
 1. Open Afterthought
 2. Complete the short onboarding flow
 3. Add your OpenAI API key when prompted ([get one here](https://platform.openai.com/api-keys))
-4. Take a screenshot and watch it move through the review prompt into the vault automatically.
+4. Take a screenshot, add it from the review prompt, and let Afterthought analyze it in the background.
 
 **Note**: You can replay onboarding, change watched folders, or enable launch on login later in Settings.
 
@@ -71,21 +58,21 @@ Default folder: `~/Pictures/Screenshots`
 
 The app is free. You just need an OpenAI API key.
 
-Processing cost depends on screenshot size and output length, but the default model is `gpt-5.4-nano` because OpenAI describes it as its cheapest GPT-5.4-class model for simple high-volume tasks. If you want stronger reasoning for harder screenshots, you can switch to `gpt-5.4-mini` in Settings.
+Processing cost depends on screenshot dimensions, extracted text, and output length. The default model is `gpt-6-luna`, OpenAI's efficient model for high-volume tasks. If you want stronger reasoning for difficult screenshots, choose GPT-6 Sol or GPT-6 Astra in Settings. Current per-token rates are shown during setup; OpenAI can change pricing over time.
 
-That's way cheaper than most productivity tools. And you're not locked into a subscription.
+There is no Afterthought subscription. OpenAI bills API usage to your account.
 
 ## Features
 
-### Automatic processing
+### Screenshot review and processing
 
-Point it at your screenshot folder and forget about it. New screenshots get detected and processed automatically.
+New screenshots appear in a review prompt. Add one to the vault to start background analysis, or dismiss it. Screenshots already in a watched folder are imported during the initial scan and can be processed from the vault.
 
 If you want it ready right after sign-in, Settings can also register Afterthought to launch on login.
 
 ### AI-powered categorization
 
-The app uses `gpt-5.4-nano` to:
+The app uses `gpt-6-luna` by default to:
 - Read text from your screenshots (OCR)
 - Categorize them based on rules you define
 - Extract actionable tasks with priority levels
@@ -135,22 +122,19 @@ Because clicking is slow:
 
 ### Privacy-first
 
-- All screenshots and data stored locally in SQLite
-- No cloud sync, no servers, no tracking
-- Your OpenAI API key is stored securely using your OS keychain
-- Images are only sent to OpenAI's API when processing (and only to analyze, not stored there)
-- You control everything
+- Your screenshot library, extracted data, and settings are stored locally in SQLite
+- No cloud sync or Afterthought-hosted service, and no tracking
+- Your OpenAI API key is stored in the local SQLite database with your app settings
+- A screenshot is sent to OpenAI only when it is analyzed. OpenAI says API data is not used to train models by default; abuse monitoring logs may retain data for up to 30 days. Read [OpenAI's data controls](https://developers.openai.com/api/docs/guides/your-data).
 
 ## Tech details
 
-For anyone curious about how this works:
-
 **Frontend**: React + TypeScript + TailwindCSS
 **Backend**: Rust + Tauri 2.0
-**Database**: SQLite with FTS5 (full-text search)
-**AI**: OpenAI multimodal API with `gpt-5.4-nano` by default
+**Database**: SQLite with embedding-based semantic search
+**AI**: OpenAI multimodal API
 
-File watching uses Tauri's native fs-watch plugin. Processing happens in a background queue so it doesn't block the UI. The database schema is simple and stored in your app data directory.
+File watching uses Rust's `notify` crate. Processing happens in a background queue so it doesn't block the UI. The SQLite database is stored in your app data directory.
 
 See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) and [docs/DEVELOPMENT.md](./docs/DEVELOPMENT.md) if you want the implementation details.
 
@@ -164,7 +148,7 @@ git clone https://github.com/deepunyk/afterthought.git
 cd afterthought
 
 # Install dependencies
-npm install
+npm ci
 
 # Run in development mode
 npm run tauri:dev
@@ -192,7 +176,10 @@ sudo dnf install webkit2gtk4.1-devel openssl-devel
 - Xcode Command Line Tools: `xcode-select --install`
 
 **Windows:**
-- No additional dependencies required
+- Install [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) and the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
+
+The frontend build requires Node.js 22.12 or newer.
+Rust 1.94 or newer is required to build the Tauri backend.
 
 ### Building for multiple platforms
 
@@ -220,26 +207,21 @@ Before opening a pull request, read [CONTRIBUTING.md](./CONTRIBUTING.md), [CODE_
 - [docs/DEVELOPMENT.md](./docs/DEVELOPMENT.md) - Setup, validation, and common change recipes
 - [Repo-local Codex Skill](./.codex/skills/afterthought-feature-builder/SKILL.md) - Project-specific feature-building workflow
 
-## Known issues / limitations
+## Current limitations
 
 - **Windows only shows basic notifications** - Action buttons on notifications don't work on Windows (Tauri limitation)
-- **Processing takes a few seconds** - Image analysis still depends on screenshot size and API latency
 - **Only supports OpenAI for now** - Planning to add support for local LLMs and other providers
-- **No mobile app** - It's a desktop-only tool
 
 ## FAQ
 
 **Q: Does this work offline?**
-A: Partially. The app works offline and you can browse your existing screenshots and tasks. But processing new screenshots requires an internet connection to reach OpenAI's API. When you're offline, screenshots get queued and processed when you're back online.
+A: You can browse existing screenshots and tasks offline, but analysis requires an internet connection to reach OpenAI. Failed background jobs retry a few times and then stop; after reconnecting, process pending screenshots from the vault.
 
 **Q: Can I import existing screenshots?**
-A: Yes. Just add the folder containing your screenshots in Settings > Watched Folders. The app will detect them and you can process them individually or in bulk.
+A: Yes. Add the folder containing your screenshots in Settings > Watched Folders. Existing files are imported during the initial scan and can be processed individually from the vault.
 
 **Q: What image formats are supported?**
 A: PNG, JPG, JPEG, BMP, GIF, and WebP.
-
-**Q: Can I use a different AI provider?**
-A: Not yet, but it's planned. OpenAI is the only option right now.
 
 **Q: Where is my data stored?**
 A: Screenshots stay where you saved them. The database is stored in:
@@ -270,5 +252,3 @@ MIT License - see [LICENSE](./LICENSE) for details.
 Use it however you want. Build on it, sell it, whatever. Just don't blame me if something breaks.
 
 ---
-
-Built with [Tauri](https://tauri.app/), [React](https://react.dev/), and [OpenAI](https://openai.com/)

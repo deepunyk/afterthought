@@ -38,10 +38,6 @@ export function formatLocalDateTime(
   return parseAppDate(value).toLocaleString("en-US", options);
 }
 
-/**
- * Format a date string in a human-friendly way
- * Shows relative time for recent dates and formatted dates for older ones
- */
 export function formatHumanFriendlyDate(isoString: string): string {
   const date = parseAppDate(isoString);
   const now = new Date();
@@ -91,10 +87,6 @@ export function formatHumanFriendlyDate(isoString: string): string {
   });
 }
 
-/**
- * Format a date string with time in a human-friendly way
- * Used for due dates and reminders where time is important
- */
 export function formatHumanFriendlyDateTime(isoString: string): string {
   const date = parseAppDate(isoString);
   const now = new Date();

@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 
-export interface ConfirmDialogProps {
+interface ConfirmDialogProps {
   isOpen: boolean;
   title: string;
   message: string;
@@ -90,15 +90,11 @@ export default function ConfirmDialog({
         className="bg-bg-elevated border border-border-emphasis rounded-xl shadow-modal max-w-md w-full mx-4 animate-scale-in"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Content */}
         <div className="p-5">
           <div className="flex items-start gap-3">
-            {/* Icon */}
             <div className={`flex-shrink-0 w-10 h-10 rounded-full ${styles.iconBg} flex items-center justify-center`}>
               {styles.icon}
             </div>
-
-            {/* Text */}
             <div className="flex-1 pt-0.5">
               <h3 className="text-base font-semibold text-text-primary mb-1.5">
                 {title}
@@ -109,8 +105,6 @@ export default function ConfirmDialog({
             </div>
           </div>
         </div>
-
-        {/* Actions */}
         <div className="border-t border-border-subtle px-5 py-3 flex items-center justify-end gap-2">
           {type === "confirm" && (
             <button
@@ -129,8 +123,6 @@ export default function ConfirmDialog({
             {confirmText}
           </button>
         </div>
-
-        {/* Keyboard hint */}
         <div className="px-5 pb-2.5 text-xs text-text-tertiary text-center">
           Press <kbd className="px-1.5 py-0.5 bg-bg-tertiary rounded border border-border-subtle font-mono text-[10px]">Enter</kbd> to confirm
           {type === "confirm" && (

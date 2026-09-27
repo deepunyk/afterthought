@@ -46,13 +46,20 @@ impl ReminderChecker {
         tracing::info!("Found {} due reminders", due_tasks.len());
 
         for task in due_tasks {
-            // Mark reminder as sent
-            db_lock.mark_reminder_sent(&task.id).await?;
-
             // Emit event to main window only (not to transient windows like snipping overlay)
             // Frontend handles desktop notification via Web Notification API for better click handling
             if let Some(main_window) = app_handle.get_webview_window("main") {
-                let _ = main_window.emit("reminder-due", &task);
+                if let Err(error) = main_window.emit("reminder-due", &task) {
+                    tracing::warn!("Failed to emit reminder for task {}: {}", task.id, error);
+                    continue;
+                }
+
+                db_lock.mark_reminder_sent(&task.id).await?;
+            } else {
+                tracing::warn!(
+                    "Cannot emit reminder for task {}: main window is unavailable",
+                    task.id
+                );
             }
         }
 

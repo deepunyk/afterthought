@@ -5,17 +5,17 @@ on:
 
 jobs:
   validate:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     name: Validate
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: "20"
+          node-version: "24"
           cache: "npm"
 
       - name: Setup Rust
@@ -29,16 +29,12 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Generate Cargo.lock
-        working-directory: src-tauri
-        run: cargo generate-lockfile
-
       - name: Build frontend
         run: npm run build
 
       - name: Run Rust tests
         working-directory: src-tauri
-        run: cargo test
+        run: cargo test --locked
 
       - name: Check Rust formatting
         working-directory: src-tauri
@@ -46,4 +42,4 @@ jobs:
 
       - name: Run Rust clippy
         working-directory: src-tauri
-        run: cargo clippy -- -D warnings
+        run: cargo clippy --locked -- -D warnings

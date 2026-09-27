@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect } from "react";
 import { formatShortcut, getPlatform } from "../utils/keyboardShortcuts";
 
 interface KeyboardShortcutsProps {
@@ -6,7 +6,7 @@ interface KeyboardShortcutsProps {
 }
 
 export default function KeyboardShortcuts({ onClose }: KeyboardShortcutsProps) {
-  const platform = useMemo(() => getPlatform(), []);
+  const platform = getPlatform();
 
   // Handle ESC key to close modal
   useEffect(() => {
@@ -44,27 +44,24 @@ export default function KeyboardShortcuts({ onClose }: KeyboardShortcutsProps) {
 
         <div className="overflow-y-auto flex-1 p-6">
           <div className="space-y-5">
-          {/* Global shortcuts */}
           <div className="bg-bg-secondary rounded-lg p-4 border border-border-subtle">
             <h3 className="text-sm font-semibold text-text-primary mb-3 flex items-center gap-2">
               <span className="w-1.5 h-1.5 rounded-full bg-accent"></span>
-              Global
+              App
             </h3>
             <div className="space-y-2">
               <ShortcutRow keys={["mod", "k"]} description="Search images and tasks" platform={platform} />
-              <ShortcutRow keys={["n"]} description="Create new task" platform={platform} />
               <ShortcutRow keys={["?"]} description="Show keyboard shortcuts" platform={platform} />
               <ShortcutRow keys={["escape"]} description="Close modal / Cancel" platform={platform} />
             </div>
           </div>
-
-          {/* Task List */}
           <div className="bg-bg-secondary rounded-lg p-4 border border-border-subtle">
             <h3 className="text-sm font-semibold text-text-primary mb-3 flex items-center gap-2">
               <span className="w-1.5 h-1.5 rounded-full bg-accent"></span>
               Task List
             </h3>
             <div className="space-y-2">
+              <ShortcutRow keys={["n"]} description="Create new task" platform={platform} />
               <ShortcutRow keys={["up", "down"]} description="Navigate tasks" platform={platform} />
               <ShortcutRow keys={["j", "k"]} description="Navigate tasks (vim)" platform={platform} />
               <ShortcutRow keys={["d"]} description="Toggle complete" platform={platform} />
@@ -74,8 +71,6 @@ export default function KeyboardShortcuts({ onClose }: KeyboardShortcutsProps) {
               <ShortcutRow keys={["backspace"]} description="Delete task (alt)" platform={platform} />
             </div>
           </div>
-
-          {/* Image/Task navigation */}
           <div className="bg-bg-secondary rounded-lg p-4 border border-border-subtle">
             <h3 className="text-sm font-semibold text-text-primary mb-3 flex items-center gap-2">
               <span className="w-1.5 h-1.5 rounded-full bg-accent"></span>
@@ -88,8 +83,6 @@ export default function KeyboardShortcuts({ onClose }: KeyboardShortcutsProps) {
               <ShortcutRow keys={["enter"]} description="Save edits" platform={platform} />
             </div>
           </div>
-
-          {/* Task Form */}
           <div className="bg-bg-secondary rounded-lg p-4 border border-border-subtle">
             <h3 className="text-sm font-semibold text-text-primary mb-3 flex items-center gap-2">
               <span className="w-1.5 h-1.5 rounded-full bg-accent"></span>
@@ -100,8 +93,6 @@ export default function KeyboardShortcuts({ onClose }: KeyboardShortcutsProps) {
               <ShortcutRow keys={["escape"]} description="Close form" platform={platform} />
             </div>
           </div>
-
-          {/* Search */}
           <div className="bg-bg-secondary rounded-lg p-4 border border-border-subtle">
             <h3 className="text-sm font-semibold text-text-primary mb-3 flex items-center gap-2">
               <span className="w-1.5 h-1.5 rounded-full bg-accent"></span>

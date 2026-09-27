@@ -4,13 +4,15 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 const OPENAI_API_URL: &str = "https://api.openai.com/v1/chat/completions";
-const DEFAULT_MODEL: &str = "gpt-5.4-nano";
+const DEFAULT_MODEL: &str = "gpt-6-luna";
 
 #[derive(Debug, Serialize)]
 struct OpenAIRequest {
     model: String,
     messages: Vec<Message>,
     max_completion_tokens: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reasoning_effort: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     temperature: Option<f32>,
 }
@@ -64,7 +66,6 @@ pub struct TaskItem {
     pub title: String,
     pub description: Option<String>,
     pub priority: i64,
-    pub confidence: f64,
     pub reminder_at: Option<String>,
 }
 
@@ -107,7 +108,7 @@ impl AIClient {
         user_notes: Option<&str>,
         user_identifiers: Option<&str>,
     ) -> Result<AnalysisResult> {
-        tracing::info!("Analyzing screenshot: {:?}", image_path);
+        tracing::debug!("Analyzing screenshot");
 
         // Read and encode image
         let image_data = tokio::fs::read(image_path)
@@ -189,7 +190,6 @@ Use this exact schema:
       "title": "Task title",
       "description": "Optional details",
       "priority": 1,
-      "confidence": 0.85,
       "reminder_at": "2025-01-15T10:00:00Z"
     }}
   ]
@@ -225,7 +225,6 @@ Rules:
   * "Respond to John's bug report about checkout"
   * "Follow up on Alex's feature request for dark mode"
   * "Check Mike's comment on API documentation"
-  * "Schedule briefing session with Rishbh on App Smith use"
   For generic tasks without specific attribution, use standard titles like "Fix login bug" or "Update dashboard metrics"
 - tasks[].description: If present, keep it to one sentence and describe the next action from the current user's perspective.
   If a counterpart/requester is known, refer to them directly.
@@ -233,7 +232,6 @@ Rules:
 - priority: 0=none, 1=low, 2=medium, 3=high.
   If there is a task and no strong urgency signal, default to 2.
   If user notes mention priority, they override inferred priority.
-- confidence: How confident you are this is a task (0.0-1.0)
 - reminder_at: ISO 8601 datetime or null.
   Prioritize explicit user notes first.
   Otherwise set a reminder only when the screenshot contains a clear or strongly implied time anchor such as a meeting time, deadline, due date, or scheduled follow-up.
@@ -245,9 +243,7 @@ Before finalizing, verify:
 - tasks has length 0 or 1
 - all required JSON fields are present
 - the output is valid JSON only
-
-If no tasks are found, return "tasks": [].
-If no reminder is justified, set "reminder_at": null."#,
+"#,
             current_time_str,
             current_time_human,
             user_identity_section,
@@ -272,6 +268,11 @@ If no reminder is justified, set "reminder_at": null."#,
                 ],
             }],
             max_completion_tokens: 1500,
+            reasoning_effort: match self.model.as_str() {
+                "gpt-6-luna" => Some("none"),
+                "gpt-6-sol" => Some("low"),
+                _ => None,
+            },
             temperature: None,
         };
 
@@ -288,7 +289,10 @@ If no reminder is justified, set "reminder_at": null."#,
 
         if !response.status().is_success() {
             let status = response.status();
-            let error_text = response.text().await.unwrap_or_default();
+            let error_text = response
+                .text()
+                .await
+                .unwrap_or_else(|error| format!("Failed to read error response body: {error}"));
             anyhow::bail!("OpenAI API error ({}): {}", status, error_text);
         }
 
@@ -305,11 +309,8 @@ If no reminder is justified, set "reminder_at": null."#,
             .content
             .clone();
 
-        tracing::debug!("OpenAI response: {}", content);
-
         // Clean the response - sometimes OpenAI wraps JSON in markdown code blocks
         let cleaned_content = Self::extract_json_from_response(&content);
-        tracing::debug!("Cleaned JSON: {}", cleaned_content);
 
         // Parse JSON response
         let result: AnalysisResult = serde_json::from_str(&cleaned_content).context(format!(
@@ -317,7 +318,7 @@ If no reminder is justified, set "reminder_at": null."#,
             cleaned_content
         ))?;
 
-        tracing::info!(
+        tracing::debug!(
             "Analysis complete: category={}, tasks={}, text_length={}",
             result.category,
             result.tasks.len(),
@@ -417,8 +418,6 @@ If no reminder is justified, set "reminder_at": null."#,
             embedding: Vec<f32>,
         }
 
-        tracing::debug!("Generating embedding for text (length: {})", text.len());
-
         let request = EmbeddingRequest {
             model: EMBEDDING_MODEL.to_string(),
             input: text.to_string(),
@@ -436,7 +435,10 @@ If no reminder is justified, set "reminder_at": null."#,
 
         if !response.status().is_success() {
             let status = response.status();
-            let error_text = response.text().await.unwrap_or_default();
+            let error_text = response
+                .text()
+                .await
+                .unwrap_or_else(|error| format!("Failed to read error response body: {error}"));
             anyhow::bail!("OpenAI embedding API error ({}): {}", status, error_text);
         }
 
@@ -452,7 +454,7 @@ If no reminder is justified, set "reminder_at": null."#,
             .embedding
             .clone();
 
-        tracing::info!("Generated embedding with {} dimensions", embedding.len());
+        tracing::debug!("Generated embedding with {} dimensions", embedding.len());
 
         Ok(embedding)
     }

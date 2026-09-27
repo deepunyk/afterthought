@@ -5,11 +5,7 @@ import App from "./App";
 import SnippingOverlay from "./components/SnippingOverlay";
 import "./index.css";
 
-// Determine which component to render based on the window label
-const currentWindow = getCurrentWebviewWindow();
-const windowLabel = currentWindow.label;
-
-const RootComponent = windowLabel === "snipping-overlay" ? SnippingOverlay : App;
+const RootComponent = getCurrentWebviewWindow().label === "snipping-overlay" ? SnippingOverlay : App;
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>

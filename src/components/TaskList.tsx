@@ -66,7 +66,6 @@ export default function TaskList() {
   const [completingTaskIds, setCompletingTaskIds] = useState<Set<string>>(new Set());
   const taskRefs = useRef<Map<number, HTMLDivElement>>(new Map());
 
-  // Confirm dialog state
   const [confirmDialog, setConfirmDialog] = useState<{
     isOpen: boolean;
     title: string;
@@ -104,12 +103,38 @@ export default function TaskList() {
     }
   };
 
+  const deleteTask = async (taskId: string) => {
+    try {
+      await invoke("delete_tasks", { taskIds: [taskId] });
+      await loadTasks();
+    } catch (error) {
+      console.error("Failed to delete task:", error);
+      setConfirmDialog({
+        isOpen: true,
+        title: "Error",
+        message: `Failed to delete task: ${error}`,
+        onConfirm: () => setConfirmDialog((previous) => ({ ...previous, isOpen: false })),
+      });
+    }
+  };
+
+  const confirmDeleteTask = (task: Task) => {
+    setConfirmDialog({
+      isOpen: true,
+      title: "Delete Task",
+      message: `Are you sure you want to delete "${task.title}"?\nThis action cannot be undone.`,
+      onConfirm: () => {
+        void deleteTask(task.id);
+        setConfirmDialog((previous) => ({ ...previous, isOpen: false }));
+      },
+    });
+  };
+
   useEffect(() => {
     loadTasks();
   }, [loadTasks]);
 
   useEffect(() => {
-    // Load categories on mount
     loadCategories();
   }, []);
 
@@ -186,7 +211,6 @@ export default function TaskList() {
         return;
       }
 
-      // Press 'n' to create new task
       if (e.key === 'n' && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
         e.preventDefault();
         setShowTaskForm(true);
@@ -196,21 +220,18 @@ export default function TaskList() {
 
       // Keyboard navigation for tasks (j/k like vim)
       if (tasks.length > 0 && !selectedTask) {
-        // 'j' or Down Arrow - move down
         if (e.key === 'j' || e.key === 'ArrowDown') {
           e.preventDefault();
           setFocusedTaskIndex(prev => Math.min(prev + 1, tasks.length - 1));
           return;
         }
 
-        // 'k' or Up Arrow - move up
         if (e.key === 'k' || e.key === 'ArrowUp') {
           e.preventDefault();
           setFocusedTaskIndex(prev => Math.max(prev - 1, 0));
           return;
         }
 
-        // 'd' or Space - toggle completion
         if ((e.key === 'd' || e.key === ' ') && focusedTaskIndex >= 0) {
           e.preventDefault();
           const task = tasks[focusedTaskIndex];
@@ -220,7 +241,6 @@ export default function TaskList() {
           return;
         }
 
-        // 'Enter' - open task detail
         if (e.key === 'Enter' && focusedTaskIndex >= 0) {
           e.preventDefault();
           const task = tasks[focusedTaskIndex];
@@ -230,20 +250,11 @@ export default function TaskList() {
           return;
         }
 
-        // 'Delete' or 'Backspace' - delete task
         if ((e.key === 'Delete' || e.key === 'Backspace') && focusedTaskIndex >= 0) {
           e.preventDefault();
           const task = tasks[focusedTaskIndex];
           if (task) {
-            setConfirmDialog({
-              isOpen: true,
-              title: "Delete Task",
-              message: `Are you sure you want to delete "${task.title}"?\nThis action cannot be undone.`,
-              onConfirm: () => {
-                deleteTask(task.id);
-                setConfirmDialog(prev => ({ ...prev, isOpen: false }));
-              },
-            });
+            confirmDeleteTask(task);
           }
           return;
         }
@@ -263,10 +274,6 @@ export default function TaskList() {
       } else {
         loadTasks();
       }
-    });
-
-    const deleteUnlisten = listen(EVENTS.TASK_DELETED, () => {
-      loadTasks();
     });
 
     const bulkDeleteUnlisten = listen(EVENTS.TASKS_DELETED, () => {
@@ -305,7 +312,6 @@ export default function TaskList() {
 
     return () => {
       processUnlisten.then((fn) => fn());
-      deleteUnlisten.then((fn) => fn());
       bulkDeleteUnlisten.then((fn) => fn());
       updateUnlisten.then((fn) => fn());
       createUnlisten.then((fn) => fn());
@@ -318,11 +324,9 @@ export default function TaskList() {
   const toggleTask = async (taskId: string, currentStatus: string) => {
     const newStatus = currentStatus === "done" ? "pending" : "done";
 
-    // If marking as done, add to completing set for animation
     if (newStatus === "done") {
       setCompletingTaskIds(prev => new Set(prev).add(taskId));
 
-      // Clear animation state after animation completes
       setTimeout(() => {
         setCompletingTaskIds(prev => {
           const newSet = new Set(prev);
@@ -337,25 +341,9 @@ export default function TaskList() {
         taskId,
         status: newStatus,
       });
-      // Reload tasks after update
       await loadTasks();
     } catch (error) {
       console.error("Failed to update task:", error);
-    }
-  };
-
-  const deleteTask = async (taskId: string) => {
-    try {
-      await invoke("delete_tasks", { taskIds: [taskId] });
-      await loadTasks();
-    } catch (error) {
-      console.error("Failed to delete task:", error);
-      setConfirmDialog({
-        isOpen: true,
-        title: "Error",
-        message: `Failed to delete task: ${error}`,
-        onConfirm: () => setConfirmDialog(prev => ({ ...prev, isOpen: false })),
-      });
     }
   };
 
@@ -370,12 +358,11 @@ export default function TaskList() {
         try {
           const taskIds = Array.from(selectedTasks);
           await invoke("delete_tasks", { taskIds });
-          await loadTasks(); // Refresh list
+          await loadTasks();
           setConfirmDialog(prev => ({ ...prev, isOpen: false }));
         } catch (error) {
           console.error("Failed to delete tasks:", error);
           setConfirmDialog(prev => ({ ...prev, isOpen: false }));
-          // Show error in a new dialog
           setConfirmDialog({
             isOpen: true,
             title: "Error",
@@ -780,15 +767,7 @@ export default function TaskList() {
                             <button
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setConfirmDialog({
-                                  isOpen: true,
-                                  title: "Delete Task",
-                                  message: `Are you sure you want to delete "${task.title}"?\nThis action cannot be undone.`,
-                                  onConfirm: () => {
-                                    deleteTask(task.id);
-                                    setConfirmDialog(prev => ({ ...prev, isOpen: false }));
-                                  },
-                                });
+                                confirmDeleteTask(task);
                               }}
                               className={`rounded-md p-1 text-error/70 transition-all hover:bg-error/10 hover:text-error ${
                                 isFocused ? "opacity-100" : "opacity-0 group-hover:opacity-100"
@@ -841,7 +820,6 @@ export default function TaskList() {
         </Suspense>
       )}
 
-      {/* Confirm Dialog */}
       <ConfirmDialog
         isOpen={confirmDialog.isOpen}
         title={confirmDialog.title}

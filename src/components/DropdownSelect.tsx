@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 interface DropdownOption {
   value: string;
@@ -31,10 +31,7 @@ export default function DropdownSelect({
   const rootRef = useRef<HTMLDivElement | null>(null);
   const menuId = useId();
 
-  const selectedOption = useMemo(
-    () => options.find((option) => option.value === value) ?? options[0],
-    [options, value],
-  );
+  const selectedOption = options.find((option) => option.value === value) ?? options[0];
 
   useEffect(() => {
     if (!open) {

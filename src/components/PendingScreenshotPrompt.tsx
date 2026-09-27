@@ -1,6 +1,6 @@
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import { useState, useEffect } from "react";
-import { debugLog } from "../utils/logger";
+import ScreenshotImage from "./ScreenshotImage";
 
 interface PendingScreenshotData {
   id: string;
@@ -24,7 +24,6 @@ export default function PendingScreenshotPrompt({ data, onClose }: PendingScreen
         pendingId: data.id,
         notes: notes.trim() || null,
       });
-      debugLog("Screenshot added to vault");
       onClose();
 
       // Minimize the window so user can get back to work
@@ -45,7 +44,6 @@ export default function PendingScreenshotPrompt({ data, onClose }: PendingScreen
         pendingId: data.id,
         deleteFile: false,
       });
-      debugLog("Screenshot dismissed");
       onClose();
 
       // Minimize the window so user can get back to work
@@ -100,30 +98,21 @@ export default function PendingScreenshotPrompt({ data, onClose }: PendingScreen
         className="bg-bg-elevated border border-border-emphasis rounded-2xl shadow-modal max-w-2xl w-full max-h-[90vh] overflow-hidden flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
         <div className="border-b border-border-subtle px-6 py-3">
           <h2 className="text-lg font-semibold text-text-primary">
             New Image Detected
           </h2>
         </div>
-
-        {/* Content */}
         <div className="p-4 space-y-3 overflow-y-auto flex-1">
-          {/* Screenshot Preview */}
           <div className="bg-bg-tertiary rounded-lg overflow-hidden border border-border-subtle">
-            <img
+            <ScreenshotImage
               src={convertFileSrc(data.file_path)}
               alt={data.filename}
               className="w-full h-auto max-h-96 object-contain"
-              onError={(e) => {
-                e.currentTarget.style.display = "none";
-                e.currentTarget.parentElement!.innerHTML =
-                  '<div class="flex items-center justify-center p-8 text-text-tertiary">Failed to load image preview</div>';
-              }}
+              fallbackMessage="Failed to load image preview"
+              fallbackClassName="flex items-center justify-center p-8 text-text-tertiary"
             />
           </div>
-
-          {/* Notes Field */}
           <div>
             <label htmlFor="notes" className="block text-sm font-medium text-text-secondary mb-2">
               Add notes (optional)
@@ -142,8 +131,6 @@ export default function PendingScreenshotPrompt({ data, onClose }: PendingScreen
             </div>
           </div>
         </div>
-
-        {/* Footer */}
         <div className="border-t border-border-subtle px-6 py-4">
           <div className="flex items-center justify-between gap-3">
             <p className="text-xs text-text-tertiary">

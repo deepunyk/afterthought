@@ -1,42 +1,35 @@
 use anyhow::{Context, Result};
-use serde::{Deserialize, Serialize};
-use sqlx::{sqlite::SqlitePoolOptions, Row, SqlitePool};
+use serde::Serialize;
+use sqlx::{sqlite::SqlitePoolOptions, AssertSqlSafe, QueryBuilder, Row, Sqlite, SqlitePool};
 use std::path::PathBuf;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Settings {
-    pub id: i64,
     pub openai_api_key: Option<String>,
     pub openai_model: String,
     pub watched_folders: String,
     pub user_identifiers: Option<String>,
     pub launch_on_login: bool,
-    pub auto_process: bool,
-    pub notifications_enabled: bool,
     pub onboarding_completed: bool,
     pub snipping_shortcut: String,
     pub snipping_folder: Option<String>,
-    pub created_at: String,
     pub updated_at: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Screenshot {
     pub id: String,
     pub file_path: String,
     pub filename: String,
-    pub file_size_bytes: Option<i64>,
     pub taken_at: String,
     pub status: String,
     pub extracted_text: Option<String>,
     pub category: Option<String>,
-    pub source: String,
     pub user_notes: Option<String>,
     pub title: Option<String>,
-    pub created_at: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Task {
     pub id: String,
     pub screenshot_id: Option<String>,
@@ -49,20 +42,16 @@ pub struct Task {
     pub status: String,
     pub completed_at: Option<String>,
     pub priority: i64,
-    pub ai_confidence: Option<f64>,
-    pub ai_extracted: bool,
     pub created_at: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct CustomCategory {
     pub id: i64,
     pub name: String,
     pub prompt: String,
     pub creates_tasks: bool,
     pub color: String, // Hex color code like #6366f1
-    pub created_at: String,
-    pub updated_at: String,
 }
 
 pub struct Database {
@@ -114,18 +103,10 @@ impl Database {
             CREATE TABLE IF NOT EXISTS settings (
                 id INTEGER PRIMARY KEY CHECK (id = 1),
                 openai_api_key TEXT,
-                openai_model TEXT DEFAULT 'gpt-5.4-nano',
+                openai_model TEXT DEFAULT 'gpt-6-luna',
                 watched_folders TEXT DEFAULT '[]',
                 user_identifiers TEXT,
                 launch_on_login BOOLEAN DEFAULT FALSE,
-                auto_process BOOLEAN DEFAULT TRUE,
-                batch_size INTEGER DEFAULT 5,
-                notifications_enabled BOOLEAN DEFAULT TRUE,
-                notification_sound BOOLEAN DEFAULT TRUE,
-                default_category TEXT DEFAULT 'other',
-                theme TEXT DEFAULT 'light',
-                timeline_view TEXT DEFAULT 'grid',
-                created_at TEXT DEFAULT CURRENT_TIMESTAMP,
                 updated_at TEXT DEFAULT CURRENT_TIMESTAMP
             )
             "#,
@@ -142,10 +123,11 @@ impl Database {
         sqlx::query(
             r#"
             UPDATE settings
-            SET openai_model = 'gpt-5.4-nano'
+            SET openai_model = 'gpt-6-luna'
             WHERE openai_model IS NULL
                OR trim(openai_model) = ''
                OR openai_model = 'gpt-5-nano'
+               OR openai_model = 'gpt-5.4-nano'
             "#,
         )
         .execute(pool)
@@ -158,29 +140,14 @@ impl Database {
                 id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
                 file_path TEXT NOT NULL UNIQUE,
                 filename TEXT NOT NULL,
-                file_size_bytes INTEGER,
-                file_format TEXT,
                 taken_at TEXT NOT NULL,
-                uploaded_at TEXT DEFAULT CURRENT_TIMESTAMP,
-                processed_at TEXT,
                 extracted_text TEXT,
                 category TEXT,
                 ai_summary TEXT,
-                entities TEXT,
-                sentiment TEXT CHECK(sentiment IN ('positive', 'neutral', 'negative')),
-                urgency_score INTEGER CHECK(urgency_score BETWEEN 1 AND 5),
-                confidence_score REAL,
                 status TEXT DEFAULT 'pending_ai' CHECK(status IN ('pending_ai', 'processing', 'processed', 'error')),
-                error_message TEXT,
-                retry_count INTEGER DEFAULT 0,
                 is_archived BOOLEAN DEFAULT FALSE,
-                is_favorited BOOLEAN DEFAULT FALSE,
                 user_notes TEXT,
-                device_type TEXT,
-                screen_resolution TEXT,
-                source TEXT DEFAULT 'initial_scan' CHECK(source IN ('watcher', 'initial_scan', 'manual')),
-                created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-                updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+                source TEXT DEFAULT 'initial_scan' CHECK(source IN ('watcher', 'initial_scan', 'manual'))
             )
             "#,
         )
@@ -233,10 +200,7 @@ impl Database {
                 status TEXT DEFAULT 'pending' CHECK(status IN ('pending', 'done', 'archived')),
                 completed_at TEXT,
                 priority INTEGER DEFAULT 0 CHECK(priority BETWEEN 0 AND 3),
-                ai_confidence REAL,
-                ai_extracted BOOLEAN DEFAULT FALSE,
-                created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-                updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
             )
             "#,
         )
@@ -259,9 +223,7 @@ impl Database {
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT NOT NULL UNIQUE,
                 prompt TEXT NOT NULL,
-                creates_tasks BOOLEAN DEFAULT FALSE,
-                created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-                updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+                creates_tasks BOOLEAN DEFAULT FALSE
             )
             "#,
         )
@@ -338,8 +300,7 @@ impl Database {
                     .bind(color)
                     .bind(name)
                     .execute(pool)
-                    .await
-                    .ok(); // Ignore errors if category doesn't exist
+                    .await?;
             }
 
             tracing::info!("Successfully added 'color' column and updated default colors");
@@ -472,18 +433,7 @@ impl Database {
             "SELECT sql FROM sqlite_master WHERE type='table' AND name='screenshots'",
         )
         .fetch_one(pool)
-        .await
-        .unwrap_or_default();
-
-        tracing::info!("Current screenshots table schema check:");
-        tracing::info!(
-            "  Contains 'CHECK(category IN': {}",
-            table_sql.contains("CHECK(category IN")
-        );
-        tracing::info!(
-            "  Schema preview: {}",
-            &table_sql.chars().take(200).collect::<String>()
-        );
+        .await?;
 
         let needs_migration = table_sql.contains("CHECK(category IN");
 
@@ -493,7 +443,7 @@ impl Database {
             // Begin transaction for atomic migration
             let mut tx = pool.begin().await?;
 
-            // Create new table without CHECK constraint
+            // Preserve legacy columns during this rebuild so existing values survive.
             sqlx::query(
                 r#"
                 CREATE TABLE screenshots_new (
@@ -571,35 +521,6 @@ impl Database {
             tracing::info!(
                 "✓ Successfully migrated screenshots table to support custom categories"
             );
-
-            // After migrating the table, we need to rebuild FTS if it exists
-            let fts_exists: bool = sqlx::query_scalar(
-                "SELECT COUNT(*) > 0 FROM sqlite_master WHERE type='table' AND name='screenshots_fts'"
-            )
-            .fetch_one(pool)
-            .await
-            .unwrap_or(false);
-
-            if fts_exists {
-                tracing::info!("Rebuilding FTS index after migration...");
-                // Drop and recreate FTS triggers since table was recreated
-                let _ = sqlx::query("DROP TRIGGER IF EXISTS screenshots_fts_insert")
-                    .execute(pool)
-                    .await;
-                let _ = sqlx::query("DROP TRIGGER IF EXISTS screenshots_fts_update")
-                    .execute(pool)
-                    .await;
-                let _ = sqlx::query("DROP TRIGGER IF EXISTS screenshots_fts_delete")
-                    .execute(pool)
-                    .await;
-
-                // Delete all FTS data
-                sqlx::query("DELETE FROM screenshots_fts")
-                    .execute(pool)
-                    .await?;
-
-                tracing::info!("FTS index cleared, will be rebuilt below");
-            }
         } else {
             tracing::info!(
                 "Screenshots table already supports custom categories, skipping migration"
@@ -613,8 +534,7 @@ impl Database {
                 id TEXT PRIMARY KEY,
                 screenshot_id TEXT NOT NULL REFERENCES screenshots(id) ON DELETE CASCADE,
                 embedding_model TEXT NOT NULL DEFAULT 'text-embedding-3-small',
-                embedding_data TEXT NOT NULL,
-                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+                embedding_data TEXT NOT NULL
             )
             "#,
         )
@@ -626,34 +546,21 @@ impl Database {
             .execute(pool)
             .await?;
 
-        // FTS (Full-Text Search) Decision:
-        // FTS has been intentionally disabled due to SQLite FTS5 corruption issues when using
-        // the content= parameter to reference external tables. This corruption occurred during
-        // table migrations and schema changes.
-        //
-        // Current Implementation: Text search uses LIKE queries on multiple columns
-        // (extracted_text, filename, user_notes, category) which provides adequate performance
-        // for typical use cases (< 10,000 screenshots).
-        //
-        // Future Consideration: If performance becomes an issue with large datasets, consider:
-        // 1. Implementing standalone FTS5 table (not using content= parameter)
-        // 2. Manual trigger-based synchronization between screenshots and FTS table
-        // 3. Or continue using semantic search via embeddings for better quality results
-        tracing::info!("Text search using LIKE queries (FTS5 disabled by design)");
-
-        // Drop FTS table and triggers if they exist
-        let _ = sqlx::query("DROP TRIGGER IF EXISTS screenshots_fts_insert")
-            .execute(pool)
-            .await;
-        let _ = sqlx::query("DROP TRIGGER IF EXISTS screenshots_fts_update")
-            .execute(pool)
-            .await;
-        let _ = sqlx::query("DROP TRIGGER IF EXISTS screenshots_fts_delete")
-            .execute(pool)
-            .await;
-        let _ = sqlx::query("DROP TABLE IF EXISTS screenshots_fts")
-            .execute(pool)
-            .await;
+        // Remove FTS5 remnants from older schemas; semantic search uses embeddings.
+        for statement in [
+            "DROP TRIGGER IF EXISTS screenshots_fts_insert",
+            "DROP TRIGGER IF EXISTS screenshots_fts_update",
+            "DROP TRIGGER IF EXISTS screenshots_fts_delete",
+            "DROP TABLE IF EXISTS screenshots_fts",
+        ] {
+            if let Err(error) = sqlx::query(statement).execute(pool).await {
+                tracing::warn!(
+                    "Failed to remove obsolete FTS artifact ({}): {}",
+                    statement,
+                    error
+                );
+            }
+        }
 
         tracing::info!("Database migrations completed successfully");
 
@@ -663,10 +570,9 @@ impl Database {
     pub async fn get_settings(&self) -> Result<Settings> {
         let row = sqlx::query(
             r#"
-            SELECT id, openai_api_key, openai_model, watched_folders, user_identifiers,
-                   launch_on_login,
-                   auto_process, notifications_enabled, onboarding_completed,
-                   snipping_shortcut, snipping_folder, created_at, updated_at
+            SELECT openai_api_key, openai_model, watched_folders, user_identifiers,
+                   launch_on_login, onboarding_completed,
+                   snipping_shortcut, snipping_folder, updated_at
             FROM settings WHERE id = 1
             "#,
         )
@@ -675,18 +581,14 @@ impl Database {
         .context("Failed to fetch settings")?;
 
         let settings = Settings {
-            id: row.get("id"),
             openai_api_key: row.get("openai_api_key"),
             openai_model: row.get("openai_model"),
             watched_folders: row.get("watched_folders"),
             user_identifiers: row.get("user_identifiers"),
             launch_on_login: row.get("launch_on_login"),
-            auto_process: row.get("auto_process"),
-            notifications_enabled: row.get("notifications_enabled"),
             onboarding_completed: row.get("onboarding_completed"),
             snipping_shortcut: row.get("snipping_shortcut"),
             snipping_folder: row.get("snipping_folder"),
-            created_at: row.get("created_at"),
             updated_at: row.get("updated_at"),
         };
 
@@ -723,7 +625,7 @@ impl Database {
         query.push_str(&updates.join(", "));
         query.push_str(", updated_at = CURRENT_TIMESTAMP WHERE id = 1");
 
-        let mut sql_query = sqlx::query(&query);
+        let mut sql_query = sqlx::query(AssertSqlSafe(query));
 
         if let Some(key) = api_key {
             sql_query = sql_query.bind(key);
@@ -801,8 +703,6 @@ impl Database {
     }
 
     pub async fn update_snipping_folder(&self, folder: Option<String>) -> Result<()> {
-        let folder_clone = folder.clone();
-
         sqlx::query(
             r#"
             UPDATE settings
@@ -811,12 +711,12 @@ impl Database {
             WHERE id = 1
             "#,
         )
-        .bind(folder)
+        .bind(folder.as_deref())
         .execute(&self.pool)
         .await
         .context("Failed to update snipping folder")?;
 
-        tracing::info!("Updated snipping_folder to: {:?}", folder_clone);
+        tracing::info!("Updated snipping_folder to: {:?}", folder);
 
         Ok(())
     }
@@ -826,7 +726,6 @@ impl Database {
         &self,
         file_path: &str,
         filename: &str,
-        file_size: Option<i64>,
         source: &str,
     ) -> Result<(String, bool)> {
         // First check if screenshot already exists
@@ -843,8 +742,7 @@ impl Database {
                 sqlx::query(
                     r#"
                     UPDATE screenshots
-                    SET source = ?,
-                        updated_at = CURRENT_TIMESTAMP
+                    SET source = ?
                     WHERE id = ?
                     "#,
                 )
@@ -867,35 +765,28 @@ impl Database {
         let id = uuid::Uuid::new_v4().to_string();
         let taken_at = chrono::Utc::now().to_rfc3339();
 
-        // Determine device type based on platform
-        #[cfg(target_os = "windows")]
-        let device_type = "windows";
-        #[cfg(target_os = "macos")]
-        let device_type = "macos";
-        #[cfg(target_os = "linux")]
-        let device_type = "linux";
-        #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-        let device_type = "unknown";
-
         // Try to insert - if it fails due to UNIQUE constraint (race condition), fetch the existing record
         match sqlx::query(
             r#"
-            INSERT INTO screenshots (id, file_path, filename, file_size_bytes, taken_at, status, device_type, source)
-            VALUES (?, ?, ?, ?, ?, 'pending_ai', ?, ?)
-            "#
+            INSERT INTO screenshots (id, file_path, filename, taken_at, status, source)
+            VALUES (?, ?, ?, ?, 'pending_ai', ?)
+            "#,
         )
         .bind(&id)
         .bind(file_path)
         .bind(filename)
-        .bind(file_size)
         .bind(&taken_at)
-        .bind(device_type)
         .bind(source)
         .execute(&self.pool)
         .await
         {
             Ok(_) => {
-                tracing::info!("Inserted screenshot: {} ({}) [source: {}]", filename, id, source);
+                tracing::info!(
+                    "Inserted screenshot: {} ({}) [source: {}]",
+                    filename,
+                    id,
+                    source
+                );
                 Ok((id, true)) // Return new ID and true (newly inserted)
             }
             Err(e) => {
@@ -903,15 +794,21 @@ impl Database {
                 if e.to_string().contains("UNIQUE constraint failed") {
                     tracing::warn!("Race condition detected inserting screenshot, fetching existing record: {}", filename);
                     // Another thread inserted it between our check and insert, fetch it now
-                    let existing_id: String = sqlx::query_scalar(
-                        "SELECT id FROM screenshots WHERE file_path = ?"
-                    )
-                    .bind(file_path)
-                    .fetch_one(&self.pool)
-                    .await
-                    .context("Failed to fetch screenshot after UNIQUE constraint violation")?;
+                    let existing_id: String =
+                        sqlx::query_scalar("SELECT id FROM screenshots WHERE file_path = ?")
+                            .bind(file_path)
+                            .fetch_one(&self.pool)
+                            .await
+                            .context(
+                                "Failed to fetch screenshot after UNIQUE constraint violation",
+                            )?;
 
-                    tracing::info!("Found existing screenshot after race: {} ({}) [source: {}]", filename, existing_id, source);
+                    tracing::info!(
+                        "Found existing screenshot after race: {} ({}) [source: {}]",
+                        filename,
+                        existing_id,
+                        source
+                    );
                     Ok((existing_id, false)) // Return existing ID and false (not newly inserted)
                 } else {
                     // Some other database error occurred
@@ -924,8 +821,8 @@ impl Database {
     pub async fn get_screenshots(&self, limit: i64, offset: i64) -> Result<Vec<Screenshot>> {
         let rows = sqlx::query(
             r#"
-            SELECT id, file_path, filename, file_size_bytes, taken_at, status,
-                   extracted_text, category, source, user_notes, title, created_at
+            SELECT id, file_path, filename, taken_at, status,
+                   extracted_text, category, user_notes, title
             FROM screenshots
             WHERE NOT is_archived
             ORDER BY taken_at DESC
@@ -944,15 +841,12 @@ impl Database {
                 id: row.get("id"),
                 file_path: row.get("file_path"),
                 filename: row.get("filename"),
-                file_size_bytes: row.get("file_size_bytes"),
                 taken_at: row.get("taken_at"),
                 status: row.get("status"),
                 extracted_text: row.get("extracted_text"),
                 category: row.get("category"),
-                source: row.get("source"),
                 user_notes: row.get("user_notes"),
                 title: row.get("title"),
-                created_at: row.get("created_at"),
             })
             .collect();
 
@@ -972,9 +866,7 @@ impl Database {
             SET extracted_text = ?,
                 category = ?,
                 title = ?,
-                status = 'processed',
-                processed_at = CURRENT_TIMESTAMP,
-                updated_at = CURRENT_TIMESTAMP
+                status = 'processed'
             WHERE id = ?
             "#,
         )
@@ -1001,60 +893,15 @@ impl Database {
         }
     }
 
-    pub async fn get_pending_screenshots(&self, limit: i64) -> Result<Vec<Screenshot>> {
-        let rows = sqlx::query(
-            r#"
-            SELECT id, file_path, filename, file_size_bytes, taken_at, status,
-                   extracted_text, category, source, user_notes, title, created_at
-            FROM screenshots
-            WHERE status = 'pending_ai' AND source = 'watcher'
-            ORDER BY taken_at DESC
-            LIMIT ?
-            "#,
-        )
-        .bind(limit)
-        .fetch_all(&self.pool)
-        .await
-        .context("Failed to fetch pending screenshots")?;
-
-        let screenshots: Vec<Screenshot> = rows
-            .iter()
-            .map(|row| Screenshot {
-                id: row.get("id"),
-                file_path: row.get("file_path"),
-                filename: row.get("filename"),
-                file_size_bytes: row.get("file_size_bytes"),
-                taken_at: row.get("taken_at"),
-                status: row.get("status"),
-                extracted_text: row.get("extracted_text"),
-                category: row.get("category"),
-                source: row.get("source"),
-                user_notes: row.get("user_notes"),
-                title: row.get("title"),
-                created_at: row.get("created_at"),
-            })
-            .collect();
-
-        Ok(screenshots)
-    }
-
     pub async fn insert_task(
         &self,
         screenshot_id: Option<&str>,
         title: &str,
         description: Option<&str>,
         category: Option<&str>,
-        ai_confidence: Option<f64>,
     ) -> Result<String> {
-        self.insert_task_with_reminder(
-            screenshot_id,
-            title,
-            description,
-            category,
-            ai_confidence,
-            None,
-        )
-        .await
+        self.insert_task_with_reminder(screenshot_id, title, description, category, None)
+            .await
     }
 
     pub async fn insert_task_with_reminder(
@@ -1063,7 +910,6 @@ impl Database {
         title: &str,
         description: Option<&str>,
         category: Option<&str>,
-        ai_confidence: Option<f64>,
         reminder_at: Option<&str>,
     ) -> Result<String> {
         // Default priority to 1 (low) for backward compatibility
@@ -1072,21 +918,18 @@ impl Database {
             title,
             description,
             category,
-            ai_confidence,
             reminder_at,
             1,
         )
         .await
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub async fn insert_task_with_reminder_and_priority(
         &self,
         screenshot_id: Option<&str>,
         title: &str,
         description: Option<&str>,
         category: Option<&str>,
-        ai_confidence: Option<f64>,
         reminder_at: Option<&str>,
         priority: i64,
     ) -> Result<String> {
@@ -1094,16 +937,14 @@ impl Database {
 
         sqlx::query!(
             r#"
-            INSERT INTO tasks (id, screenshot_id, title, description, category, ai_confidence, ai_extracted, reminder_at, priority)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO tasks (id, screenshot_id, title, description, category, reminder_at, priority)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             "#,
             id,
             screenshot_id,
             title,
             description,
             category,
-            ai_confidence,
-            true,
             reminder_at,
             priority
         )
@@ -1134,8 +975,7 @@ impl Database {
                 r#"
                 SELECT id as "id!", screenshot_id, title as "title!", description, category, due_date,
                        reminder_at, reminder_sent as "reminder_sent: bool", status as "status!",
-                       completed_at, priority as "priority!", ai_confidence,
-                       ai_extracted as "ai_extracted: bool", created_at as "created_at!"
+                       completed_at, priority as "priority!", created_at as "created_at!"
                 FROM tasks
                 WHERE status = ?
                 ORDER BY priority DESC, created_at DESC
@@ -1154,8 +994,7 @@ impl Database {
                 r#"
                 SELECT id as "id!", screenshot_id, title as "title!", description, category, due_date,
                        reminder_at, reminder_sent as "reminder_sent: bool", status as "status!",
-                       completed_at, priority as "priority!", ai_confidence,
-                       ai_extracted as "ai_extracted: bool", created_at as "created_at!"
+                       completed_at, priority as "priority!", created_at as "created_at!"
                 FROM tasks
                 ORDER BY priority DESC, created_at DESC
                 LIMIT ? OFFSET ?
@@ -1171,12 +1010,58 @@ impl Database {
         Ok(tasks)
     }
 
+    pub async fn get_tasks_for_screenshot(&self, screenshot_id: &str) -> Result<Vec<Task>> {
+        sqlx::query_as!(
+            Task,
+            r#"
+            SELECT id as "id!", screenshot_id, title as "title!", description, category, due_date,
+                   reminder_at, reminder_sent as "reminder_sent: bool", status as "status!",
+                   completed_at, priority as "priority!", created_at as "created_at!"
+            FROM tasks
+            WHERE screenshot_id = ?
+            ORDER BY priority DESC, created_at DESC
+            "#,
+            screenshot_id
+        )
+        .fetch_all(&self.pool)
+        .await
+        .context("Failed to fetch screenshot tasks")
+    }
+
+    pub async fn has_tasks_for_screenshot(&self, screenshot_id: &str) -> Result<bool> {
+        let exists = sqlx::query_scalar::<_, i64>(
+            "SELECT EXISTS(SELECT 1 FROM tasks WHERE screenshot_id = ?)",
+        )
+        .bind(screenshot_id)
+        .fetch_one(&self.pool)
+        .await
+        .context("Failed to check tasks for screenshot")?;
+
+        Ok(exists != 0)
+    }
+
+    pub async fn get_task_by_id(&self, task_id: &str) -> Result<Option<Task>> {
+        sqlx::query_as!(
+            Task,
+            r#"
+            SELECT id as "id!", screenshot_id, title as "title!", description, category, due_date,
+                   reminder_at, reminder_sent as "reminder_sent: bool", status as "status!",
+                   completed_at, priority as "priority!", created_at as "created_at!"
+            FROM tasks
+            WHERE id = ?
+            "#,
+            task_id
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .context("Failed to fetch task")
+    }
+
     pub async fn update_task_status(&self, task_id: &str, status: &str) -> Result<()> {
         sqlx::query!(
             r#"
             UPDATE tasks
-            SET status = ?,
-                updated_at = CURRENT_TIMESTAMP
+            SET status = ?
             WHERE id = ?
             "#,
             status,
@@ -1189,65 +1074,68 @@ impl Database {
         Ok(())
     }
 
-    pub async fn delete_screenshot(&self, screenshot_id: &str) -> Result<()> {
-        sqlx::query(
-            r#"
-            DELETE FROM screenshots
-            WHERE id = ?
-            "#,
-        )
-        .bind(screenshot_id)
-        .execute(&self.pool)
-        .await
-        .context("Failed to delete screenshot")?;
-
-        tracing::info!("Deleted screenshot: {}", screenshot_id);
-
-        Ok(())
-    }
-
     pub async fn delete_screenshots(&self, screenshot_ids: &[String]) -> Result<usize> {
-        let mut count = 0;
-        for id in screenshot_ids {
-            if self.delete_screenshot(id).await.is_ok() {
-                count += 1;
-            }
-        }
-        Ok(count)
-    }
-
-    pub async fn delete_task(&self, task_id: &str) -> Result<()> {
-        sqlx::query!(
-            r#"
-            DELETE FROM tasks
-            WHERE id = ?
-            "#,
-            task_id
-        )
-        .execute(&self.pool)
-        .await
-        .context("Failed to delete task")?;
-
-        tracing::info!("Deleted task: {}", task_id);
-
-        Ok(())
+        self.delete_rows_by_ids("screenshots", screenshot_ids)
+            .await
+            .context("Failed to delete screenshots")
     }
 
     pub async fn delete_tasks(&self, task_ids: &[String]) -> Result<usize> {
-        let mut count = 0;
-        for id in task_ids {
-            if self.delete_task(id).await.is_ok() {
-                count += 1;
-            }
+        self.delete_rows_by_ids("tasks", task_ids)
+            .await
+            .context("Failed to delete tasks")
+    }
+
+    async fn delete_rows_by_ids(&self, table: &str, ids: &[String]) -> Result<usize> {
+        if ids.is_empty() {
+            return Ok(0);
         }
-        Ok(count)
+
+        let mut transaction = self.pool.begin().await?;
+        let mut deleted = 0;
+
+        for chunk in ids.chunks(500) {
+            let mut query = QueryBuilder::<Sqlite>::new("DELETE FROM ");
+            query.push(table).push(" WHERE id IN (");
+            let mut separated = query.separated(", ");
+            for id in chunk {
+                separated.push_bind(id);
+            }
+            query.push(")");
+
+            deleted += query
+                .build()
+                .execute(&mut *transaction)
+                .await?
+                .rows_affected() as usize;
+        }
+
+        transaction.commit().await?;
+        Ok(deleted)
+    }
+
+    pub async fn clear_all_data(&self) -> Result<(u64, u64)> {
+        let mut transaction = self.pool.begin().await?;
+        let deleted_tasks = sqlx::query("DELETE FROM tasks")
+            .execute(&mut *transaction)
+            .await
+            .context("Failed to clear tasks")?
+            .rows_affected();
+        let deleted_screenshots = sqlx::query("DELETE FROM screenshots")
+            .execute(&mut *transaction)
+            .await
+            .context("Failed to clear screenshots")?
+            .rows_affected();
+
+        transaction.commit().await?;
+        Ok((deleted_tasks, deleted_screenshots))
     }
 
     // Custom Categories methods
     pub async fn get_custom_categories(&self) -> Result<Vec<CustomCategory>> {
         let rows = sqlx::query(
             r#"
-            SELECT id, name, prompt, creates_tasks, color, created_at, updated_at
+            SELECT id, name, prompt, creates_tasks, color
             FROM custom_categories
             ORDER BY name ASC
             "#,
@@ -1264,8 +1152,6 @@ impl Database {
                 prompt: row.get("prompt"),
                 creates_tasks: row.get("creates_tasks"),
                 color: row.get("color"),
-                created_at: row.get("created_at"),
-                updated_at: row.get("updated_at"),
             })
             .collect();
 
@@ -1312,8 +1198,7 @@ impl Database {
             SET name = ?,
                 prompt = ?,
                 creates_tasks = ?,
-                color = ?,
-                updated_at = CURRENT_TIMESTAMP
+                color = ?
             WHERE id = ?
             "#,
         )
@@ -1385,28 +1270,6 @@ impl Database {
         &self.pool
     }
 
-    /// Create a new task (manually, not AI-extracted)
-    pub async fn create_task(
-        &self,
-        screenshot_id: Option<&str>,
-        title: &str,
-        description: Option<&str>,
-        category: Option<&str>,
-        due_date: Option<&str>,
-        priority: i64,
-    ) -> Result<String> {
-        self.create_task_with_reminder(
-            screenshot_id,
-            title,
-            description,
-            category,
-            due_date,
-            priority,
-            None,
-        )
-        .await
-    }
-
     /// Create a new task with reminder (manually, not AI-extracted)
     #[allow(clippy::too_many_arguments)]
     pub async fn create_task_with_reminder(
@@ -1423,8 +1286,8 @@ impl Database {
 
         sqlx::query!(
             r#"
-            INSERT INTO tasks (id, screenshot_id, title, description, category, due_date, priority, ai_extracted, reminder_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO tasks (id, screenshot_id, title, description, category, due_date, priority, reminder_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             "#,
             id,
             screenshot_id,
@@ -1433,7 +1296,6 @@ impl Database {
             category,
             due_date,
             priority,
-            false,
             reminder_at
         )
         .execute(&self.pool)
@@ -1448,31 +1310,6 @@ impl Database {
         );
 
         Ok(id)
-    }
-
-    /// Update an existing task
-    #[allow(clippy::too_many_arguments)]
-    pub async fn update_task(
-        &self,
-        task_id: &str,
-        title: Option<&str>,
-        description: Option<&str>,
-        category: Option<&str>,
-        due_date: Option<&str>,
-        priority: Option<i64>,
-        status: Option<&str>,
-    ) -> Result<()> {
-        self.update_task_with_reminder(
-            task_id,
-            title,
-            description,
-            category,
-            due_date.map(Some),
-            priority,
-            status,
-            None,
-        )
-        .await
     }
 
     /// Update an existing task with reminder
@@ -1519,9 +1356,9 @@ impl Database {
 
         let mut query = String::from("UPDATE tasks SET ");
         query.push_str(&updates.join(", "));
-        query.push_str(", updated_at = CURRENT_TIMESTAMP WHERE id = ?");
+        query.push_str(" WHERE id = ?");
 
-        let mut sql_query = sqlx::query(&query);
+        let mut sql_query = sqlx::query(AssertSqlSafe(query));
 
         if let Some(t) = title {
             sql_query = sql_query.bind(t);
@@ -1567,8 +1404,7 @@ impl Database {
             r#"
             SELECT id as "id!", screenshot_id, title as "title!", description, category, due_date,
                    reminder_at, reminder_sent as "reminder_sent: bool", status as "status!",
-                   completed_at, priority as "priority!", ai_confidence,
-                   ai_extracted as "ai_extracted: bool", created_at as "created_at!"
+                   completed_at, priority as "priority!", created_at as "created_at!"
             FROM tasks
             WHERE reminder_at IS NOT NULL
               AND reminder_at <= ?
@@ -1590,8 +1426,7 @@ impl Database {
         sqlx::query!(
             r#"
             UPDATE tasks
-            SET reminder_sent = TRUE,
-                updated_at = CURRENT_TIMESTAMP
+            SET reminder_sent = TRUE
             WHERE id = ?
             "#,
             task_id
@@ -1610,8 +1445,7 @@ impl Database {
         sqlx::query(
             r#"
             UPDATE screenshots
-            SET user_notes = ?,
-                updated_at = CURRENT_TIMESTAMP
+            SET user_notes = ?
             WHERE id = ?
             "#,
         )
@@ -1635,8 +1469,7 @@ impl Database {
         sqlx::query(
             r#"
             UPDATE screenshots
-            SET category = ?,
-                updated_at = CURRENT_TIMESTAMP
+            SET category = ?
             WHERE id = ?
             "#,
         )
@@ -1660,8 +1493,7 @@ impl Database {
         sqlx::query(
             r#"
             UPDATE screenshots
-            SET title = ?,
-                updated_at = CURRENT_TIMESTAMP
+            SET title = ?
             WHERE id = ?
             "#,
         )
@@ -1684,8 +1516,8 @@ impl Database {
     pub async fn get_screenshot_by_id(&self, screenshot_id: &str) -> Result<Option<Screenshot>> {
         let row = sqlx::query(
             r#"
-            SELECT id, file_path, filename, file_size_bytes, taken_at, status,
-                   extracted_text, category, source, user_notes, title, created_at
+            SELECT id, file_path, filename, taken_at, status,
+                   extracted_text, category, user_notes, title
             FROM screenshots
             WHERE id = ?
             "#,
@@ -1700,15 +1532,12 @@ impl Database {
                 id: row.get("id"),
                 file_path: row.get("file_path"),
                 filename: row.get("filename"),
-                file_size_bytes: row.get("file_size_bytes"),
                 taken_at: row.get("taken_at"),
                 status: row.get("status"),
                 extracted_text: row.get("extracted_text"),
                 category: row.get("category"),
-                source: row.get("source"),
                 user_notes: row.get("user_notes"),
                 title: row.get("title"),
-                created_at: row.get("created_at"),
             }))
         } else {
             Ok(None)
@@ -1823,142 +1652,6 @@ impl Database {
         Ok(())
     }
 
-    /// Get embedding for a screenshot
-    pub async fn get_embedding(&self, screenshot_id: &str) -> Result<Option<Vec<f32>>> {
-        let embedding_json: Option<String> = sqlx::query_scalar(
-            "SELECT embedding_data FROM screenshot_embeddings WHERE screenshot_id = ?",
-        )
-        .bind(screenshot_id)
-        .fetch_optional(&self.pool)
-        .await?;
-
-        if let Some(json) = embedding_json {
-            let embedding: Vec<f32> =
-                serde_json::from_str(&json).context("Failed to deserialize embedding")?;
-            Ok(Some(embedding))
-        } else {
-            Ok(None)
-        }
-    }
-
-    /// Search screenshots using LIKE queries (FTS disabled temporarily)
-    pub async fn search_by_text(&self, query: &str, limit: i64) -> Result<Vec<Screenshot>> {
-        if query.trim().is_empty() {
-            return Ok(Vec::new());
-        }
-
-        let query_pattern = format!("%{}%", query);
-
-        // Search in screenshots table
-        let screenshot_rows = sqlx::query(
-            r#"
-            SELECT id, file_path, filename, file_size_bytes, taken_at, status,
-                   extracted_text, category, source, user_notes, title, created_at
-            FROM screenshots
-            WHERE NOT is_archived
-              AND (
-                extracted_text LIKE ? OR
-                filename LIKE ? OR
-                user_notes LIKE ? OR
-                category LIKE ?
-              )
-            ORDER BY taken_at DESC
-            LIMIT ?
-            "#,
-        )
-        .bind(&query_pattern)
-        .bind(&query_pattern)
-        .bind(&query_pattern)
-        .bind(&query_pattern)
-        .bind(limit)
-        .fetch_all(&self.pool)
-        .await
-        .unwrap_or_default();
-
-        let mut screenshots: Vec<Screenshot> = screenshot_rows
-            .iter()
-            .map(|row| Screenshot {
-                id: row.get("id"),
-                file_path: row.get("file_path"),
-                filename: row.get("filename"),
-                file_size_bytes: row.get("file_size_bytes"),
-                taken_at: row.get("taken_at"),
-                status: row.get("status"),
-                extracted_text: row.get("extracted_text"),
-                category: row.get("category"),
-                source: row.get("source"),
-                user_notes: row.get("user_notes"),
-                title: row.get("title"),
-                created_at: row.get("created_at"),
-            })
-            .collect();
-
-        // Also search in tasks and include their screenshots
-        if screenshots.len() < limit as usize {
-            let task_screenshot_ids: Vec<String> = sqlx::query_scalar(
-                "SELECT DISTINCT screenshot_id FROM tasks WHERE (title LIKE ? OR description LIKE ?) AND screenshot_id IS NOT NULL"
-            )
-            .bind(&query_pattern)
-            .bind(&query_pattern)
-            .fetch_all(&self.pool)
-            .await
-            .unwrap_or_default();
-
-            if !task_screenshot_ids.is_empty() {
-                let existing_ids: std::collections::HashSet<String> =
-                    screenshots.iter().map(|s| s.id.clone()).collect();
-
-                let placeholders = task_screenshot_ids
-                    .iter()
-                    .map(|_| "?")
-                    .collect::<Vec<_>>()
-                    .join(",");
-                let query_str = format!(
-                    r#"
-                    SELECT id, file_path, filename, file_size_bytes, taken_at, status,
-                           extracted_text, category, source, user_notes, title, created_at
-                    FROM screenshots
-                    WHERE id IN ({}) AND NOT is_archived
-                    ORDER BY taken_at DESC
-                    "#,
-                    placeholders
-                );
-
-                let mut query = sqlx::query(&query_str);
-                for id in &task_screenshot_ids {
-                    query = query.bind(id);
-                }
-
-                let rows = query.fetch_all(&self.pool).await.unwrap_or_default();
-
-                for row in rows {
-                    let id: String = row.get("id");
-                    if !existing_ids.contains(&id) {
-                        screenshots.push(Screenshot {
-                            id,
-                            file_path: row.get("file_path"),
-                            filename: row.get("filename"),
-                            file_size_bytes: row.get("file_size_bytes"),
-                            taken_at: row.get("taken_at"),
-                            status: row.get("status"),
-                            extracted_text: row.get("extracted_text"),
-                            category: row.get("category"),
-                            source: row.get("source"),
-                            user_notes: row.get("user_notes"),
-                            title: row.get("title"),
-                            created_at: row.get("created_at"),
-                        });
-                    }
-                }
-            }
-        }
-
-        // Limit results
-        screenshots.truncate(limit as usize);
-
-        Ok(screenshots)
-    }
-
     /// Search screenshots by similarity to query embedding
     pub async fn search_by_embedding(
         &self,
@@ -1968,8 +1661,8 @@ impl Database {
         // Get all screenshots with embeddings (less restrictive filtering)
         let rows = sqlx::query(
             r#"
-            SELECT s.id, s.file_path, s.filename, s.file_size_bytes, s.taken_at, s.status,
-                   s.extracted_text, s.category, s.source, s.user_notes, s.title, s.created_at,
+            SELECT s.id, s.file_path, s.filename, s.taken_at, s.status,
+                   s.extracted_text, s.category, s.user_notes, s.title,
                    e.embedding_data
             FROM screenshots s
             INNER JOIN screenshot_embeddings e ON s.id = e.screenshot_id
@@ -1988,15 +1681,12 @@ impl Database {
                 id: row.get("id"),
                 file_path: row.get("file_path"),
                 filename: row.get("filename"),
-                file_size_bytes: row.get("file_size_bytes"),
                 taken_at: row.get("taken_at"),
                 status: row.get("status"),
                 extracted_text: row.get("extracted_text"),
                 category: row.get("category"),
-                source: row.get("source"),
                 user_notes: row.get("user_notes"),
                 title: row.get("title"),
-                created_at: row.get("created_at"),
             };
 
             let embedding_json: String = row.get("embedding_data");

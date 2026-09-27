@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { getApproxSpendSummary, MODEL_OPTIONS } from "../constants/models";
+import { DEFAULT_MODEL, MODEL_OPTIONS } from "../constants/models";
+import { getPlatform } from "../utils/keyboardShortcuts";
 
 interface OnboardingProps {
   onComplete: () => void;
@@ -19,21 +20,15 @@ type PlatformName = "Windows" | "macOS" | "Linux";
 const ONBOARDING_STEPS = [
   {
     label: "Start here",
-    eyebrow: "Why Afterthought",
-    title: "Catch the interruption without breaking focus.",
-    description: "Why this exists.",
+    eyebrow: "Your screenshot workspace",
   },
   {
     label: "Connect AI",
     eyebrow: "Required setup",
-    title: "Add your OpenAI API key.",
-    description: "Needed for screenshot analysis.",
   },
   {
     label: "First capture",
     eyebrow: "Ready to use",
-    title: "Take your first screenshot.",
-    description: "The product teaches itself from here.",
   },
 ] as const;
 
@@ -48,7 +43,8 @@ function parseWatchedFolders(rawFolders: string | null | undefined): string | nu
       const firstFolder = parsed.find((folder): folder is string => typeof folder === "string" && folder.length > 0);
       return firstFolder ?? null;
     }
-  } catch {
+  } catch (error) {
+    console.error("Failed to parse watched folders:", error);
     return null;
   }
 
@@ -56,7 +52,7 @@ function parseWatchedFolders(rawFolders: string | null | undefined): string | nu
 }
 
 function getPlatformLabel(os: string): PlatformName {
-  if (os === "darwin") {
+  if (os === "darwin" || os === "mac") {
     return "macOS";
   }
 
@@ -78,17 +74,6 @@ function getScreenshotShortcut(platform: PlatformName): string {
   }
 }
 
-function getFallbackScreenshotPath(platform: PlatformName): string {
-  switch (platform) {
-    case "macOS":
-      return "~/Desktop";
-    case "Linux":
-      return "~/Pictures";
-    default:
-      return "Pictures\\Screenshots";
-  }
-}
-
 export default function Onboarding({ onComplete, onSkip }: OnboardingProps) {
   const [currentStep, setCurrentStep] = useState(0);
   const [apiKey, setApiKey] = useState("");
@@ -96,9 +81,9 @@ export default function Onboarding({ onComplete, onSkip }: OnboardingProps) {
   const [apiKeyValid, setApiKeyValid] = useState(false);
   const [hasSavedApiKey, setHasSavedApiKey] = useState(false);
   const [apiKeyError, setApiKeyError] = useState<string | null>(null);
-  const [platform, setPlatform] = useState<PlatformName>("Windows");
+  const platform = getPlatformLabel(getPlatform());
   const [watchedFolder, setWatchedFolder] = useState<string | null>(null);
-  const [selectedModel, setSelectedModel] = useState("gpt-5.4-nano");
+  const [selectedModel, setSelectedModel] = useState(DEFAULT_MODEL);
   const [snippingShortcut, setSnippingShortcut] = useState("Ctrl+Alt+S");
   const contentRef = useRef<HTMLDivElement>(null);
 
@@ -109,17 +94,6 @@ export default function Onboarding({ onComplete, onSkip }: OnboardingProps) {
     let cancelled = false;
 
     const loadOnboardingContext = async () => {
-      try {
-        const detectedPlatform = await invoke<string>("get_platform");
-        if (!cancelled) {
-          setPlatform(getPlatformLabel(detectedPlatform));
-        }
-      } catch {
-        if (!cancelled) {
-          setPlatform("Windows");
-        }
-      }
-
       let resolvedFolder: string | null = null;
 
       try {
@@ -129,21 +103,22 @@ export default function Onboarding({ onComplete, onSkip }: OnboardingProps) {
         }
 
         resolvedFolder = parseWatchedFolders(settings.watched_folders);
-        setSelectedModel(settings.openai_model || "gpt-5.4-nano");
+        setSelectedModel(settings.openai_model || DEFAULT_MODEL);
         setSnippingShortcut(settings.snipping_shortcut || "Ctrl+Alt+S");
 
         if (settings.openai_api_key) {
           setHasSavedApiKey(true);
           setApiKeyValid(true);
         }
-      } catch {
-        // Fall back to the platform default folder below.
+      } catch (error) {
+        console.error("Failed to load onboarding settings:", error);
       }
 
       if (!resolvedFolder) {
         try {
           resolvedFolder = await invoke<string | null>("get_default_watched_folder");
-        } catch {
+        } catch (error) {
+          console.error("Failed to load the default watched folder:", error);
           resolvedFolder = null;
         }
       }
@@ -301,9 +276,6 @@ export default function Onboarding({ onComplete, onSkip }: OnboardingProps) {
         <div className="space-y-4">
           <div className="rounded-3xl border border-border-subtle bg-bg-secondary/80 p-4">
             <p className="text-sm font-semibold text-text-primary">How it works</p>
-            <p className="mt-2 text-sm text-text-secondary">
-              Use it when something important appears and stopping right now would break your focus.
-            </p>
             <div className="mt-3 space-y-2">
               {flowSteps.map((item, index) => (
                 <div key={item} className="flex items-start gap-3 rounded-2xl border border-border-subtle bg-bg-primary/60 p-3">
@@ -314,9 +286,6 @@ export default function Onboarding({ onComplete, onSkip }: OnboardingProps) {
                 </div>
               ))}
             </div>
-            <p className="mt-3 text-sm text-text-secondary">
-              This keeps the interruption captured without forcing a context switch.
-            </p>
           </div>
         </div>
       </div>
@@ -330,7 +299,7 @@ export default function Onboarding({ onComplete, onSkip }: OnboardingProps) {
       "Create a task only when it matters",
     ];
     const activeModel = MODEL_OPTIONS.find((option) => option.value === selectedModel) || MODEL_OPTIONS[0];
-    const approxSpend = getApproxSpendSummary(activeModel.value);
+    const approxSpend = `$${activeModel.inputPricePerMillion.toFixed(2)} input / $${activeModel.outputPricePerMillion.toFixed(2)} output per 1M tokens`;
 
     return (
       <div className="grid gap-4 lg:grid-cols-[0.9fr_1.1fr]">
@@ -378,12 +347,22 @@ export default function Onboarding({ onComplete, onSkip }: OnboardingProps) {
                   <p className="mt-1 text-sm text-text-secondary">{activeModel.helper}</p>
                 </div>
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-text-tertiary">Typical spend</p>
+                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-text-tertiary">Token pricing</p>
                   <p className="mt-1 text-sm font-semibold text-text-primary">{approxSpend}</p>
-                  <p className="mt-0.5 text-xs text-text-tertiary">Rough estimate for normal screenshots.</p>
+                  <p className="mt-0.5 text-xs text-text-tertiary">
+                    Image cost varies by screenshot size. See{" "}
+                    <a className="underline" href="https://developers.openai.com/api/docs/pricing" target="_blank" rel="noreferrer">current rates</a>.
+                  </p>
                 </div>
               </div>
             </div>
+
+            <p className="text-xs leading-5 text-text-tertiary">
+              Screenshots are sent to OpenAI when analyzed. API data is not used to train models by default, but abuse monitoring logs may retain data for up to 30 days. See{" "}
+              <a className="text-accent underline" href="https://developers.openai.com/api/docs/guides/your-data" target="_blank" rel="noreferrer">
+                OpenAI's data controls
+              </a>.
+            </p>
 
             <p className="text-sm text-text-secondary">
               {hasSavedApiKey
@@ -450,8 +429,6 @@ export default function Onboarding({ onComplete, onSkip }: OnboardingProps) {
   };
 
   const renderCaptureStep = () => {
-    const displayedFolder = watchedFolder || getFallbackScreenshotPath(platform);
-
     return (
       <div className="grid gap-4 lg:grid-cols-[0.95fr_1.05fr]">
         <div className="space-y-4">
@@ -481,7 +458,9 @@ export default function Onboarding({ onComplete, onSkip }: OnboardingProps) {
             </div>
             <div className="mt-3 rounded-2xl border border-border-subtle bg-bg-primary/60 p-3">
               <p className="text-xs font-semibold uppercase tracking-[0.16em] text-text-tertiary">Watched folder</p>
-              <p className="mt-1 break-all font-mono text-sm text-text-secondary">{displayedFolder}</p>
+              <p className={`mt-1 text-sm text-text-secondary ${watchedFolder ? "break-all font-mono" : ""}`}>
+                {watchedFolder ?? "No default folder detected. Choose one in Settings."}
+              </p>
             </div>
           </div>
         </div>

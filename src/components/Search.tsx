@@ -2,6 +2,8 @@ import { useState, useEffect, useRef } from "react";
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import type { CustomCategory, Screenshot } from "../types";
 import { formatLocalDate, formatLocalTime, parseAppDate } from "../utils/dateUtils";
+import { getCategoryByName, getCategoryStyles } from "../utils/categoryHelpers";
+import ScreenshotImage from "./ScreenshotImage";
 
 interface TaskPreview {
   title: string;
@@ -110,7 +112,6 @@ function Search({ onClose, onSelectScreenshot }: SearchProps) {
     try {
       const searchResults = await invoke<SearchResult[]>("search_screenshots", {
         query,
-        useSemantic: true, // Always use semantic search
         limit: 20,
       });
       setResults(searchResults);
@@ -123,29 +124,18 @@ function Search({ onClose, onSelectScreenshot }: SearchProps) {
     }
   };
 
+  const filteredResults = results.filter((result) => {
+    const passesTypeFilter =
+      filter === "tasks"
+        ? result.task !== null
+        : filter === "pending"
+          ? result.task !== null && result.task.status === "pending"
+          : true;
+    const passesCategoryFilter = selectedCategory === null || result.category === selectedCategory;
+    return passesTypeFilter && passesCategoryFilter;
+  });
+
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    // Apply filters to results for keyboard navigation
-    const filteredResults = results.filter((result) => {
-      // Apply type filter
-      let passesTypeFilter = true;
-      switch (filter) {
-        case "tasks":
-          passesTypeFilter = result.task !== null;
-          break;
-        case "pending":
-          passesTypeFilter = result.task !== null && result.task.status === "pending";
-          break;
-        case "all":
-        default:
-          passesTypeFilter = true;
-      }
-
-      // Apply category filter
-      const passesCategoryFilter = selectedCategory === null || result.category === selectedCategory;
-
-      return passesTypeFilter && passesCategoryFilter;
-    });
-
     if (e.key === "ArrowDown") {
       e.preventDefault();
       e.stopPropagation(); // Prevent arrow keys from propagating
@@ -160,17 +150,6 @@ function Search({ onClose, onSelectScreenshot }: SearchProps) {
       onSelectScreenshot(filteredResults[selectedIndex]);
       onClose();
     }
-  };
-
-  const getCategoryBadgeColor = (category: string | null) => {
-    const colors: Record<string, string> = {
-      bug: "badge-bug",
-      feature: "badge-feature",
-      support: "badge-support",
-      docs: "badge-docs",
-      other: "badge-other",
-    };
-    return colors[category || "other"] || colors.other;
   };
 
   const getPriorityColor = (priority: number) => {
@@ -190,47 +169,23 @@ function Search({ onClose, onSelectScreenshot }: SearchProps) {
   const formatDueDate = (dueDate: string | null) => {
     if (!dueDate) return null;
 
-    try {
-      const parsedDueDate = parseAppDate(dueDate);
-      const now = new Date();
-      const diffTime = parsedDueDate.getTime() - now.getTime();
-      const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+    const parsedDueDate = parseAppDate(dueDate);
+    if (Number.isNaN(parsedDueDate.getTime())) return null;
 
-      if (diffDays < 0) return { text: "Overdue", color: "text-error" };
-      if (diffDays === 0) return { text: "Today", color: "text-warning" };
-      if (diffDays === 1) return { text: "Tomorrow", color: "text-warning" };
-      if (diffDays <= 7) return { text: `${diffDays}d`, color: "text-info" };
+    const now = new Date();
+    const diffTime = parsedDueDate.getTime() - now.getTime();
+    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
 
-      return {
-        text: formatLocalDate(dueDate, { month: 'short', day: 'numeric' }),
-        color: "text-text-tertiary"
-      };
-    } catch {
-      return null;
-    }
+    if (diffDays < 0) return { text: "Overdue", color: "text-error" };
+    if (diffDays === 0) return { text: "Today", color: "text-warning" };
+    if (diffDays === 1) return { text: "Tomorrow", color: "text-warning" };
+    if (diffDays <= 7) return { text: `${diffDays}d`, color: "text-info" };
+
+    return {
+      text: formatLocalDate(dueDate, { month: 'short', day: 'numeric' }),
+      color: "text-text-tertiary"
+    };
   };
-
-  // Apply filters to results
-  const filteredResults = results.filter((result) => {
-    // Apply type filter
-    let passesTypeFilter = true;
-    switch (filter) {
-      case "tasks":
-        passesTypeFilter = result.task !== null;
-        break;
-      case "pending":
-        passesTypeFilter = result.task !== null && result.task.status === "pending";
-        break;
-      case "all":
-      default:
-        passesTypeFilter = true;
-    }
-
-    // Apply category filter
-    const passesCategoryFilter = selectedCategory === null || result.category === selectedCategory;
-
-    return passesTypeFilter && passesCategoryFilter;
-  });
 
   return (
     <div
@@ -241,7 +196,6 @@ function Search({ onClose, onSelectScreenshot }: SearchProps) {
         className="bg-bg-elevated border border-border-subtle rounded-xl shadow-2xl w-full max-w-3xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Search Header */}
         <div className="p-4 border-b border-border-subtle">
           <div className="relative">
             <input
@@ -260,7 +214,6 @@ function Search({ onClose, onSelectScreenshot }: SearchProps) {
             )}
           </div>
 
-          {/* Type Filter Buttons */}
           <div className="flex items-center gap-2 mt-3">
             <button
               onClick={() => setFilter("all")}
@@ -297,7 +250,6 @@ function Search({ onClose, onSelectScreenshot }: SearchProps) {
             </button>
           </div>
 
-          {/* Category Filter Buttons */}
           {categories.length > 0 && (
             <div className="flex items-center gap-2 mt-2 overflow-x-auto pb-1">
               <button
@@ -336,7 +288,6 @@ function Search({ onClose, onSelectScreenshot }: SearchProps) {
             </div>
           )}
 
-          {/* Search Info */}
           <div className="flex items-center justify-between mt-3">
             <span className="text-xs text-text-tertiary">
               Search works across image text, tasks, notes, and categories
@@ -347,7 +298,6 @@ function Search({ onClose, onSelectScreenshot }: SearchProps) {
           </div>
         </div>
 
-        {/* Search Results */}
         <div className="max-h-[60vh] overflow-y-auto">
           {filteredResults.length === 0 && results.length > 0 && query.trim().length > 0 && (
             <div className="p-8 text-center text-text-tertiary">
@@ -398,26 +348,15 @@ function Search({ onClose, onSelectScreenshot }: SearchProps) {
               onMouseEnter={() => setSelectedIndex(index)}
             >
               <div className="flex gap-4">
-                {/* Thumbnail */}
                 <div className="flex-shrink-0 w-32 h-20 bg-bg-tertiary rounded overflow-hidden">
-                  <img
+                  <ScreenshotImage
                     src={convertFileSrc(screenshot.file_path)}
                     alt="Image thumbnail"
                     className="w-full h-full object-cover"
-                    onError={(e) => {
-                      e.currentTarget.style.display = "none";
-                      const fallback = document.createElement("div");
-                      fallback.className =
-                        "w-full h-full flex items-center justify-center text-text-tertiary text-2xl";
-                      fallback.textContent = "📷";
-                      e.currentTarget.parentElement?.appendChild(fallback);
-                    }}
                   />
                 </div>
 
-                {/* Info */}
                 <div className="flex-1 min-w-0">
-                  {/* Title Row */}
                   <div className="flex items-start justify-between gap-2 mb-1">
                     <div className="flex-1 min-w-0">
                       <span className="text-sm font-medium text-text-primary truncate block">
@@ -426,45 +365,38 @@ function Search({ onClose, onSelectScreenshot }: SearchProps) {
                     </div>
                     {screenshot.category && (
                       <span
-                        className={`text-xs px-2 py-0.5 rounded capitalize flex-shrink-0 ${getCategoryBadgeColor(
-                          screenshot.category
-                        )}`}
+                        className="text-xs px-2 py-0.5 rounded capitalize flex-shrink-0"
+                        style={getCategoryStyles(getCategoryByName(categories, screenshot.category))}
                       >
                         {screenshot.category}
                       </span>
                     )}
                   </div>
 
-                  {/* Task Details or Screenshot Date */}
                   {screenshot.task ? (
                     <div className="space-y-1">
-                      {/* Task Metadata */}
                       <div className="flex items-center gap-2 text-xs">
-                        {/* Priority */}
                         {screenshot.task.priority > 0 && (
                           <span className={`font-medium ${getPriorityColor(screenshot.task.priority)}`}>
                             ▲ {getPriorityLabel(screenshot.task.priority)}
                           </span>
                         )}
 
-                        {/* Due Date */}
                         {screenshot.task.due_date && (() => {
                           const dueDateInfo = formatDueDate(screenshot.task.due_date);
                           return dueDateInfo && (
                             <span className={`${dueDateInfo.color}`}>
-                              📅 {dueDateInfo.text}
+                              {dueDateInfo.text}
                             </span>
                           );
                         })()}
 
-                        {/* Status */}
                         {screenshot.task.status !== "pending" && (
                           <span className="text-success">
                             ✓ {screenshot.task.status}
                           </span>
                         )}
 
-                        {/* Additional Tasks Count */}
                         {screenshot.task_count > 1 && (
                           <span className="text-text-tertiary">
                             +{screenshot.task_count - 1} more
@@ -472,7 +404,6 @@ function Search({ onClose, onSelectScreenshot }: SearchProps) {
                         )}
                       </div>
 
-                      {/* Task Description or Extracted Text */}
                       {(screenshot.task.description || screenshot.extracted_text) && (
                         <p className="text-sm text-text-secondary line-clamp-2">
                           {screenshot.task.description || screenshot.extracted_text}
@@ -498,7 +429,6 @@ function Search({ onClose, onSelectScreenshot }: SearchProps) {
           ))}
         </div>
 
-        {/* Footer */}
         <div className="p-3 bg-bg-secondary border-t border-border-subtle flex items-center justify-between text-xs text-text-tertiary">
           <div className="flex items-center gap-4">
             <span>

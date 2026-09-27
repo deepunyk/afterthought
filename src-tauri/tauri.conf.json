@@ -9,9 +9,7 @@
     "beforeBuildCommand": "npm run build",
     "frontendDist": "../dist"
   },
-  "plugins": {},
   "app": {
-    "withGlobalTauri": true,
     "windows": [
       {
         "title": "Afterthought",
@@ -42,42 +40,18 @@
           "identifier": "main-capability",
           "windows": ["main"],
           "permissions": [
-            "core:default",
             "core:event:allow-listen",
+            "core:event:allow-unlisten",
             "core:event:allow-emit",
             "shell:default",
-            "shell:allow-open",
-            "notification:default",
-            "notification:allow-is-permission-granted",
-            "notification:allow-request-permission",
-            "notification:allow-notify",
-            "notification:allow-register-listener",
-            "notification:allow-register-action-types",
-            "dialog:default",
-            "dialog:allow-open",
-            "autostart:default",
-            "core:window:allow-show",
-            "core:window:allow-hide",
-            "core:window:allow-set-focus",
-            "core:window:allow-minimize",
-            "core:window:allow-unminimize",
-            "core:window:allow-set-always-on-top",
-            "core:window:allow-create",
-            "core:window:allow-close",
-            "global-shortcut:default",
-            "global-shortcut:allow-register",
-            "global-shortcut:allow-unregister",
-            "global-shortcut:allow-is-registered",
-            "global-shortcut:allow-unregister-all"
+            "dialog:allow-open"
           ]
         },
         {
           "identifier": "snipping-capability",
           "windows": ["snipping-overlay"],
           "permissions": [
-            "core:default",
-            "core:window:allow-close",
-            "core:window:allow-set-focus"
+            "core:window:allow-close"
           ]
         }
       ]

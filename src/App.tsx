@@ -4,11 +4,11 @@ import { emit } from "@tauri-apps/api/event";
 import TaskList from "./components/TaskList";
 import NotificationContainer from "./components/NotificationContainer";
 import ConfirmDialog from "./components/ConfirmDialog";
+import ScreenshotImage from "./components/ScreenshotImage";
 import ModalLoadingFallback from "./components/ModalLoadingFallback";
 import { getCategoryByName, getCategoryStyles } from "./utils/categoryHelpers";
 import { formatLocalDate, formatLocalTime, parseAppDate } from "./utils/dateUtils";
 import { isTypingInInput, setupEventListeners, stopEvent } from "./utils/eventHelpers";
-import { debugLog } from "./utils/logger";
 import {
   Screenshot,
   Task,
@@ -20,7 +20,6 @@ import {
 import {
   SCREENSHOTS_PER_PAGE,
   DEFAULT_SCREENSHOT_LIMIT,
-  DEFAULT_TASK_LIMIT,
   DEFAULT_OFFSET,
   FOCUS_RELOAD_DELAY_MS,
   SCREENSHOT_DETECTION_DELAY_MS,
@@ -96,7 +95,7 @@ function buildScreenshotNotificationBody(screenshot: Screenshot, screenshotTasks
 }
 
 function App() {
-  const [allScreenshots, setAllScreenshots] = useState<Screenshot[]>([]); // All screenshots loaded
+  const [allScreenshots, setAllScreenshots] = useState<Screenshot[]>([]);
   const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [processing, setProcessing] = useState<string | null>(null);
@@ -116,7 +115,6 @@ function App() {
   const [pendingScreenshot, setPendingScreenshot] = useState<PendingScreenshot | null>(null);
   const [showOnboarding, setShowOnboarding] = useState(false);
 
-  // Confirm dialog state
   const [confirmDialog, setConfirmDialog] = useState<{
     isOpen: boolean;
     title: string;
@@ -129,11 +127,10 @@ function App() {
     onConfirm: CLOSE_DIALOG,
   });
 
-  const addNotification = (notification: Omit<NotificationData, "id" | "timestamp">) => {
+  const addNotification = (notification: Omit<NotificationData, "id">) => {
     const newNotification: NotificationData = {
       ...notification,
       id: `${Date.now()}-${Math.random()}`,
-      timestamp: Date.now(),
     };
     setNotifications((prev) => [...prev, newNotification]);
   };
@@ -149,7 +146,6 @@ function App() {
         offset: DEFAULT_OFFSET,
       });
       setAllScreenshots(result);
-      debugLog(`Loaded ${result.length} screenshots`);
     } catch (error) {
       console.error("Failed to load screenshots:", error);
     }
@@ -164,29 +160,15 @@ function App() {
     }
   }, []);
 
-  const loadAllTasks = useCallback(async () => {
-    return invoke<Task[]>("get_tasks", {
-      status: null,
-      limit: DEFAULT_TASK_LIMIT,
-      offset: DEFAULT_OFFSET,
-    });
-  }, []);
-
   const findScreenshotById = useCallback(async (screenshotId: string) => {
-    const screenshots = await invoke<Screenshot[]>("get_screenshots", {
-      limit: DEFAULT_SCREENSHOT_LIMIT,
-      offset: DEFAULT_OFFSET,
+    return invoke<Screenshot | null>("get_screenshot_by_id", {
+      screenshotId,
     });
-    return screenshots.find((screenshot) => screenshot.id === screenshotId) ?? null;
   }, []);
 
-  const loadTasksForScreenshot = useCallback(
-    async (screenshotId: string) => {
-      const allTasks = await loadAllTasks();
-      return allTasks.filter((task) => task.screenshot_id === screenshotId);
-    },
-    [loadAllTasks]
-  );
+  const loadTasksForScreenshot = useCallback(async (screenshotId: string) => {
+    return invoke<Task[]>("get_tasks_for_screenshot", { screenshotId });
+  }, []);
 
   const closeConfirmDialog = useCallback(() => {
     setConfirmDialog((prev) => ({ ...prev, isOpen: false }));
@@ -216,40 +198,29 @@ function App() {
   }, []);
 
   const handleDesktopNotificationClick = useEffectEvent(async (notification: DesktopNotificationPayload) => {
-    debugLog("🔔 ============ DESKTOP NOTIFICATION CLICKED ============");
-    debugLog("🔔 Notification payload:", JSON.stringify(notification, null, 2));
-
     if (notification.taskId) {
-      debugLog("📋 Opening task:", notification.taskId);
       try {
         const task = await invoke<Task | null>("get_task_by_id", { taskId: notification.taskId });
         if (task) {
-          debugLog("✅ Task found, opening detail...");
           openTaskDetail(task);
         } else {
-          console.error("❌ Task not found:", notification.taskId);
+          console.error("Task not found:", notification.taskId);
         }
       } catch (error) {
-        console.error("❌ Failed to open task:", error);
+        console.error("Failed to open task:", error);
       }
     } else if (notification.screenshotId) {
-      debugLog("📸 Opening screenshot:", notification.screenshotId);
       try {
         const screenshot = await findScreenshotById(notification.screenshotId);
         if (screenshot) {
-          debugLog("✅ Screenshot found, opening detail...");
           await openScreenshotDetail(screenshot);
         } else {
-          console.error("❌ Screenshot not found:", notification.screenshotId);
+          console.error("Screenshot not found:", notification.screenshotId);
         }
       } catch (error) {
-        console.error("❌ Failed to open screenshot:", error);
+        console.error("Failed to open screenshot:", error);
       }
-    } else {
-      debugLog("⚠️ No screenshotId or taskId in notification payload");
     }
-
-    debugLog("🔔 =====================================================");
   });
 
   const initializeApp = useCallback(async () => {
@@ -265,11 +236,7 @@ function App() {
     }
   }, [loadCategories, loadScreenshots]);
 
-  const handleScreenshotDetected = useEffectEvent((payload: unknown) => {
-    if (import.meta.env.DEV) {
-      debugLog("New screenshot detected:", payload);
-    }
-
+  const handleScreenshotDetected = useEffectEvent(() => {
     setCategoryFilter(null);
     setScreenshotsPage(1);
     window.setTimeout(() => {
@@ -278,11 +245,6 @@ function App() {
   });
 
   const handleScreenshotProcessed = useEffectEvent(async (screenshotId: string) => {
-    if (import.meta.env.DEV) {
-      debugLog("🎉 Screenshot processed event received:", screenshotId);
-      debugLog("Reloading screenshots and tasks...");
-    }
-
     await loadScreenshots();
 
     try {
@@ -303,10 +265,6 @@ function App() {
         title: notificationTitle,
         message: notificationMessage,
         type: "info",
-        details: {
-          category: screenshot.category || undefined,
-          tasksCount: screenshotTasks.length,
-        },
         onClick: () => {
           if (screenshotTasks.length > 0) {
             openTaskDetail(screenshotTasks[0]);
@@ -330,7 +288,7 @@ function App() {
           },
         });
       } catch (error) {
-        console.error("❌ Failed to send screenshot notification:", error);
+        console.error("Failed to send screenshot notification:", error);
       }
 
       if (selectedScreenshot?.id === screenshotId) {
@@ -343,10 +301,6 @@ function App() {
   });
 
   const handleScreenshotNotesUpdated = useEffectEvent(async (screenshotId: string) => {
-    if (import.meta.env.DEV) {
-      debugLog("Screenshot notes updated, refreshing data");
-    }
-
     await loadScreenshots();
 
     if (selectedScreenshot?.id !== screenshotId) {
@@ -364,17 +318,11 @@ function App() {
   });
 
   const handleReminderDue = useEffectEvent(async (task: Task) => {
-    if (import.meta.env.DEV) {
-      debugLog("Reminder due, opening task:", task);
-    }
-
     addNotification({
       title: "Task Reminder",
       message: task.title,
       type: "info",
-      details: {
-        category: task.category || undefined,
-      },
+      category: task.category || undefined,
       onClick: () => {
         openTaskDetail(task);
       },
@@ -383,34 +331,18 @@ function App() {
     try {
       await invoke("send_desktop_notification", {
         title: "Task Reminder",
-        body: `📋 ${task.title}`,
+        body: task.title,
         payload: {
           kind: "task",
           taskId: task.id,
         },
       });
     } catch (error) {
-      console.error("❌ Failed to send task reminder notification:", error);
+      console.error("Failed to send task reminder notification:", error);
     }
   });
 
-  const handlePendingScreenshotReview = useEffectEvent(async (payload: PendingScreenshot | string) => {
-    const data =
-      typeof payload === "string"
-        ? (() => {
-            try {
-              return JSON.parse(payload) as PendingScreenshot;
-            } catch (error) {
-              console.error("Failed to parse pending screenshot payload:", error);
-              return null;
-            }
-          })()
-        : payload;
-
-    if (!data) {
-      return;
-    }
-
+  const handlePendingScreenshotReview = useEffectEvent(async (data: PendingScreenshot) => {
     setPendingScreenshot(data);
 
     if (showOnboarding) {
@@ -438,10 +370,6 @@ function App() {
   });
 
   const handleDataCleared = useEffectEvent(() => {
-    if (import.meta.env.DEV) {
-      debugLog("Data cleared, refreshing everything");
-    }
-
     void loadScreenshots();
     setSelectedScreenshot(null);
     setSelectedTask(null);
@@ -462,9 +390,6 @@ function App() {
     const handleFocus = () => {
       window.clearTimeout(focusTimeout);
       focusTimeout = window.setTimeout(() => {
-        if (import.meta.env.DEV) {
-          debugLog("Window focused, reloading screenshots...");
-        }
         void loadScreenshots();
       }, FOCUS_RELOAD_DELAY_MS);
     };
@@ -557,14 +482,11 @@ function App() {
       [EVENTS.DESKTOP_NOTIFICATION_CLICKED]: async (event) => {
         await handleDesktopNotificationClick((event as { payload: DesktopNotificationPayload }).payload);
       },
-      [EVENTS.SCREENSHOT_DETECTED]: (event) => {
-        handleScreenshotDetected((event as { payload: unknown }).payload);
+      [EVENTS.SCREENSHOT_DETECTED]: () => {
+        handleScreenshotDetected();
       },
       [EVENTS.SCREENSHOT_PROCESSED]: async (event) => {
         await handleScreenshotProcessed((event as { payload: string }).payload);
-      },
-      [EVENTS.SCREENSHOT_DELETED]: () => {
-        void loadScreenshots();
       },
       [EVENTS.SCREENSHOTS_DELETED]: () => {
         void loadScreenshots();
@@ -582,7 +504,7 @@ function App() {
         await handleReminderDue((event as { payload: Task }).payload);
       },
       [EVENTS.SCREENSHOT_PENDING_REVIEW]: async (event) => {
-        await handlePendingScreenshotReview((event as { payload: PendingScreenshot | string }).payload);
+        await handlePendingScreenshotReview((event as { payload: PendingScreenshot }).payload);
       },
       [EVENTS.TASK_UPDATED]: async () => {
         await handleTaskUpdated();
@@ -619,17 +541,7 @@ function App() {
     setSelectedTask(null);
   };
 
-  const handleOnboardingComplete = async () => {
-    try {
-      await invoke("set_onboarding_completed", { completed: true });
-      setShowOnboarding(false);
-    } catch (error) {
-      console.error("Failed to save onboarding status:", error);
-    }
-  };
-
-  const handleOnboardingSkip = async () => {
-    // Mark as completed even when skipped so it doesn't show again
+  const finishOnboarding = async () => {
     try {
       await invoke("set_onboarding_completed", { completed: true });
       setShowOnboarding(false);
@@ -659,7 +571,6 @@ function App() {
         screenshotId,
       });
       setProcessingResult(result);
-      // Reload screenshots to show updated status
       await loadScreenshots();
     } catch (error) {
       console.error("Failed to process screenshot:", error);
@@ -685,12 +596,11 @@ function App() {
         try {
           const screenshotIds = Array.from(selectedScreenshots);
           await invoke("delete_screenshots", { screenshotIds });
-          await loadScreenshots(); // Refresh list
+          await loadScreenshots();
           closeConfirmDialog();
         } catch (error) {
           console.error("Failed to delete screenshots:", error);
           closeConfirmDialog();
-          // Show error in a new dialog
           setConfirmDialog({
             isOpen: true,
             title: "Error",
@@ -714,17 +624,14 @@ function App() {
     });
   };
 
-  // Filter screenshots by category
   const filteredScreenshots = categoryFilter
     ? allScreenshots.filter((s) => s.category === categoryFilter)
     : allScreenshots;
 
-  // Client-side pagination
   const startIndex = (screenshotsPage - 1) * SCREENSHOTS_PER_PAGE;
   const endIndex = startIndex + SCREENSHOTS_PER_PAGE;
   const paginatedScreenshots = filteredScreenshots.slice(startIndex, endIndex);
 
-  // Calculate total pages based on filtered results
   const totalPages = Math.ceil(filteredScreenshots.length / SCREENSHOTS_PER_PAGE);
 
   // Category counts - dynamically calculated from all loaded screenshots
@@ -892,17 +799,10 @@ function App() {
                 )}
 
                 <div className="aspect-[4/3] bg-bg-tertiary relative overflow-hidden rounded-t-lg">
-                  <img
+                  <ScreenshotImage
                     src={convertFileSrc(screenshot.file_path)}
                     alt="Captured image"
                     className="w-full h-full object-cover object-left-top"
-                    onError={(e) => {
-                      e.currentTarget.style.display = "none";
-                      const fallback = document.createElement("div");
-                      fallback.className = "w-full h-full flex items-center justify-center bg-bg-tertiary";
-                      fallback.innerHTML = `<svg class="w-12 h-12 text-text-tertiary" viewBox="0 0 24 24" fill="none"><rect x="4" y="3" width="16" height="16" rx="2" stroke="currentColor" stroke-width="2.2" opacity="0.35"/><rect x="3" y="6" width="16" height="16" rx="2" stroke="currentColor" stroke-width="2.2" opacity="0.65"/><rect x="5" y="9" width="16" height="16" rx="2" stroke="currentColor" stroke-width="2.4" opacity="1"/></svg>`;
-                      e.currentTarget.parentElement?.appendChild(fallback);
-                    }}
                   />
 
                   {screenshot.status === "pending_ai" && (
@@ -969,10 +869,8 @@ function App() {
 
   return (
     <div className="flex flex-col h-screen bg-bg-primary">
-      {/* Header */}
       <header className="flex-shrink-0 bg-bg-secondary/95 backdrop-blur-md border-b border-border-subtle sticky top-0 z-10">
         <div className="px-6 py-3.5 flex items-center justify-between">
-          {/* Left - Logo & Title */}
           <div className="flex items-center gap-2.5">
             <div className="w-7 h-7 rounded-md bg-gradient-to-br from-[#667eea] to-[#764ba2] flex items-center justify-center">
               <svg className="w-4 h-4 text-white" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -985,8 +883,6 @@ function App() {
               Afterthought
             </h1>
           </div>
-
-          {/* Right - Actions */}
           <div className="flex items-center gap-2">
             <button
               onClick={() => openVaultWorkspace()}
@@ -999,8 +895,6 @@ function App() {
               </svg>
               <span className="text-xs">Vault</span>
             </button>
-
-            {/* Search Button */}
             <button
               onClick={() => setShowSearch(true)}
               className="flex items-center gap-2 px-3 py-1.5 text-sm text-text-secondary hover:text-text-primary bg-bg-tertiary/50 hover:bg-bg-tertiary rounded-lg transition-all border border-border-subtle"
@@ -1011,11 +905,7 @@ function App() {
               </svg>
               <span className="text-xs">Search</span>
             </button>
-
-            {/* Divider */}
             <div className="w-px h-5 bg-border-subtle"></div>
-
-            {/* Shortcuts Button */}
             <button
               onClick={() => setShowKeyboardShortcuts(true)}
               className="p-2 text-text-secondary hover:text-text-primary hover:bg-bg-tertiary rounded-lg transition-all"
@@ -1026,8 +916,6 @@ function App() {
                 <path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8" strokeWidth="2.5" />
               </svg>
             </button>
-
-            {/* Settings Button */}
             <button
               onClick={() => setShowSettings(true)}
               className="p-2 text-text-secondary hover:text-text-primary hover:bg-bg-tertiary rounded-lg transition-all"
@@ -1041,11 +929,8 @@ function App() {
           </div>
         </div>
       </header>
-
-      {/* Main Content */}
       <main className="flex-1 overflow-hidden p-6">
         <div className="max-w-7xl mx-auto flex h-full min-h-0 flex-col gap-6">
-          {/* Processing Result */}
           {processingResult && (
             <div className="card flex-shrink-0">
               <div className="flex items-center justify-between mb-4">
@@ -1129,8 +1014,6 @@ function App() {
           </div>
         </div>
       )}
-
-      {/* Settings Modal */}
       {showSettings && (
         <Suspense fallback={<ModalLoadingFallback />}>
           <Settings
@@ -1139,15 +1022,11 @@ function App() {
           />
         </Suspense>
       )}
-
-      {/* Keyboard Shortcuts Modal */}
       {showKeyboardShortcuts && (
         <Suspense fallback={<ModalLoadingFallback />}>
           <KeyboardShortcuts onClose={() => setShowKeyboardShortcuts(false)} />
         </Suspense>
       )}
-
-      {/* Unified Detail Modal - Screenshot */}
       {selectedScreenshot && !selectedTask && (
         <Suspense fallback={<ModalLoadingFallback />}>
           <UnifiedDetail
@@ -1162,8 +1041,6 @@ function App() {
           />
         </Suspense>
       )}
-
-      {/* Unified Detail Modal - Task */}
       {selectedTask && (
         <Suspense fallback={<ModalLoadingFallback />}>
           <UnifiedDetail
@@ -1172,14 +1049,10 @@ function App() {
           />
         </Suspense>
       )}
-
-      {/* Notification Container */}
       <NotificationContainer
         notifications={notifications}
         onDismiss={dismissNotification}
       />
-
-      {/* Search Modal */}
       {showSearch && (
         <Suspense fallback={<ModalLoadingFallback />}>
           <Search
@@ -1190,8 +1063,6 @@ function App() {
           />
         </Suspense>
       )}
-
-      {/* Pending Screenshot Prompt */}
       {pendingScreenshot && (
         <Suspense fallback={<ModalLoadingFallback />}>
           <PendingScreenshotPrompt
@@ -1200,8 +1071,6 @@ function App() {
           />
         </Suspense>
       )}
-
-      {/* Confirm Dialog */}
       <ConfirmDialog
         isOpen={confirmDialog.isOpen}
         title={confirmDialog.title}
@@ -1213,13 +1082,11 @@ function App() {
         variant={confirmDialog.title === "Error" ? "warning" : "danger"}
         type={confirmDialog.title === "Error" ? "alert" : "confirm"}
       />
-
-      {/* Onboarding Flow */}
       {showOnboarding && (
         <Suspense fallback={<ModalLoadingFallback />}>
           <Onboarding
-            onComplete={handleOnboardingComplete}
-            onSkip={handleOnboardingSkip}
+            onComplete={finishOnboarding}
+            onSkip={finishOnboarding}
           />
         </Suspense>
       )}

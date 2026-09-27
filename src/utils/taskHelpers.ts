@@ -1,41 +1,22 @@
-/**
- * Task helper utilities
- * Common functions for working with tasks throughout the application
- */
+/** Task date, status, priority, and ordering helpers. */
 
-import { Task, PriorityBadge } from '../types';
-import { PRIORITY_LABELS, PRIORITY_CLASSES } from '../constants';
-import { parseAppDate } from './dateUtils';
+import type { FilterType, PriorityBadge, SortType, Task } from "../types";
+import { PRIORITY_CLASSES, PRIORITY_LABELS } from "../constants";
+import { parseAppDate } from "./dateUtils";
 
-/**
- * Get priority badge configuration for a given priority level
- *
- * @param priority - Priority level (0-3)
- * @returns Badge configuration with text and CSS classes
- *
- * @example
- * const badge = getPriorityBadge(3);
- * // Returns: { text: "High", className: "bg-priority-high/10 text-priority-high" }
- */
+const PRIORITY_BADGES: Record<number, PriorityBadge> = {
+  0: { text: PRIORITY_LABELS[0], className: PRIORITY_CLASSES[0] },
+  1: { text: PRIORITY_LABELS[1], className: PRIORITY_CLASSES[1] },
+  2: { text: PRIORITY_LABELS[2], className: PRIORITY_CLASSES[2] },
+  3: { text: PRIORITY_LABELS[3], className: PRIORITY_CLASSES[3] },
+};
+
+/** Return the label and styling for a task priority. */
 export function getPriorityBadge(priority: number): PriorityBadge {
-  const badges: Record<number, PriorityBadge> = {
-    0: { text: PRIORITY_LABELS[0], className: PRIORITY_CLASSES[0] },
-    1: { text: PRIORITY_LABELS[1], className: PRIORITY_CLASSES[1] },
-    2: { text: PRIORITY_LABELS[2], className: PRIORITY_CLASSES[2] },
-    3: { text: PRIORITY_LABELS[3], className: PRIORITY_CLASSES[3] },
-  };
-  return badges[priority] || badges[0];
+  return PRIORITY_BADGES[priority] ?? PRIORITY_BADGES[0];
 }
 
-/**
- * Check if a date string represents today's date
- *
- * @param dateString - ISO date string or null
- * @returns true if the date is today, false otherwise
- *
- * @example
- * isToday("2025-10-31T10:00:00Z") // true if today is Oct 31, 2025
- */
+/** Check whether a date falls on the current local day. */
 export function isToday(dateString: string | null): boolean {
   if (!dateString) return false;
   const date = parseAppDate(dateString);
@@ -43,16 +24,7 @@ export function isToday(dateString: string | null): boolean {
   return date.toDateString() === today.toDateString();
 }
 
-/**
- * Check if a task is overdue
- * A task is overdue if it has a due date in the past and is not completed
- *
- * @param task - Task object to check
- * @returns true if the task is overdue, false otherwise
- *
- * @example
- * isOverdue({ due_date: "2025-01-01", status: "pending" }) // true (if today is after Jan 1)
- */
+/** A task is overdue when its due date has passed and it is not done. */
 export function isOverdue(task: Task): boolean {
   if (!task.due_date || task.status === "done") return false;
   const dueDate = parseAppDate(task.due_date);
@@ -60,19 +32,7 @@ export function isOverdue(task: Task): boolean {
   return dueDate < now;
 }
 
-/**
- * Format a reminder time as human-friendly text
- * Shows relative time (e.g., "2h", "Tomorrow") for near-term reminders
- * and absolute dates for distant reminders
- *
- * @param isoString - ISO datetime string
- * @returns Human-friendly reminder text
- *
- * @example
- * formatReminderDisplay("2025-10-31T16:00:00Z")
- * // If current time is 14:00: Returns "2h"
- * // If current time is 14:00 the day before: Returns "Tomorrow"
- */
+/** Format reminders as relative time for the next week and dates otherwise. */
 export function formatReminderDisplay(isoString: string): string {
   const date = parseAppDate(isoString);
   const now = new Date();
@@ -112,14 +72,8 @@ export function formatReminderDisplay(isoString: string): string {
   }
 }
 
-/**
- * Sort tasks by various criteria
- *
- * @param tasks - Array of tasks to sort
- * @param sortType - Sort criteria: "created", "priority", "due_date", or "reminder"
- * @returns Sorted copy of the tasks array
- */
-export function sortTasks(tasks: Task[], sortType: string): Task[] {
+/** Return a sorted copy of tasks. */
+export function sortTasks(tasks: Task[], sortType: SortType): Task[] {
   const sorted = [...tasks];
   switch (sortType) {
     case "priority":
@@ -147,14 +101,8 @@ export function sortTasks(tasks: Task[], sortType: string): Task[] {
   return sorted;
 }
 
-/**
- * Filter tasks based on filter type
- *
- * @param tasks - Array of tasks to filter
- * @param filterType - Filter criteria: "all", "pending", "done", "today", or "overdue"
- * @returns Filtered copy of the tasks array
- */
-export function filterTasks(tasks: Task[], filterType: string): Task[] {
+/** Return tasks matching a task-list filter. */
+export function filterTasks(tasks: Task[], filterType: FilterType): Task[] {
   switch (filterType) {
     case "pending":
       return tasks.filter(t => t.status === "pending");

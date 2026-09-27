@@ -9,11 +9,9 @@ import { open } from "@tauri-apps/plugin-shell";
 import { Screenshot, Task, CustomCategory } from "../types";
 import { getPriorityBadge } from "../utils/taskHelpers";
 import { getCategoryByName } from "../utils/categoryHelpers";
-import { debugLog } from "../utils/logger";
+import ScreenshotImage from "./ScreenshotImage";
 import {
   EVENTS,
-  DEFAULT_TASK_LIMIT,
-  DEFAULT_OFFSET,
   AUTO_SAVE_FEEDBACK_DURATION_MS,
 } from "../constants";
 
@@ -36,7 +34,6 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
   const [isEditingNotes, setIsEditingNotes] = useState(false);
   const [savingNotes, setSavingNotes] = useState(false);
 
-  // Task editing state - now using inline editing per field
   const [editedTitle, setEditedTitle] = useState("");
   const [editedDescription, setEditedDescription] = useState("");
   const [editedStatus, setEditedStatus] = useState("pending");
@@ -46,14 +43,12 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
   const [editedReminderAt, setEditedReminderAt] = useState<string | null>(null);
   const [categories, setCategories] = useState<CustomCategory[]>([]);
 
-  // Individual field editing states for inline editing (only for text fields and date/reminder pickers)
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [isEditingDescription, setIsEditingDescription] = useState(false);
   const [isEditingDueDate, setIsEditingDueDate] = useState(false);
   const [isEditingReminder, setIsEditingReminder] = useState(false);
   const [isEditingScreenshotTitle, setIsEditingScreenshotTitle] = useState(false);
 
-  // Saving states
   const [savingTitle, setSavingTitle] = useState(false);
   const [savingDescription, setSavingDescription] = useState(false);
   const [savingStatus, setSavingStatus] = useState(false);
@@ -66,11 +61,9 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
   const [expandedScreenshot, setExpandedScreenshot] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
 
-  // Screenshot editing state
   const [editedScreenshotCategory, setEditedScreenshotCategory] = useState<string>("");
   const [editedScreenshotTitle, setEditedScreenshotTitle] = useState<string>("");
 
-  // Confirm dialog state
   const [confirmDialog, setConfirmDialog] = useState<{
     isOpen: boolean;
     title: string;
@@ -82,6 +75,16 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
     message: "",
     onConfirm: () => {},
   });
+
+  const closeConfirmDialog = () =>
+    setConfirmDialog((previous) => ({ ...previous, isOpen: false }));
+  const showErrorDialog = (message: string) =>
+    setConfirmDialog({
+      isOpen: true,
+      title: "Error",
+      message,
+      onConfirm: closeConfirmDialog,
+    });
 
   // If we have a task but no screenshot, try to load the related screenshot
   useEffect(() => {
@@ -121,37 +124,23 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
 
     // Listen for category updates
     const categoryUpdateUnlisten = listen(EVENTS.CATEGORIES_UPDATED, () => {
-      if (import.meta.env.DEV) {
-        debugLog("UnifiedDetail: categories-updated event received");
-      }
       loadCategories();
     });
 
     // Listen for task updates to refresh the current task if it was updated elsewhere
     const taskUpdateUnlisten = listen(EVENTS.TASK_UPDATED, async () => {
-      if (import.meta.env.DEV) {
-        debugLog("UnifiedDetail: task-updated event received, justSaved:", justSaved);
-      }
-
       // Skip refresh if we just saved (to prevent overwriting local changes)
       if (justSaved) {
-        if (import.meta.env.DEV) {
-          debugLog("Skipping refresh because we just saved");
-        }
         return;
       }
 
-      // If we're viewing a task, refresh it from backend to get latest data
-      // BUT: Don't update editing fields if user is currently editing to avoid interference
+      // Preserve active edits while refreshing task details.
       const isAnyFieldEditing = isEditingTitle || isEditingDescription || isEditingDueDate || isEditingReminder;
       if (task && !isAnyFieldEditing) {
         try {
-          const allTasks = await invoke<Task[]>("get_tasks", {
-            status: null,
-            limit: DEFAULT_TASK_LIMIT,
-            offset: DEFAULT_OFFSET,
+          const updatedTask = await invoke<Task | null>("get_task_by_id", {
+            taskId: task.id,
           });
-          const updatedTask = allTasks.find((t) => t.id === task.id);
 
           if (updatedTask) {
             // Update local task fields to match backend
@@ -174,10 +163,6 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
 
     // Listen for screenshot category updates
     const screenshotCategoryUpdateUnlisten = listen(EVENTS.SCREENSHOT_CATEGORY_UPDATED, async () => {
-      if (import.meta.env.DEV) {
-        debugLog("UnifiedDetail: screenshot-category-updated event received");
-      }
-
       // Refresh related tasks in case a task was created
       const currentScreenshot = screenshot || relatedScreenshot;
       if (currentScreenshot) {
@@ -207,14 +192,13 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
 
   const loadCategories = async () => {
     try {
-      const result = await invoke("get_custom_categories");
-      setCategories(result as any[]);
+      const result = await invoke<CustomCategory[]>("get_custom_categories");
+      setCategories(result);
     } catch (error) {
       console.error("Failed to load categories:", error);
     }
   };
 
-  // Determine what to display (declare early for use in effects)
   const primaryTask = task;
 
   // Handle ESC key press and keyboard shortcuts
@@ -316,12 +300,10 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
 
   const loadRelatedScreenshot = async (screenshotId: string) => {
     try {
-      const screenshots = await invoke<Screenshot[]>("get_screenshots", {
-        limit: 10000,
-        offset: 0,
+      const relatedScreenshot = await invoke<Screenshot | null>("get_screenshot_by_id", {
+        screenshotId,
       });
-      const found = screenshots.find((s) => s.id === screenshotId);
-      setRelatedScreenshot(found || null);
+      setRelatedScreenshot(relatedScreenshot);
     } catch (error) {
       console.error("Failed to load screenshot:", error);
     }
@@ -329,13 +311,10 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
 
   const loadRelatedTasks = async (screenshotId: string) => {
     try {
-      const allTasks = await invoke<Task[]>("get_tasks", {
-        status: null,
-        limit: 10000,
-        offset: 0,
+      const relatedTasks = await invoke<Task[]>("get_tasks_for_screenshot", {
+        screenshotId,
       });
-      const found = allTasks.filter((t) => t.screenshot_id === screenshotId);
-      setRelatedTasks(found);
+      setRelatedTasks(relatedTasks);
     } catch (error) {
       console.error("Failed to load tasks:", error);
     }
@@ -363,12 +342,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
       setIsEditingNotes(false);
     } catch (error) {
       console.error("Failed to save notes:", error);
-      setConfirmDialog({
-        isOpen: true,
-        title: "Error",
-        message: `Failed to save notes: ${error}`,
-        onConfirm: () => setConfirmDialog(prev => ({ ...prev, isOpen: false })),
-      });
+      showErrorDialog(`Failed to save notes: ${error}`);
     } finally {
       setSavingNotes(false);
     }
@@ -400,12 +374,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
       if (import.meta.env.DEV) {
         console.error("Failed to save screenshot title:", error);
       }
-      setConfirmDialog({
-        isOpen: true,
-        title: "Error",
-        message: `Failed to save title: ${error}`,
-        onConfirm: () => setConfirmDialog(prev => ({ ...prev, isOpen: false })),
-      });
+      showErrorDialog(`Failed to save title: ${error}`);
     } finally {
       setSavingScreenshotTitle(false);
     }
@@ -433,12 +402,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
       if (import.meta.env.DEV) {
         console.error("Failed to save title:", error);
       }
-      setConfirmDialog({
-        isOpen: true,
-        title: "Error",
-        message: `Failed to save title: ${error}`,
-        onConfirm: () => setConfirmDialog(prev => ({ ...prev, isOpen: false })),
-      });
+      showErrorDialog(`Failed to save title: ${error}`);
     } finally {
       setSavingTitle(false);
     }
@@ -466,12 +430,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
       if (import.meta.env.DEV) {
         console.error("Failed to save description:", error);
       }
-      setConfirmDialog({
-        isOpen: true,
-        title: "Error",
-        message: `Failed to save description: ${error}`,
-        onConfirm: () => setConfirmDialog(prev => ({ ...prev, isOpen: false })),
-      });
+      showErrorDialog(`Failed to save description: ${error}`);
     } finally {
       setSavingDescription(false);
     }
@@ -488,54 +447,32 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
         status: newStatus,
       });
 
-      // Update local task object
       task.status = newStatus;
     } catch (error) {
       if (import.meta.env.DEV) {
         console.error("Failed to toggle task status:", error);
       }
-      setConfirmDialog({
-        isOpen: true,
-        title: "Error",
-        message: `Failed to update task: ${error}`,
-        onConfirm: () => setConfirmDialog(prev => ({ ...prev, isOpen: false })),
-      });
+      showErrorDialog(`Failed to update task: ${error}`);
     }
   };
 
-  // Handle clicks on linkified URLs
   useEffect(() => {
     const handleLinkClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement;
-      if (import.meta.env.DEV) {
-        debugLog("Click detected on:", target.tagName, target.className);
-      }
+      const link = target.closest<HTMLAnchorElement>("a.linkified-url");
 
-      if (target.tagName === "A" && target.classList.contains("linkified-url")) {
+      if (link) {
         e.preventDefault();
         e.stopPropagation();
-        const url = target.getAttribute("data-url");
-        if (import.meta.env.DEV) {
-          debugLog("Opening URL:", url);
-        }
+        const url = link.getAttribute("data-url");
 
         if (url) {
           open(url)
-            .then(() => {
-              if (import.meta.env.DEV) {
-                debugLog("URL opened successfully");
-              }
-            })
             .catch((err) => {
               if (import.meta.env.DEV) {
                 console.error("Failed to open URL:", err);
               }
-              setConfirmDialog({
-                isOpen: true,
-                title: "Error",
-                message: `Failed to open URL: ${err}`,
-                onConfirm: () => setConfirmDialog(prev => ({ ...prev, isOpen: false })),
-              });
+              showErrorDialog(`Failed to open URL: ${err}`);
             });
         }
       }
@@ -545,7 +482,6 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
     return () => document.removeEventListener("click", handleLinkClick, true);
   }, []);
 
-  // Determine what to display
   const displayScreenshot = screenshot || relatedScreenshot;
   const displayTasks = relatedTasks.length > 0 ? relatedTasks : (task ? [task] : []);
 
@@ -562,9 +498,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
         className={`bg-bg-elevated border border-border-emphasis rounded-2xl shadow-modal w-full max-h-[90vh] overflow-hidden flex flex-col ${shouldUseWideLayout ? 'max-w-6xl' : 'max-w-3xl'}`}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
         <div className="border-b border-border-subtle px-6 py-4 flex items-center justify-between gap-4">
-          {/* Left: Navigation Arrow */}
           <button
             onClick={onPrev}
             disabled={!hasPrev}
@@ -576,9 +510,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
             </svg>
           </button>
 
-          {/* Center: Title */}
           <div className="flex-1 min-w-0">
-            {/* Task Title Editing */}
             {primaryTask && isEditingTitle ? (
               <div className="space-y-1">
                 <input
@@ -621,7 +553,6 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
               </div>
             ) : null}
 
-            {/* Screenshot Title Editing */}
             {!primaryTask && displayScreenshot && (
               <>
                 {isEditingScreenshotTitle ? (
@@ -669,7 +600,6 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
             )}
           </div>
 
-          {/* Right: Actions */}
           <div className="flex items-center gap-3 flex-shrink-0">
             {(primaryTask?.category || displayScreenshot?.category) && (() => {
               const categoryName = primaryTask?.category || displayScreenshot?.category || null;
@@ -710,7 +640,6 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
             </button>
           </div>
 
-          {/* Right: Navigation Arrow */}
           <button
             onClick={onNext}
             disabled={!hasNext}
@@ -723,10 +652,8 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
           </button>
         </div>
 
-        {/* Content (scrollable) */}
         <div className="flex-1 overflow-y-auto">
           <div className={`p-6 ${shouldUseWideLayout ? 'grid grid-cols-1 lg:grid-cols-2 gap-6' : ''}`}>
-            {/* Screenshot Column */}
             {displayScreenshot && (
               <div>
                 <div className="flex items-center justify-between mb-3">
@@ -749,19 +676,15 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                   onClick={() => setExpandedScreenshot(true)}
                   title="Click to expand"
                 >
-                  <img
+                  <ScreenshotImage
                     src={convertFileSrc(displayScreenshot.file_path)}
                     alt={displayScreenshot.filename}
                     className="w-full h-auto"
-                    onError={(e) => {
-                      e.currentTarget.style.display = "none";
-                      e.currentTarget.parentElement!.innerHTML =
-                        '<div class="flex items-center justify-center p-8 text-text-tertiary">Failed to load image</div>';
-                    }}
+                    fallbackMessage="Failed to load image"
+                    fallbackClassName="flex items-center justify-center p-8 text-text-tertiary"
                   />
                 </div>
 
-                {/* User Notes - Click to edit */}
                 <div className="mt-4">
                   <h4 className="text-sm font-medium text-text-secondary mb-2">
                     Notes
@@ -803,7 +726,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                       title="Click to edit notes"
                     >
                       {notes ? (
-                        <div className="break-words" style={{ overflowWrap: 'anywhere' }} dangerouslySetInnerHTML={{ __html: renderMarkdownWithLinks(notes) }} />
+                        <div className="break-words" style={{ overflowWrap: 'anywhere' }}>{renderMarkdownWithLinks(notes)}</div>
                       ) : (
                         "Click to add notes..."
                       )}
@@ -811,7 +734,6 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                   )}
                 </div>
 
-                {/* Screenshot Category */}
                 <div className="mt-4">
                   <span className="text-xs text-text-tertiary block mb-1">
                     Category
@@ -826,7 +748,6 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                     onChange={async (e) => {
                       const newCategory = e.target.value;
                       setEditedScreenshotCategory(newCategory);
-                      // Save immediately on selection
                       if (!displayScreenshot) return;
                       setSavingScreenshotCategory(true);
                       try {
@@ -834,7 +755,6 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                           screenshotId: displayScreenshot.id,
                           category: newCategory || null,
                         });
-                        // Update the screenshot object
                         displayScreenshot.category = newCategory || null;
                         setJustSaved(true);
                         setTimeout(() => setJustSaved(false), AUTO_SAVE_FEEDBACK_DURATION_MS);
@@ -842,12 +762,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                         if (import.meta.env.DEV) {
                           console.error("Failed to save screenshot category:", error);
                         }
-                        setConfirmDialog({
-                          isOpen: true,
-                          title: "Error",
-                          message: `Failed to save category: ${error}`,
-                          onConfirm: () => setConfirmDialog(prev => ({ ...prev, isOpen: false })),
-                        });
+                        showErrorDialog(`Failed to save category: ${error}`);
                       } finally {
                         setSavingScreenshotCategory(false);
                       }
@@ -879,7 +794,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                     disabled={savingScreenshotCategory}
                   >
                     <option value="">None</option>
-                    {categories.map((cat: any) => (
+                    {categories.map((cat) => (
                       <option key={cat.id} value={cat.name}>
                         {cat.name}
                       </option>
@@ -887,7 +802,6 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                   </select>
                 </div>
 
-                {/* Extracted Text */}
                 {displayScreenshot.extracted_text && (
                   <div className="mt-4">
                     <h4 className="text-sm font-medium text-text-secondary mb-2">
@@ -901,7 +815,6 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                   </div>
                 )}
 
-                {/* Screenshot Metadata */}
                 <div className="mt-4">
                   <h4 className="text-sm font-medium text-text-secondary mb-2">
                     Image Info
@@ -924,7 +837,6 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
               </div>
             )}
 
-            {/* Tasks Column */}
             <div>
               {primaryTask && (
                 <>
@@ -935,7 +847,6 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                   </div>
 
                   <div className="space-y-4">
-                    {/* Description - Inline editing like notes */}
                     <div>
                       <span className="text-xs text-text-tertiary block mb-1">
                         Description
@@ -985,9 +896,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                       )}
                     </div>
 
-                    {/* Status, Priority, Category Row */}
                     <div className="grid grid-cols-3 gap-3">
-                      {/* Status */}
                       <div>
                         <span className="text-xs text-text-tertiary block mb-1">
                           Status
@@ -1001,7 +910,6 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                           value={editedStatus}
                           onChange={async (e) => {
                             setEditedStatus(e.target.value);
-                            // Save immediately on selection
                             const newStatus = e.target.value;
                             if (!task) return;
                             setSavingStatus(true);
@@ -1023,12 +931,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                               if (import.meta.env.DEV) {
                                 console.error("Failed to save status:", error);
                               }
-                              setConfirmDialog({
-                                isOpen: true,
-                                title: "Error",
-                                message: `Failed to save status: ${error}`,
-                                onConfirm: () => setConfirmDialog(prev => ({ ...prev, isOpen: false })),
-                              });
+                              showErrorDialog(`Failed to save status: ${error}`);
                             } finally {
                               setSavingStatus(false);
                             }
@@ -1045,12 +948,11 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                           }}
                           disabled={savingStatus}
                         >
-                          <option value="pending">⏳ Pending</option>
-                          <option value="done">✅ Done</option>
+                          <option value="pending">Pending</option>
+                          <option value="done">Done</option>
                         </select>
                       </div>
 
-                      {/* Priority */}
                       <div>
                         <span className="text-xs text-text-tertiary block mb-1">
                           Priority
@@ -1065,7 +967,6 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                           onChange={async (e) => {
                             const newPriority = Number(e.target.value);
                             setEditedPriority(newPriority);
-                            // Save immediately on selection
                             if (!task) return;
                             setSavingPriority(true);
                             try {
@@ -1086,12 +987,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                               if (import.meta.env.DEV) {
                                 console.error("Failed to save priority:", error);
                               }
-                              setConfirmDialog({
-                                isOpen: true,
-                                title: "Error",
-                                message: `Failed to save priority: ${error}`,
-                                onConfirm: () => setConfirmDialog(prev => ({ ...prev, isOpen: false })),
-                              });
+                              showErrorDialog(`Failed to save priority: ${error}`);
                             } finally {
                               setSavingPriority(false);
                             }
@@ -1110,13 +1006,12 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                           }}
                           disabled={savingPriority}
                         >
-                          <option value={1}>🟢 Low</option>
-                          <option value={2}>🟡 Medium</option>
-                          <option value={3}>🔴 High</option>
+                          <option value={1}>Low</option>
+                          <option value={2}>Medium</option>
+                          <option value={3}>High</option>
                         </select>
                       </div>
 
-                      {/* Category */}
                       <div>
                         <span className="text-xs text-text-tertiary block mb-1">
                           Category
@@ -1131,7 +1026,6 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                           onChange={async (e) => {
                             const newCategory = e.target.value;
                             setEditedCategory(newCategory);
-                            // Save immediately on selection
                             if (!task) return;
                             setSavingCategory(true);
                             try {
@@ -1153,12 +1047,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                               if (import.meta.env.DEV) {
                                 console.error("Failed to save category:", error);
                               }
-                              setConfirmDialog({
-                                isOpen: true,
-                                title: "Error",
-                                message: `Failed to save category: ${error}`,
-                                onConfirm: () => setConfirmDialog(prev => ({ ...prev, isOpen: false })),
-                              });
+                              showErrorDialog(`Failed to save category: ${error}`);
                             } finally {
                               setSavingCategory(false);
                             }
@@ -1190,7 +1079,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                           disabled={savingCategory}
                         >
                           <option value="">None</option>
-                          {categories.map((cat: any) => (
+                          {categories.map((cat) => (
                             <option key={cat.id} value={cat.name}>
                               {cat.name.charAt(0).toUpperCase() + cat.name.slice(1)}
                             </option>
@@ -1199,9 +1088,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                       </div>
                     </div>
 
-                    {/* Due Date and Reminder Row */}
                     <div className="grid grid-cols-2 gap-3">
-                      {/* Due Date */}
                       <div>
                         <span className="text-xs text-text-tertiary block mb-1">
                           Due Date
@@ -1242,12 +1129,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                                 if (import.meta.env.DEV) {
                                   console.error("Failed to save due date:", error);
                                 }
-                                setConfirmDialog({
-                                  isOpen: true,
-                                  title: "Error",
-                                  message: `Failed to save due date: ${error}`,
-                                  onConfirm: () => setConfirmDialog(prev => ({ ...prev, isOpen: false })),
-                                });
+                                showErrorDialog(`Failed to save due date: ${error}`);
                               } finally {
                                 setSavingDueDate(false);
                               }
@@ -1263,7 +1145,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                             className="text-sm text-text-primary cursor-pointer hover:opacity-70 transition-opacity p-2 bg-bg-tertiary rounded border border-border-subtle"
                             title="Click to edit due date"
                           >
-                            📅 {formatHumanFriendlyDateTime(primaryTask.due_date)}
+                            {formatHumanFriendlyDateTime(primaryTask.due_date)}
                           </p>
                         ) : (
                           <span
@@ -1276,7 +1158,6 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                         )}
                       </div>
 
-                      {/* Reminder */}
                       <div>
                         <span className="text-xs text-text-tertiary block mb-1">
                           Reminder
@@ -1317,12 +1198,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                                 if (import.meta.env.DEV) {
                                   console.error("Failed to save reminder:", error);
                                 }
-                                setConfirmDialog({
-                                  isOpen: true,
-                                  title: "Error",
-                                  message: `Failed to save reminder: ${error}`,
-                                  onConfirm: () => setConfirmDialog(prev => ({ ...prev, isOpen: false })),
-                                });
+                                showErrorDialog(`Failed to save reminder: ${error}`);
                               } finally {
                                 setSavingReminder(false);
                               }
@@ -1339,7 +1215,7 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                             className="text-sm text-text-primary cursor-pointer hover:opacity-70 transition-opacity p-2 bg-bg-tertiary rounded border border-border-subtle"
                             title="Click to edit reminder"
                           >
-                            🔔 {formatHumanFriendlyDateTime(primaryTask.reminder_at)}
+                            {formatHumanFriendlyDateTime(primaryTask.reminder_at)}
                             {primaryTask.reminder_sent && (
                               <span className="text-xs text-text-tertiary ml-2">(sent)</span>
                             )}
@@ -1359,75 +1235,77 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
                 </>
               )}
 
-              {/* Related Tasks (when viewing an image) */}
               {!primaryTask && displayTasks.length > 0 && (
                 <>
                   <h3 className="text-sm font-medium text-text-secondary mb-3">
                     Related Tasks ({displayTasks.length})
                   </h3>
                   <div className="space-y-2">
-                    {displayTasks.map((t) => (
-                      <div
-                        key={t.id}
-                        onClick={() => onTaskClick?.(t)}
-                        className={`group bg-bg-tertiary rounded-lg p-3 border border-border-subtle transition-all ${
-                          onTaskClick
-                            ? 'cursor-pointer hover:bg-bg-elevated hover:border-accent hover:shadow-lg'
-                            : ''
-                        }`}
-                        title={onTaskClick ? "Click to view task details" : undefined}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="flex-1">
-                            <p className="text-sm font-medium text-text-primary">
-                              {t.title}
-                            </p>
-                            {t.description && (
-                              <p className="text-xs text-text-secondary mt-1 line-clamp-2">
-                                {linkifyText(t.description)}
+                    {displayTasks.map((t) => {
+                      const priorityBadge =
+                        t.priority > 0 ? getPriorityBadge(t.priority) : null;
+
+                      return (
+                        <div
+                          key={t.id}
+                          onClick={() => onTaskClick?.(t)}
+                          className={`group bg-bg-tertiary rounded-lg p-3 border border-border-subtle transition-all ${
+                            onTaskClick
+                              ? 'cursor-pointer hover:bg-bg-elevated hover:border-accent hover:shadow-lg'
+                              : ''
+                          }`}
+                          title={onTaskClick ? "Click to view task details" : undefined}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex-1">
+                              <p className="text-sm font-medium text-text-primary">
+                                {t.title}
                               </p>
+                              {t.description && (
+                                <p className="text-xs text-text-secondary mt-1 line-clamp-2">
+                                  {linkifyText(t.description)}
+                                </p>
+                              )}
+                            </div>
+                            {priorityBadge && (
+                              <span
+                                className={`px-2 py-0.5 text-xs rounded flex-shrink-0 font-medium ${
+                                  priorityBadge.className
+                                }`}
+                              >
+                                {priorityBadge.text}
+                              </span>
                             )}
                           </div>
-                          {t.priority > 0 && (
-                            <span
-                              className={`px-2 py-0.5 text-xs rounded flex-shrink-0 font-medium ${
-                                getPriorityBadge(t.priority).className
-                              }`}
-                            >
-                              {getPriorityBadge(t.priority).text}
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex items-center justify-between gap-2 mt-2">
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={`px-2 py-0.5 text-xs rounded font-medium ${
-                                t.status === "done"
-                                  ? "badge-success"
-                                  : "badge-warning"
-                              }`}
-                            >
-                              {t.status}
-                            </span>
+                          <div className="flex items-center justify-between gap-2 mt-2">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`px-2 py-0.5 text-xs rounded font-medium ${
+                                  t.status === "done"
+                                    ? "badge-success"
+                                    : "badge-warning"
+                                }`}
+                              >
+                                {t.status}
+                              </span>
+                            </div>
+                            {onTaskClick && (
+                              <span className="text-xs text-accent opacity-0 group-hover:opacity-100 transition-opacity">
+                                View Details →
+                              </span>
+                            )}
                           </div>
-                          {onTaskClick && (
-                            <span className="text-xs text-accent opacity-0 group-hover:opacity-100 transition-opacity">
-                              View Details →
-                            </span>
-                          )}
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </>
               )}
 
-              {/* Removed loading indicator - data loads quickly in the background */}
             </div>
           </div>
         </div>
 
-        {/* Footer */}
         <div className="border-t border-border-subtle px-6 py-4 flex justify-end">
           <button onClick={onClose} className="btn-secondary">
             Close
@@ -1435,7 +1313,6 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
         </div>
       </div>
 
-      {/* Expanded Screenshot Lightbox */}
       {expandedScreenshot && displayScreenshot && (
         <div
           className="fixed inset-0 bg-black/95 backdrop-blur-sm flex items-center justify-center z-[60] p-4"
@@ -1459,14 +1336,13 @@ export default function UnifiedDetail({ screenshot, task, tasks, onClose, onNext
         </div>
       )}
 
-      {/* Confirm Dialog */}
       <ConfirmDialog
         isOpen={confirmDialog.isOpen}
         title={confirmDialog.title}
         message={confirmDialog.message}
         confirmText="OK"
         onConfirm={confirmDialog.onConfirm}
-        onCancel={() => setConfirmDialog(prev => ({ ...prev, isOpen: false }))}
+        onCancel={closeConfirmDialog}
         variant="warning"
         type="alert"
       />

@@ -1,12 +1,10 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import ReminderInput from "./ReminderInput";
 import DateTimePicker from "./DateTimePicker";
 import { EVENTS } from "../constants";
 import type { CustomCategory, Task } from "../types";
 import { parseAppDate } from "../utils/dateUtils";
-import { debugLog } from "../utils/logger";
 
 interface TaskFormProps {
   task?: Task | null; // If editing, pass the task
@@ -34,7 +32,6 @@ export default function TaskForm({ task, screenshotId, onClose, onSuccess }: Tas
 
     // Listen for category updates
     const categoryUpdateUnlisten = listen(EVENTS.CATEGORIES_UPDATED, () => {
-      debugLog("TaskForm: categories-updated event received");
       loadCategories();
     });
 
@@ -69,7 +66,7 @@ export default function TaskForm({ task, screenshotId, onClose, onSuccess }: Tas
           e.preventDefault();
           e.stopPropagation(); // Prevent Enter from propagating to parent components
           if (title.trim() && !loading) {
-            handleSubmit(e as any);
+            handleSubmit(e);
           }
         }
       }
@@ -88,7 +85,7 @@ export default function TaskForm({ task, screenshotId, onClose, onSuccess }: Tas
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: Pick<React.FormEvent, "preventDefault">) => {
     e.preventDefault();
     setError(null);
     setLoading(true);
@@ -140,7 +137,6 @@ export default function TaskForm({ task, screenshotId, onClose, onSuccess }: Tas
         className="bg-bg-elevated border border-border-subtle rounded-2xl shadow-modal max-w-xl w-full max-h-[85vh] overflow-hidden flex flex-col animate-scale-in"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Minimal Header */}
         <div className="px-6 pt-5 pb-3 flex items-center justify-between">
           <h2 className="text-sm font-medium text-text-tertiary uppercase tracking-wide">
             {isEditing ? "Edit Task" : "New Task"}
@@ -155,11 +151,8 @@ export default function TaskForm({ task, screenshotId, onClose, onSuccess }: Tas
             </svg>
           </button>
         </div>
-
-        {/* Content (scrollable) */}
         <div className="flex-1 overflow-y-auto px-6 pb-4">
           <form onSubmit={handleSubmit} className="space-y-5">
-            {/* Title - Prominent */}
             <div>
               <input
                 type="text"
@@ -171,8 +164,6 @@ export default function TaskForm({ task, screenshotId, onClose, onSuccess }: Tas
                 autoFocus
               />
             </div>
-
-            {/* Description */}
             <div>
               <textarea
                 value={description}
@@ -182,8 +173,6 @@ export default function TaskForm({ task, screenshotId, onClose, onSuccess }: Tas
                 rows={3}
               />
             </div>
-
-            {/* Priority - Inline Buttons */}
             <div>
               <label className="block text-xs font-medium text-text-tertiary uppercase tracking-wide mb-2.5">
                 Priority
@@ -224,8 +213,6 @@ export default function TaskForm({ task, screenshotId, onClose, onSuccess }: Tas
                 </button>
               </div>
             </div>
-
-            {/* Category - Tag Selection */}
             <div>
               <label className="block text-xs font-medium text-text-tertiary uppercase tracking-wide mb-2.5">
                 Category
@@ -255,7 +242,7 @@ export default function TaskForm({ task, screenshotId, onClose, onSuccess }: Tas
                     style={
                       category === cat.name
                         ? { backgroundColor: cat.color }
-                        : { backgroundColor: "var(--bg-tertiary)" }
+                        : { backgroundColor: "var(--color-bg-tertiary)" }
                     }
                   >
                     {cat.name}
@@ -263,8 +250,6 @@ export default function TaskForm({ task, screenshotId, onClose, onSuccess }: Tas
                 ))}
               </div>
             </div>
-
-            {/* Due Date & Reminder - Compact Layout */}
             <div className="grid grid-cols-1 gap-4">
               <div>
                 <label className="block text-xs font-medium text-text-tertiary uppercase tracking-wide mb-2.5">
@@ -281,14 +266,14 @@ export default function TaskForm({ task, screenshotId, onClose, onSuccess }: Tas
                 <label className="block text-xs font-medium text-text-tertiary uppercase tracking-wide mb-2.5">
                   Reminder
                 </label>
-                <ReminderInput
-                  value={reminderAt}
-                  onChange={setReminderAt}
+                <DateTimePicker
+                  selected={reminderAt ? parseAppDate(reminderAt) : null}
+                  onChange={(date) => setReminderAt(date ? date.toISOString() : null)}
+                  placeholderText="Select reminder date and time"
+                  minDate={new Date()}
                 />
               </div>
             </div>
-
-            {/* Status (only when editing) */}
             {isEditing && (
               <div>
                 <label className="block text-xs font-medium text-text-tertiary uppercase tracking-wide mb-2.5">
@@ -331,8 +316,6 @@ export default function TaskForm({ task, screenshotId, onClose, onSuccess }: Tas
                 </div>
               </div>
             )}
-
-            {/* Error Message */}
             {error && (
               <div className="p-3 bg-error-bg border border-error/20 rounded-lg animate-scale-in">
                 <p className="text-sm text-error">{error}</p>
@@ -340,8 +323,6 @@ export default function TaskForm({ task, screenshotId, onClose, onSuccess }: Tas
             )}
           </form>
         </div>
-
-        {/* Footer - Clean Actions */}
         <div className="border-t border-border-subtle px-6 py-4 flex justify-between items-center gap-3 bg-bg-secondary">
           <div className="text-xs text-text-tertiary flex items-center gap-2">
             <kbd className="px-1.5 py-1 bg-bg-tertiary rounded border border-border-subtle font-mono text-[10px]">

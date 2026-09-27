@@ -18,6 +18,7 @@ description: Build or refactor features in the Afterthought Tauri desktop applic
 - Keep frontend types, Rust structs, and command payloads aligned.
 - Treat `src-tauri/src/db.rs` as the runtime schema source of truth.
 - Keep screenshot analysis changes aligned across `src-tauri/src/ai.rs`, `src-tauri/src/processor.rs`, and the UI.
+- When changing the default OpenAI model, update the runtime settings migration, onboarding/settings defaults, model catalog, and user-facing docs together. Confirm image input, API endpoint, request parameters, and current token prices in official OpenAI docs.
 - Preserve the pending screenshot review flow unless the task is explicitly changing product behavior.
 - Validate the smallest relevant commands first, then run the full build/test checks before finishing larger work.
 

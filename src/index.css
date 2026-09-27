@@ -1,6 +1,5 @@
 @import "tailwindcss";
 
-/* Import Inter font from Google Fonts */
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 
 @theme {
@@ -12,8 +11,6 @@
 
   /* Surface colors */
   --color-surface: #1A1A1A;
-  --color-surface-hover: #222222;
-  --color-surface-active: #2A2A2A;
 
   /* Border colors */
   --color-border-subtle: #2A2A2A;
@@ -42,71 +39,14 @@
   --color-info: #3B82F6;
   --color-info-bg: rgba(59, 130, 246, 0.1);
 
-  /* Category colors */
-  --color-category-bug: #EF4444;
-  --color-category-bug-bg: rgba(239, 68, 68, 0.12);
-  --color-category-feature: #8B5CF6;
-  --color-category-feature-bg: rgba(139, 92, 246, 0.12);
-  --color-category-support: #F59E0B;
-  --color-category-support-bg: rgba(245, 158, 11, 0.12);
-  --color-category-docs: #3B82F6;
-  --color-category-docs-bg: rgba(59, 130, 246, 0.12);
-  --color-category-other: #6B7280;
-  --color-category-other-bg: rgba(107, 114, 128, 0.12);
-
   /* Priority colors */
   --color-priority-none: #6B7280;
   --color-priority-low: #3B82F6;
   --color-priority-medium: #F59E0B;
   --color-priority-high: #EF4444;
 
-  /* Red shades for danger button */
-  --color-red-600: #DC2626;
-  --color-red-700: #B91C1C;
-
   /* Font families */
-  --font-sans: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
   --font-mono: 'JetBrains Mono', 'Fira Code', Menlo, Monaco, 'Courier New', monospace;
-
-  /* Font sizes */
-  --font-size-display: 48px;
-  --font-size-display--line-height: 56px;
-  --font-size-display--letter-spacing: -0.02em;
-  --font-size-display--font-weight: 700;
-
-  --font-size-2xl: 30px;
-  --font-size-2xl--line-height: 38px;
-  --font-size-2xl--letter-spacing: -0.01em;
-  --font-size-2xl--font-weight: 700;
-
-  --font-size-xl: 24px;
-  --font-size-xl--line-height: 32px;
-  --font-size-xl--letter-spacing: -0.01em;
-  --font-size-xl--font-weight: 600;
-
-  --font-size-lg: 18px;
-  --font-size-lg--line-height: 28px;
-  --font-size-lg--letter-spacing: -0.005em;
-  --font-size-lg--font-weight: 600;
-
-  --font-size-base: 15px;
-  --font-size-base--line-height: 24px;
-  --font-size-base--letter-spacing: 0;
-  --font-size-base--font-weight: 400;
-
-  --font-size-sm: 13px;
-  --font-size-sm--line-height: 20px;
-  --font-size-sm--letter-spacing: 0;
-  --font-size-sm--font-weight: 400;
-
-  --font-size-xs: 11px;
-  --font-size-xs--line-height: 16px;
-  --font-size-xs--letter-spacing: 0.01em;
-  --font-size-xs--font-weight: 500;
-
-  /* Additional spacing */
-  --spacing-18: 4.5rem;
-  --spacing-22: 5.5rem;
 
   /* Border radius */
   --radius-xl: 12px;
@@ -117,21 +57,8 @@
   --shadow-card: 0 8px 16px rgba(0, 0, 0, 0.4);
   --shadow-modal: 0 24px 48px rgba(0, 0, 0, 0.6);
 
-  /* Animations */
-  --animate-spin-slow: spin 1.5s linear infinite;
-  --animate-pulse-slow: pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
-  --animate-shimmer: shimmer 2s linear infinite;
-
   /* Transition durations */
   --duration-150: 150ms;
-
-  /* Transition timing functions */
-  --ease-out: cubic-bezier(0, 0, 0.2, 1);
-}
-
-@keyframes shimmer {
-  0% { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
 }
 
 @keyframes slide-in-right {
@@ -149,27 +76,6 @@
   animation: slide-in-right 0.3s ease-out;
 }
 
-@keyframes task-complete {
-  0% {
-    transform: scale(1);
-  }
-  15% {
-    transform: scale(1.05);
-  }
-  30% {
-    transform: scale(0.98);
-  }
-  45% {
-    transform: scale(1.02);
-  }
-  60% {
-    transform: scale(1);
-  }
-  100% {
-    transform: scale(1);
-  }
-}
-
 @keyframes checkmark-pop {
   0% {
     transform: scale(0) rotate(-45deg);
@@ -182,23 +88,6 @@
     transform: scale(1) rotate(0deg);
     opacity: 1;
   }
-}
-
-@keyframes success-glow {
-  0% {
-    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.4);
-  }
-  50% {
-    box-shadow: 0 0 15px 5px rgba(16, 185, 129, 0.2);
-  }
-  100% {
-    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
-  }
-}
-
-.animate-task-complete {
-  animation: task-complete 0.6s cubic-bezier(0.34, 1.56, 0.64, 1),
-             success-glow 0.8s ease-out;
 }
 
 @keyframes task-complete-smooth {
@@ -241,16 +130,6 @@
   }
 }
 
-@keyframes fadeOut {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-    pointer-events: none;
-  }
-}
-
 @keyframes scale-in {
   from {
     opacity: 0;
@@ -273,67 +152,7 @@
 @layer base {
   /* Base styles - Dark theme by default */
   :root {
-    /* Background colors */
-    --bg-primary: #0A0A0A;
-    --bg-secondary: #141414;
-    --bg-tertiary: #1E1E1E;
-    --bg-elevated: #252525;
-
-    /* Surface colors */
-    --surface: #1A1A1A;
     --surface-hover: #222222;
-    --surface-active: #2A2A2A;
-
-    /* Border colors */
-    --border-subtle: #2A2A2A;
-    --border-default: #3A3A3A;
-    --border-emphasis: #4A4A4A;
-
-    /* Text colors */
-    --text-primary: #FFFFFF;
-    --text-secondary: #A0A0A0;
-    --text-tertiary: #6B6B6B;
-    --text-disabled: #4A4A4A;
-    --text-placeholder: #555555;
-
-    /* Accent colors */
-    --accent-primary: #6366F1;
-    --accent-hover: #4F46E5;
-    --accent-active: #4338CA;
-
-    /* Semantic colors */
-    --success: #10B981;
-    --warning: #F59E0B;
-    --error: #EF4444;
-    --info: #3B82F6;
-
-    /* Spacing system (4px grid) */
-    --space-1: 4px;
-    --space-2: 8px;
-    --space-3: 12px;
-    --space-4: 16px;
-    --space-5: 20px;
-    --space-6: 24px;
-    --space-8: 32px;
-    --space-10: 40px;
-    --space-12: 48px;
-    --space-16: 64px;
-
-    /* Transition durations */
-    --duration-instant: 100ms;
-    --duration-fast: 150ms;
-    --duration-normal: 200ms;
-    --duration-slow: 300ms;
-
-    /* Easing functions */
-    --ease-out: cubic-bezier(0, 0, 0.2, 1);
-  }
-
-  /* Global resets and base styles */
-  * {
-    box-sizing: border-box;
-    margin: 0;
-    padding: 0;
   }
 
   html {
@@ -346,8 +165,8 @@
   body {
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto',
                  'Helvetica Neue', sans-serif;
-    background-color: var(--bg-primary);
-    color: var(--text-primary);
+    background-color: var(--color-bg-primary);
+    color: var(--color-text-primary);
     line-height: 1.5;
   }
 
@@ -359,15 +178,12 @@
 
   /* Focus styles for accessibility */
   *:focus-visible {
-    outline: 2px solid var(--accent-primary);
+    outline: 2px solid var(--color-accent);
     outline-offset: 2px;
   }
 
-  /* Remove default button styles */
+  /* Keep the pointer affordance across buttons. */
   button {
-    background: none;
-    border: none;
-    font-family: inherit;
     cursor: pointer;
   }
 
@@ -378,13 +194,13 @@
   }
 
   ::-webkit-scrollbar-track {
-    background: var(--bg-primary);
+    background: var(--color-bg-primary);
   }
 
   ::-webkit-scrollbar-thumb {
-    background: var(--border-emphasis);
+    background: var(--color-border-emphasis);
     border-radius: 6px;
-    border: 3px solid var(--bg-primary);
+    border: 3px solid var(--color-bg-primary);
   }
 
   ::-webkit-scrollbar-thumb:hover {
@@ -394,7 +210,7 @@
   /* Firefox scrollbar */
   * {
     scrollbar-width: thin;
-    scrollbar-color: var(--border-emphasis) var(--bg-primary);
+    scrollbar-color: var(--color-border-emphasis) var(--color-bg-primary);
   }
 }
 
@@ -417,22 +233,10 @@
            hover:bg-bg-tertiary rounded-lg transition-all duration-150;
   }
 
-  .btn-danger {
-    @apply px-4 py-2.5 bg-error hover:bg-red-600 active:bg-red-700
-           text-white font-medium rounded-lg transition-all duration-150
-           hover:-translate-y-0.5 active:translate-y-0;
-  }
-
   /* Card styles */
   .card {
     @apply bg-bg-secondary border border-border-subtle rounded-xl p-6
            hover:border-border transition-all duration-200;
-  }
-
-  .card-interactive {
-    @apply bg-bg-secondary border border-border-subtle rounded-xl p-6
-           hover:border-border transition-all duration-200
-           hover:-translate-y-0.5 hover:shadow-card cursor-pointer;
   }
 
   /* Input styles */
@@ -444,28 +248,6 @@
            disabled:bg-bg-tertiary disabled:text-text-disabled disabled:cursor-not-allowed;
   }
 
-  /* Select dropdown styles - compact version */
-  .input-select {
-    @apply w-full px-3 pr-10 py-2 bg-bg-primary border border-border rounded-lg
-           text-text-primary text-sm
-           focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent/20
-           transition-all duration-150 cursor-pointer
-           appearance-none bg-no-repeat
-           disabled:bg-bg-tertiary disabled:text-text-disabled disabled:cursor-not-allowed;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23A0A0A0' d='M2.5 4.5L6 8l3.5-3.5'/%3E%3C/svg%3E");
-    background-position: right 0.75rem center;
-    background-size: 12px 12px;
-  }
-
-  .input-select:hover {
-    @apply bg-bg-tertiary border-border-emphasis;
-  }
-
-  /* Badge styles */
-  .badge {
-    @apply px-2 py-1 rounded-md text-xs font-semibold uppercase tracking-wide inline-flex items-center;
-  }
-
   .badge-success {
     @apply px-2 py-1 rounded-md text-xs font-semibold uppercase tracking-wide inline-flex items-center
            bg-success-bg text-success;
@@ -474,42 +256,6 @@
   .badge-warning {
     @apply px-2 py-1 rounded-md text-xs font-semibold uppercase tracking-wide inline-flex items-center
            bg-warning-bg text-warning;
-  }
-
-  .badge-error {
-    @apply px-2 py-1 rounded-md text-xs font-semibold uppercase tracking-wide inline-flex items-center
-           bg-error-bg text-error;
-  }
-
-  .badge-info {
-    @apply px-2 py-1 rounded-md text-xs font-semibold uppercase tracking-wide inline-flex items-center
-           bg-info-bg text-info;
-  }
-
-  /* Category badges */
-  .badge-bug {
-    @apply px-2 py-1 rounded-md text-xs font-semibold uppercase tracking-wide inline-flex items-center
-           bg-category-bug-bg text-category-bug;
-  }
-
-  .badge-feature {
-    @apply px-2 py-1 rounded-md text-xs font-semibold uppercase tracking-wide inline-flex items-center
-           bg-category-feature-bg text-category-feature;
-  }
-
-  .badge-support {
-    @apply px-2 py-1 rounded-md text-xs font-semibold uppercase tracking-wide inline-flex items-center
-           bg-category-support-bg text-category-support;
-  }
-
-  .badge-docs {
-    @apply px-2 py-1 rounded-md text-xs font-semibold uppercase tracking-wide inline-flex items-center
-           bg-category-docs-bg text-category-docs;
-  }
-
-  .badge-other {
-    @apply px-2 py-1 rounded-md text-xs font-semibold uppercase tracking-wide inline-flex items-center
-           bg-category-other-bg text-category-other;
   }
 
   /* Empty state */
@@ -525,16 +271,6 @@
     @apply text-sm text-text-tertiary max-w-md mx-auto leading-relaxed;
   }
 
-  /* Loading skeleton */
-  .skeleton {
-    @apply bg-gradient-to-r from-bg-tertiary via-bg-elevated to-bg-tertiary
-           bg-[length:200%_100%] animate-shimmer rounded;
-  }
-
-  /* Divider */
-  .divider {
-    @apply border-t border-border-subtle my-6;
-  }
 }
 
 @layer utilities {
@@ -546,37 +282,6 @@
     overflow: hidden;
   }
 
-  .truncate-3 {
-    display: -webkit-box;
-    -webkit-line-clamp: 3;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-  }
-
-  /* Screen reader only */
-  .sr-only {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    border-width: 0;
-  }
-
-  /* Focus ring for keyboard navigation */
-  .focus-ring {
-    @apply focus-visible:outline-none focus-visible:ring-2
-           focus-visible:ring-accent focus-visible:ring-offset-2
-           focus-visible:ring-offset-bg-primary;
-  }
-
-  /* Smooth scrolling */
-  .smooth-scroll {
-    scroll-behavior: smooth;
-  }
 }
 
 /* Respect user's motion preferences */
@@ -590,18 +295,6 @@
   }
 }
 
-/* Print styles */
-@media print {
-  body {
-    background: white;
-    color: black;
-  }
-
-  .no-print {
-    display: none !important;
-  }
-}
-
 /* React DatePicker Custom Styles */
 .react-datepicker-wrapper {
   width: 100%;
@@ -609,15 +302,15 @@
 
 .react-datepicker {
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', sans-serif;
-  background-color: var(--bg-elevated);
-  border: 1px solid var(--border-emphasis);
+  background-color: var(--color-bg-elevated);
+  border: 1px solid var(--color-border-emphasis);
   border-radius: 12px;
   box-shadow: 0 24px 48px rgba(0, 0, 0, 0.6);
 }
 
 .react-datepicker__header {
-  background-color: var(--bg-tertiary);
-  border-bottom: 1px solid var(--border-subtle);
+  background-color: var(--color-bg-tertiary);
+  border-bottom: 1px solid var(--color-border-subtle);
   border-top-left-radius: 12px;
   border-top-right-radius: 12px;
   padding-top: 12px;
@@ -626,19 +319,19 @@
 .react-datepicker__current-month,
 .react-datepicker-time__header,
 .react-datepicker__time-container .react-datepicker-time__header {
-  color: var(--text-primary) !important;
+  color: var(--color-text-primary) !important;
   font-weight: 600;
   font-size: 14px;
   margin-bottom: 8px;
-  background-color: var(--bg-tertiary) !important;
-  border-bottom: 1px solid var(--border-subtle);
+  background-color: var(--color-bg-tertiary) !important;
+  border-bottom: 1px solid var(--color-border-subtle);
   padding: 8px;
 }
 
 .react-datepicker__day-name,
 .react-datepicker__day,
 .react-datepicker__time-name {
-  color: var(--text-secondary);
+  color: var(--color-text-secondary);
   width: 2rem;
   line-height: 2rem;
   margin: 0.166rem;
@@ -648,23 +341,23 @@
 .react-datepicker__day:hover {
   background-color: var(--surface-hover);
   border-radius: 6px;
-  color: var(--text-primary);
+  color: var(--color-text-primary);
 }
 
 .react-datepicker__day--selected,
 .react-datepicker__day--keyboard-selected {
-  background-color: var(--accent-primary);
+  background-color: var(--color-accent);
   color: white;
   border-radius: 6px;
   font-weight: 600;
 }
 
 .react-datepicker__day--selected:hover {
-  background-color: var(--accent-hover);
+  background-color: var(--color-accent-hover);
 }
 
 .react-datepicker__day--disabled {
-  color: var(--text-disabled);
+  color: var(--color-text-disabled);
   cursor: not-allowed;
 }
 
@@ -673,7 +366,7 @@
 }
 
 .react-datepicker__day--today {
-  border: 1px solid var(--accent-primary);
+  border: 1px solid var(--color-accent);
   border-radius: 6px;
 }
 
@@ -691,21 +384,21 @@
 }
 
 .react-datepicker__navigation-icon::before {
-  border-color: var(--text-secondary);
+  border-color: var(--color-text-secondary);
 }
 
 .react-datepicker__navigation:hover *::before {
-  border-color: var(--text-primary);
+  border-color: var(--color-text-primary);
 }
 
 .react-datepicker__time-container {
-  border-left: 1px solid var(--border-subtle);
+  border-left: 1px solid var(--color-border-subtle);
   width: 110px;
-  background-color: var(--bg-elevated);
+  background-color: var(--color-bg-elevated);
 }
 
 .react-datepicker__time {
-  background-color: var(--bg-elevated) !important;
+  background-color: var(--color-bg-elevated) !important;
   border-bottom-right-radius: 12px;
 }
 
@@ -713,29 +406,29 @@
   width: 110px !important;
   margin: 0 !important;
   padding: 0 !important;
-  background-color: var(--bg-elevated) !important;
+  background-color: var(--color-bg-elevated) !important;
 }
 
 .react-datepicker__time-box {
-  background-color: var(--bg-elevated) !important;
+  background-color: var(--color-bg-elevated) !important;
 }
 
 .react-datepicker__header--time {
-  background-color: var(--bg-tertiary) !important;
+  background-color: var(--color-bg-tertiary) !important;
   padding: 0 !important;
   margin: 0 !important;
 }
 
 .react-datepicker__header--time--only {
-  background-color: var(--bg-tertiary) !important;
+  background-color: var(--color-bg-tertiary) !important;
 }
 
 .react-datepicker__time-list {
   scrollbar-width: thin;
-  scrollbar-color: var(--border-emphasis) var(--bg-elevated) !important;
+  scrollbar-color: var(--color-border-emphasis) var(--color-bg-elevated) !important;
   height: 195px !important;
   max-height: 195px !important;
-  background-color: var(--bg-elevated) !important;
+  background-color: var(--color-bg-elevated) !important;
   padding: 0 !important;
   margin: 0 !important;
   overflow-y: auto !important;
@@ -746,12 +439,12 @@
 }
 
 .react-datepicker__time-list::-webkit-scrollbar-track {
-  background: var(--bg-elevated);
+  background: var(--color-bg-elevated);
   border-bottom-right-radius: 12px;
 }
 
 .react-datepicker__time-list::-webkit-scrollbar-thumb {
-  background: var(--border-emphasis);
+  background: var(--color-border-emphasis);
   border-radius: 4px;
 }
 
@@ -760,7 +453,7 @@
 }
 
 .react-datepicker__time-list-item {
-  color: var(--text-secondary) !important;
+  color: var(--color-text-secondary) !important;
   font-size: 13px;
   padding: 8px 10px !important;
   height: auto !important;
@@ -772,17 +465,17 @@
 
 .react-datepicker__time-list-item:hover {
   background-color: var(--surface-hover) !important;
-  color: var(--text-primary) !important;
+  color: var(--color-text-primary) !important;
 }
 
 .react-datepicker__time-list-item--selected {
-  background-color: var(--accent-primary) !important;
+  background-color: var(--color-accent) !important;
   color: white !important;
   font-weight: 600;
 }
 
 .react-datepicker__time-list-item--disabled {
-  color: var(--text-disabled) !important;
+  color: var(--color-text-disabled) !important;
   background-color: transparent !important;
 }
 
@@ -805,9 +498,9 @@
 
 /* Custom Select Dropdown Styles */
 select {
-  background-color: var(--bg-primary);
-  color: var(--text-primary);
-  border: 1px solid var(--border-default);
+  background-color: var(--color-bg-primary);
+  color: var(--color-text-primary);
+  border: 1px solid var(--color-border);
   border-radius: 8px;
   padding: 10px 12px;
   font-size: 14px;
@@ -815,21 +508,19 @@ select {
 }
 
 select:hover {
-  border-color: var(--border-emphasis);
-  background-color: var(--bg-tertiary);
+  border-color: var(--color-border-emphasis);
+  background-color: var(--color-bg-tertiary);
 }
 
 select:focus {
   outline: none;
-  border-color: var(--accent-primary);
-  ring: 2px;
-  ring-color: rgba(99, 102, 241, 0.2);
-  background-color: var(--bg-primary);
+  border-color: var(--color-accent);
+  background-color: var(--color-bg-primary);
 }
 
 select option {
-  background-color: var(--bg-elevated);
-  color: var(--text-primary);
+  background-color: var(--color-bg-elevated);
+  color: var(--color-text-primary);
   padding: 12px 16px;
   font-size: 14px;
 }
@@ -838,7 +529,7 @@ select option {
 select option:hover,
 select option:focus,
 select option:checked {
-  background: linear-gradient(var(--accent-primary), var(--accent-primary));
-  background-color: var(--accent-primary) !important;
+  background: linear-gradient(var(--color-accent), var(--color-accent));
+  background-color: var(--color-accent) !important;
   color: white !important;
 }

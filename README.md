@@ -27,23 +27,16 @@ I screenshot everything. Meeting notes, bugs I need to fix, random ideas, things
 
 ## Installation
 
-### Windows
+There are no prebuilt installers yet, so for now you build it yourself. You need Node.js 22.12+, Rust 1.94+ and the [platform prerequisites](#platform-specific-prerequisites).
 
-Download the latest `.msi` installer from [Releases](https://github.com/deepunyk/afterthought/releases)
+```bash
+git clone https://github.com/deepunyk/afterthought.git
+cd afterthought
+npm ci
+npm run tauri:build   # installers land in src-tauri/target/release/bundle/
+```
 
-The app will watch your Screenshots folder by default (`C:\Users\YourName\Pictures\Screenshots`)
-
-### macOS
-
-Download the latest `.dmg` from [Releases](https://github.com/deepunyk/afterthought/releases)
-
-Default folder: `~/Pictures/Screenshots`
-
-### Linux
-
-Download the `.deb` package or `.AppImage` from [Releases](https://github.com/deepunyk/afterthought/releases)
-
-Default folder: `~/Pictures/Screenshots`
+By default it watches your Screenshots folder: `C:\Users\YourName\Pictures\Screenshots` on Windows, `~/Pictures/Screenshots` on macOS and Linux.
 
 ### First time setup
 

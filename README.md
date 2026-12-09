@@ -7,6 +7,16 @@ Afterthought watches your screenshot folder and stages new captures in a review 
 [![MIT License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Windows | macOS | Linux](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)](#installation)
 
+![Tasks pulled from screenshots, each with a priority, category, due date and reminder](docs/screenshots/tasks.webp)
+
+| New screenshot prompt | One screenshot, one task |
+| --- | --- |
+| ![The review prompt for a new screenshot](docs/screenshots/pending.webp) | ![A stack trace screenshot with its extracted text and a single task](docs/screenshots/detail.webp) |
+| **Search with vague queries** | **The vault** |
+| ![Searching for "that webhook error"](docs/screenshots/search.webp) | ![The vault grid of categorized screenshots](docs/screenshots/vault.webp) |
+
+The screenshots use made-up example captures. More on how it works: [Afterthought: Screenshots That Remember](https://www.deepaknayak.online/blog/afterthought-screenshots-that-remember).
+
 ---
 
 ## What it does

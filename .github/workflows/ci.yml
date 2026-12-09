@@ -3,6 +3,9 @@ name: CI
 on:
   pull_request:
 
+env:
+  DATABASE_URL: sqlite:sqlx-build.db
+
 jobs:
   validate:
     runs-on: ubuntu-24.04
@@ -25,6 +28,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libpipewire-0.3-dev patchelf
+
+      - name: Create sqlx build database
+        working-directory: src-tauri
+        shell: bash
+        run: (command -v python3 >/dev/null && PY=python3 || PY=python; $PY -c "import sqlite3; sqlite3.connect('sqlx-build.db').executescript(open('sqlx-schema.sql').read())")
 
       - name: Install frontend dependencies
         run: npm ci

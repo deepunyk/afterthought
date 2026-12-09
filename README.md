@@ -37,7 +37,17 @@ I screenshot everything. Meeting notes, bugs I need to fix, random ideas, things
 
 ## Installation
 
-There are no prebuilt installers yet, so for now you build it yourself. You need Node.js 22.12+, Rust 1.94+ and the [platform prerequisites](#platform-specific-prerequisites).
+Download the installer for your platform from the [latest release](https://github.com/deepunyk/afterthought/releases/latest):
+
+- **macOS**: `Afterthought_<version>_aarch64.dmg` (Apple Silicon) or `Afterthought_<version>_x64.dmg` (Intel)
+- **Windows**: `Afterthought_<version>_x64-setup.exe` or the `.msi`
+- **Linux**: `.AppImage`, `.deb` or `.rpm`
+
+The builds aren't code-signed yet. On macOS, right-click the app and choose **Open** the first time. On Windows, choose **More info**, then **Run anyway**.
+
+### Build from source
+
+You need Node.js 22.12+, Rust 1.94+ and the [platform prerequisites](#platform-specific-prerequisites).
 
 ```bash
 git clone https://github.com/deepunyk/afterthought.git
